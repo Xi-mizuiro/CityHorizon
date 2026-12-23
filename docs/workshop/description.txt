@@ -27,7 +27,7 @@ W/S throttle & brake · A/D steer · Space handbrake · Hold RMB free look · C 
 NOTES / 注意
 • Coexists with FPSCamera; City Horizon restores the vanilla camera and UI when you exit the car.
 • Disable driving features of IOperateIt or similar mods to avoid input/camera conflicts.
-• Articulated trucks, trams, trains, metro, ships and planes are not supported in 1.0.0.
+• Articulated trucks, trams, trains, metro, ships and planes are not supported in 0.1.0.
 
 MIT License · Author: Xi-mizuiro
 Source: https://github.com/Xi-mizuiro/CityHorizon
