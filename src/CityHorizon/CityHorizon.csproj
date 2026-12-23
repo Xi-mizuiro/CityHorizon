@@ -1,0 +1,70 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net35</TargetFramework>
+    <OutputType>Library</OutputType>
+    <AssemblyName>CityHorizon</AssemblyName>
+    <RootNamespace>CityHorizon</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <AssemblyTitle>City Horizon</AssemblyTitle>
+    <Product>City Horizon</Product>
+    <Company>Xi-mizuiro</Company>
+    <Copyright>MIT License - Xi-mizuiro</Copyright>
+    <Version>1.0.0</Version>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <DebugType>portable</DebugType>
+    <GameDir>E:\SteamLibrary\steamapps\common\Cities_Skylines</GameDir>
+    <ManagedDir>$(GameDir)\Cities_Data\Managed</ManagedDir>
+    <ProjectRoot>$(MSBuildProjectDirectory)\..\..</ProjectRoot>
+    <LocalModDir>$(LOCALAPPDATA)\Colossal Order\Cities_Skylines\Addons\Mods\CityHorizon</LocalModDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net35" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(ManagedDir)\Assembly-CSharp.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Assembly-CSharp-firstpass">
+      <HintPath>$(ManagedDir)\Assembly-CSharp-firstpass.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="ColossalManaged">
+      <HintPath>$(ManagedDir)\ColossalManaged.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="ICities">
+      <HintPath>$(ManagedDir)\ICities.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(ManagedDir)\UnityEngine.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(ManagedDir)\UnityEngine.UI.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="System.Xml" />
+  </ItemGroup>
+
+  <Target Name="DeployArtifacts" AfterTargets="Build">
+    <ItemGroup>
+      <DeployDll Include="$(TargetPath)" />
+    </ItemGroup>
+    <Copy SourceFiles="@(DeployDll)" DestinationFolder="$(ProjectRoot)\artifacts" SkipUnchangedFiles="true" />
+    <MakeDir Directories="$(LocalModDir)" />
+    <Copy SourceFiles="@(DeployDll)" DestinationFolder="$(LocalModDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(ProjectRoot)\docs\icon.png" DestinationFolder="$(ProjectRoot)\artifacts" SkipUnchangedFiles="true" Condition="Exists('$(ProjectRoot)\docs\icon.png')" />
+    <Copy SourceFiles="$(ProjectRoot)\docs\icon.png" DestinationFolder="$(LocalModDir)" SkipUnchangedFiles="true" Condition="Exists('$(ProjectRoot)\docs\icon.png')" />
+    <Message Text="City Horizon built: $(TargetPath)" Importance="high" />
+    <Message Text="Copied to $(ProjectRoot)\artifacts and $(LocalModDir)" Importance="high" />
+  </Target>
+</Project>

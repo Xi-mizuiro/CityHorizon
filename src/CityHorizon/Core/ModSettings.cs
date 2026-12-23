@@ -1,0 +1,228 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Xml.Serialization;
+using UnityEngine;
+
+namespace CityHorizon
+{
+    [Serializable]
+    public class ModSettings
+    {
+        // ---- General / collision ----
+        public bool CollisionEnabled = true;
+        public bool CollidePedestrians = true;
+
+        // ---- Driving / input ----
+        public float SteeringSensitivity = 1.0f;
+        public float SteeringMaxAngle = 35f;
+        public float SteeringSpeedFactor = 1.0f;
+        public float KeyboardSteerTime = 0.14f;
+        public float KeyboardReturnTime = 0.16f;
+        public float GamepadDeadzone = 0.12f;
+        public float GamepadCurve = 1.6f;
+        public float ThrottleResponse = 0.06f;
+        public float BrakeResponse = 0.06f;
+        public float AccelerationScale = 1.0f;
+        public float SpeedScale = 1.0f;
+
+        // ---- Physics ----
+        public float Grip = 1.0f;
+        public float SuspensionStiffness = 1.0f;
+        public float SuspensionDamping = 1.0f;
+        public float Downforce = 0.35f;
+        public float AbsStrength = 0.9f;
+        public float TcStrength = 0.6f;
+        public float EscStrength = 0.35f;
+
+        // ---- Camera ----
+        public int DefaultView = 0; // 0 cockpit, 1 hood, 2 bumper, 3 chase
+        public float CockpitFov = 62f;
+        public float SpeedFov = 10f;
+        public float MouseSensitivity = 2.0f;
+        public float GamepadLookSensitivity = 150f;
+        public float CameraShake = 1.0f;
+        public float CameraPitchEffect = 1.0f;
+        public float CameraRollEffect = 1.0f;
+        public float LookRecenterTime = 0.35f;
+        public float SeatOffsetX = 0f;
+        public float SeatOffsetY = 0f;
+        public float SeatOffsetZ = 0f;
+        public float CockpitScale = 1.0f;
+        public bool HideHud = false;
+
+        // ---- Misc ----
+        public int Language = 0; // 0 auto, 1 中文, 2 English
+        public int LastVehicle = -1;
+
+        [XmlIgnore]
+        public bool Dirty;
+
+        private static ModSettings s_current;
+        private static readonly object s_lock = new object();
+
+        public static ModSettings Current
+        {
+            get
+            {
+                if (s_current == null)
+                {
+                    lock (s_lock)
+                    {
+                        if (s_current == null)
+                            s_current = LoadOrDefault();
+                    }
+                }
+                return s_current;
+            }
+        }
+
+        public static string SettingsPath
+        {
+            get
+            {
+                string baseDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Colossal Order");
+                string dir = Path.Combine(baseDir, "Cities_Skylines");
+                return Path.Combine(dir, "CityHorizon.xml");
+            }
+        }
+
+        private static ModSettings LoadOrDefault()
+        {
+            ModSettings s = null;
+            try
+            {
+                string path = SettingsPath;
+                if (File.Exists(path))
+                {
+                    using (FileStream fs = File.OpenRead(path))
+                    {
+                        XmlSerializer ser = new XmlSerializer(typeof(ModSettings));
+                        s = (ModSettings)ser.Deserialize(fs);
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                CHLog.Warn("Could not load settings, using defaults: " + e.Message);
+                s = null;
+            }
+
+            if (s == null)
+                s = new ModSettings();
+
+            s.Sanitize();
+            return s;
+        }
+
+        public void Sanitize()
+        {
+            SteeringSensitivity = Clamp(SteeringSensitivity, 0.3f, 2.5f, 1.0f);
+            SteeringMaxAngle = Clamp(SteeringMaxAngle, 20f, 50f, 35f);
+            SteeringSpeedFactor = Clamp(SteeringSpeedFactor, 0f, 2.5f, 1.0f);
+            KeyboardSteerTime = Clamp(KeyboardSteerTime, 0.03f, 0.6f, 0.14f);
+            KeyboardReturnTime = Clamp(KeyboardReturnTime, 0.03f, 0.8f, 0.16f);
+            GamepadDeadzone = Clamp(GamepadDeadzone, 0f, 0.4f, 0.12f);
+            GamepadCurve = Clamp(GamepadCurve, 1f, 3f, 1.6f);
+            ThrottleResponse = Clamp(ThrottleResponse, 0f, 0.4f, 0.06f);
+            BrakeResponse = Clamp(BrakeResponse, 0f, 0.4f, 0.06f);
+            AccelerationScale = Clamp(AccelerationScale, 0.3f, 3f, 1.0f);
+            SpeedScale = Clamp(SpeedScale, 0.4f, 4f, 1.0f);
+
+            Grip = Clamp(Grip, 0.4f, 2.5f, 1.0f);
+            SuspensionStiffness = Clamp(SuspensionStiffness, 0.4f, 2.5f, 1.0f);
+            SuspensionDamping = Clamp(SuspensionDamping, 0.4f, 2.5f, 1.0f);
+            Downforce = Clamp(Downforce, 0f, 2.5f, 0.35f);
+            AbsStrength = Clamp(AbsStrength, 0f, 1f, 0.9f);
+            TcStrength = Clamp(TcStrength, 0f, 1f, 0.6f);
+            EscStrength = Clamp(EscStrength, 0f, 1f, 0.35f);
+
+            if (DefaultView < 0 || DefaultView > 3) DefaultView = 0;
+            CockpitFov = Clamp(CockpitFov, 45f, 105f, 62f);
+            SpeedFov = Clamp(SpeedFov, 0f, 30f, 10f);
+            MouseSensitivity = Clamp(MouseSensitivity, 0.2f, 8f, 2.0f);
+            GamepadLookSensitivity = Clamp(GamepadLookSensitivity, 30f, 360f, 150f);
+            CameraShake = Clamp(CameraShake, 0f, 2.5f, 1.0f);
+            CameraPitchEffect = Clamp(CameraPitchEffect, 0f, 2.5f, 1.0f);
+            CameraRollEffect = Clamp(CameraRollEffect, 0f, 2.5f, 1.0f);
+            LookRecenterTime = Clamp(LookRecenterTime, 0.05f, 2.0f, 0.35f);
+            SeatOffsetX = Clamp(SeatOffsetX, -0.5f, 0.5f, 0f);
+            SeatOffsetY = Clamp(SeatOffsetY, -0.35f, 0.35f, 0f);
+            SeatOffsetZ = Clamp(SeatOffsetZ, -0.6f, 0.6f, 0f);
+            CockpitScale = Clamp(CockpitScale, 0.65f, 1.4f, 1.0f);
+            if (Language < 0 || Language > 2) Language = 0;
+        }
+
+        private static float Clamp(float v, float min, float max, float fallback)
+        {
+            if (float.IsNaN(v) || float.IsInfinity(v)) return fallback;
+            if (v < min) return min;
+            if (v > max) return max;
+            return v;
+        }
+
+        public void Save()
+        {
+            try
+            {
+                string path = SettingsPath;
+                string dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                    Directory.CreateDirectory(dir);
+
+                using (FileStream fs = File.Create(path))
+                {
+                    XmlSerializer ser = new XmlSerializer(typeof(ModSettings));
+                    ser.Serialize(fs, this);
+                }
+                Dirty = false;
+            }
+            catch (Exception e)
+            {
+                CHLog.Warn("Could not save settings: " + e.Message);
+            }
+        }
+
+        public void ResetToDefaults()
+        {
+            ModSettings d = new ModSettings();
+            CollisionEnabled = d.CollisionEnabled;
+            CollidePedestrians = d.CollidePedestrians;
+            SteeringSensitivity = d.SteeringSensitivity;
+            SteeringMaxAngle = d.SteeringMaxAngle;
+            SteeringSpeedFactor = d.SteeringSpeedFactor;
+            KeyboardSteerTime = d.KeyboardSteerTime;
+            KeyboardReturnTime = d.KeyboardReturnTime;
+            GamepadDeadzone = d.GamepadDeadzone;
+            GamepadCurve = d.GamepadCurve;
+            ThrottleResponse = d.ThrottleResponse;
+            BrakeResponse = d.BrakeResponse;
+            AccelerationScale = d.AccelerationScale;
+            SpeedScale = d.SpeedScale;
+            Grip = d.Grip;
+            SuspensionStiffness = d.SuspensionStiffness;
+            SuspensionDamping = d.SuspensionDamping;
+            Downforce = d.Downforce;
+            AbsStrength = d.AbsStrength;
+            TcStrength = d.TcStrength;
+            EscStrength = d.EscStrength;
+            DefaultView = d.DefaultView;
+            CockpitFov = d.CockpitFov;
+            SpeedFov = d.SpeedFov;
+            MouseSensitivity = d.MouseSensitivity;
+            GamepadLookSensitivity = d.GamepadLookSensitivity;
+            CameraShake = d.CameraShake;
+            CameraPitchEffect = d.CameraPitchEffect;
+            CameraRollEffect = d.CameraRollEffect;
+            LookRecenterTime = d.LookRecenterTime;
+            SeatOffsetX = d.SeatOffsetX;
+            SeatOffsetY = d.SeatOffsetY;
+            SeatOffsetZ = d.SeatOffsetZ;
+            CockpitScale = d.CockpitScale;
+            HideHud = d.HideHud;
+            Dirty = true;
+        }
+    }
+}

@@ -1,0 +1,33 @@
+City Horizon · 城市地平线 — First-Person Physics Driving for Cities: Skylines
+
+A first-person driving mod that lives entirely outside the vanilla simulation. You drive your own simulation-external vehicle with custom four-wheel physics, automatic gearbox, a procedural cockpit, four camera views, keyboard + gamepad support, and switchable collision — while the city, its AI traffic, citizens and logistics keep running untouched.
+
+城市天际线 1 的第一人称物理自由驾驶 Mod：自研四轮物理、自动挡、专属座驾召唤、通用程序化座舱、四种视角、键鼠+手柄、可开关碰撞。你的座驾是独立于原版模拟的实体，不占用原版交通，不影响市民、AI 车辆与城市运行。
+
+FEATURES / 功能
+• Custom 240 Hz four-wheel physics: independent suspension, tire grip and slip, drifts, automatic D/R gearbox, handbrake, ABS/TC/ESC.
+  自研四轮物理：四轮独立悬挂、轮胎抓地与滑移、可漂移、自动挡 D/R、手刹、ABS/TC/ESC。
+• 42 vanilla road vehicles to summon from the garage (F6). Spawns on the nearest road to where you look.
+  F6 座驾库提供 42 辆原版道路载具，自动在镜头注视处最近的道路上召唤并沿道路朝向摆正。
+• Procedural cockpit auto-fitted to vehicle size, steering wheel that turns with input, live speed/RPM gauges.
+  程序化座舱按车型尺寸自动适配，方向盘随转向转动，实时速度/转速表。
+• Four views: cockpit / hood / bumper / chase. Hold right mouse to look around.
+  四种视角：座舱 / 引擎盖 / 保险杠 / 追尾；按住右键自由环视。
+• Keyboard and XInput gamepad auto-detection.
+  键鼠与手柄自动识别。
+• Collision master switch (default ON, X in game) with a separate pedestrian toggle. Collision only blocks your car — it never pushes, damages or changes AI behaviour.
+  碰撞总开关默认开启（游戏内 X 切换），行人阻挡可单独关闭。碰撞只做几何阻挡，不推动、不损坏、不改变 AI。
+• Four-page tuning panel (F7) with live, auto-saved settings and bilingual UI (中文 / English).
+  F7 四页调参面板，实时生效并自动保存，支持中英双语。
+
+CONTROLS / 键位
+W/S throttle & brake · A/D steer · Space handbrake · Hold RMB free look · C camera · R reset · X collision · E exit · F6 garage · F7 settings
+手柄：RT 油门 · LT 刹车/倒车 · 左摇杆转向 · A 手刹 · 右摇杆环视 · B 视角 · X 碰撞 · Y 下车 · Back 座驾库 · Start 设置
+
+NOTES / 注意
+• Coexists with FPSCamera; City Horizon restores the vanilla camera and UI when you exit the car.
+• Disable driving features of IOperateIt or similar mods to avoid input/camera conflicts.
+• Articulated trucks, trams, trains, metro, ships and planes are not supported in 1.0.0.
+
+MIT License · Author: Xi-mizuiro
+Source: https://github.com/Xi-mizuiro/CityHorizon

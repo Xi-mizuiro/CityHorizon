@@ -1,0 +1,512 @@
+using System;
+using ICities;
+using UnityEngine;
+
+namespace CityHorizon
+{
+    public static class ModRuntime
+    {
+        private static GameObject s_root;
+
+        public static void Ensure()
+        {
+            try
+            {
+                if (s_root != null) return;
+                s_root = new GameObject("CityHorizon_Runtime");
+                UnityEngine.Object.DontDestroyOnLoad(s_root);
+                s_root.AddComponent<RuntimeBehaviour>();
+                CHLog.Info("Runtime created.");
+            }
+            catch (Exception e)
+            {
+                CHLog.Error("Ensure failed", e);
+            }
+        }
+
+        public static void Shutdown()
+        {
+            try
+            {
+                if (s_root != null)
+                {
+                    UnityEngine.Object.Destroy(s_root);
+                    s_root = null;
+                }
+            }
+            catch (Exception e)
+            {
+                CHLog.Error("Shutdown failed", e);
+            }
+        }
+    }
+
+    [DefaultExecutionOrder(20000)]
+    public class RuntimeBehaviour : MonoBehaviour
+    {
+        private ModSettings S { get { return ModSettings.Current; } }
+
+        private readonly InputState m_input = new InputState();
+        private readonly DriveCamera m_camera = new DriveCamera();
+        private readonly ModUi m_ui = new ModUi();
+        private readonly GroundInfo m_ground = new GroundInfo();
+        private readonly ObstacleScan m_scan = new ObstacleScan();
+        private readonly HudData m_hud = new HudData();
+
+        private PlayerVehicle m_vehicle;
+        private VehicleMeshRenderer m_vehicleRenderer;
+        private bool m_driving;
+        private float m_flipTimer;
+        private float m_lastDt;
+        private DriveInput m_lastInput = new DriveInput();
+        private bool m_uiHooked;
+
+        private void Start()
+        {
+            HookUi();
+        }
+
+        private void HookUi()
+        {
+            if (m_uiHooked) return;
+            m_uiHooked = true;
+            m_ui.OnSpawn = HandleSpawn;
+            m_ui.OnGarageClosed = delegate { ApplyCursorState(); };
+            m_ui.OnSettingsClosed = delegate
+            {
+                S.Save();
+                ApplyCursorState();
+            };
+            m_ui.OnDefaultsReset = delegate
+            {
+                S.Save();
+                m_camera.ResetLook();
+            };
+        }
+
+        private void Update()
+        {
+            try
+            {
+                float rawDt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f);
+                float simDt = Mathf.Min(Time.deltaTime, 0.05f);
+                m_lastDt = rawDt;
+
+                if (!GameBridge.IsGameReady())
+                {
+                    if (m_driving || m_ui.GarageOpen || m_ui.SettingsOpen)
+                        CleanupAll();
+                    return;
+                }
+
+                bool panelBefore = m_ui.GarageOpen || m_ui.SettingsOpen;
+                bool inputEnabled = m_driving && !panelBefore;
+                DriveInput inp = m_input.Sample(rawDt, m_driving, inputEnabled, S);
+                m_lastInput = inp;
+
+                bool searchBlocked = m_ui.GarageOpen && m_ui.SearchFocused;
+
+                if (!m_driving)
+                {
+                    if (!searchBlocked && inp.ToggleGarage)
+                    {
+                        if (m_ui.GarageOpen) m_ui.CloseGarage();
+                        else { m_ui.OpenGarage(); }
+                    }
+                    else if (!searchBlocked && inp.ToggleSettings)
+                    {
+                        if (m_ui.SettingsOpen) { m_ui.CloseSettings(); S.Save(); }
+                        else { m_ui.OpenSettings(); }
+                    }
+                    ApplyCursorState();
+                    return;
+                }
+
+                // ---- Driving ----
+                if (!searchBlocked && inp.ToggleSettings)
+                {
+                    if (m_ui.SettingsOpen) { m_ui.CloseSettings(); S.Save(); }
+                    else { m_ui.OpenSettings(); }
+                }
+                else if (!searchBlocked && inp.ToggleGarage)
+                {
+                    if (m_ui.GarageOpen) m_ui.CloseGarage();
+                    else m_ui.OpenGarage();
+                }
+
+                bool panelNow = m_ui.GarageOpen || m_ui.SettingsOpen;
+                if (!panelNow)
+                {
+                    if (inp.ExitVehicle)
+                    {
+                        ExitDrive(true);
+                        ApplyCursorState();
+                        return;
+                    }
+                    if (inp.ToggleCamera)
+                    {
+                        m_camera.ToggleView();
+                        m_ui.SetToast(m_camera.ViewName(), 1.2f);
+                    }
+                    if (inp.ToggleCollision)
+                    {
+                        S.CollisionEnabled = !S.CollisionEnabled;
+                        S.Dirty = true;
+                        m_ui.SetToast(S.CollisionEnabled
+                            ? I18n.T("碰撞：开启", "Collision: ON")
+                            : I18n.T("碰撞：关闭（穿行模式）", "Collision: OFF"), 1.6f);
+                    }
+                    if (inp.ResetVehicle)
+                        ResetVehicle(I18n.T("车辆已复位", "Vehicle reset"));
+                }
+
+                if (m_vehicle == null) return;
+
+                if (simDt > 0.0001f)
+                {
+                    if (panelNow)
+                    {
+                        // Hold the brake while a panel is open; simulation still runs so the car rolls to a stop.
+                        DriveInput hold = new DriveInput();
+                        hold.Brake = 1f;
+                        hold.Handbrake = true;
+                        GameBridge.BuildGroundInfo(m_vehicle, m_ground);
+                        GameBridge.ScanObstacles(m_vehicle, S, m_scan, simDt);
+                        m_vehicle.BeginFrame(m_ground, m_scan);
+                        m_vehicle.Step(simDt, hold);
+                    }
+                    else
+                    {
+                        DriveInput stepIn = inp;
+                        GameBridge.BuildGroundInfo(m_vehicle, m_ground);
+                        GameBridge.ScanObstacles(m_vehicle, S, m_scan, simDt);
+                        m_vehicle.BeginFrame(m_ground, m_scan);
+                        m_vehicle.Step(simDt, stepIn);
+
+                        // Auto-recover from rollover / extreme fall
+                        Vector3 up = m_vehicle.Rotation * Vector3.up;
+                        if (up.y < 0.12f || m_vehicle.Position.y < -50f)
+                            m_flipTimer += simDt;
+                        else
+                            m_flipTimer = 0f;
+                        if (m_flipTimer > 1.35f)
+                        {
+                            m_flipTimer = 0f;
+                            ResetVehicle(I18n.T("翻车检测：已自动复位", "Flipped: auto-reset"));
+                        }
+                    }
+                }
+
+                ApplyCursorState();
+            }
+            catch (Exception e)
+            {
+                CHLog.ErrorOnce("RuntimeBehaviour.Update", e);
+            }
+        }
+
+        private void LateUpdate()
+        {
+            try
+            {
+                if (!m_driving || m_vehicle == null) return;
+                bool panel = m_ui.GarageOpen || m_ui.SettingsOpen;
+                m_camera.Apply(m_vehicle, m_lastInput, S, Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f), panel);
+                if (m_vehicleRenderer != null && m_camera.Cam != null && m_camera.ViewMode != DriveCamera.ViewCockpit)
+                    m_vehicleRenderer.Draw(m_camera.Cam);
+            }
+            catch (Exception e)
+            {
+                CHLog.ErrorOnce("RuntimeBehaviour.LateUpdate", e);
+            }
+        }
+
+        private void OnGUI()
+        {
+            try
+            {
+                if (!GameBridge.IsGameReady() && !m_driving) return;
+                if (!m_uiHooked) HookUi();
+                m_hud.Driving = m_driving && m_vehicle != null;
+                if (m_hud.Driving)
+                {
+                    PlayerVehicle v = m_vehicle;
+                    m_hud.SpeedKmh = v.SpeedKmh;
+                    m_hud.Rpm = v.Rpm;
+                    m_hud.IdleRpm = v.Spec.IdleRpm;
+                    m_hud.RedlineRpm = v.Spec.RedlineRpm;
+                    m_hud.GearText = v.GearText;
+                    m_hud.Handbrake = v.HandbrakeInput;
+                    m_hud.OnRoad = v.OnRoad;
+                    m_hud.CollisionEnabled = S.CollisionEnabled;
+                    m_hud.ViewName = m_camera.ViewName();
+                    m_hud.UsingGamepad = m_lastInput != null && m_lastInput.UsingGamepad;
+                }
+                m_ui.Draw(S, m_hud);
+            }
+            catch (Exception e)
+            {
+                CHLog.ErrorOnce("RuntimeBehaviour.OnGUI", e);
+            }
+        }
+
+        private void ApplyCursorState()
+        {
+            if (m_driving)
+            {
+                bool panel = m_ui.GarageOpen || m_ui.SettingsOpen;
+                DriveCamera.SetCursorLocked(!panel);
+            }
+            else
+            {
+                try
+                {
+                    if (Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
+                    if (!Cursor.visible) Cursor.visible = true;
+                }
+                catch { }
+            }
+        }
+
+        private bool HandleSpawn(VehicleEntry entry)
+        {
+            if (entry == null || entry.Info == null)
+            {
+                m_ui.SetToast(I18n.T("无效的车型", "Invalid vehicle"));
+                return false;
+            }
+            if (m_driving) ExitDrive(false);
+            bool ok = EnterDrive(entry);
+            if (ok) m_ui.CloseGarage();
+            return ok;
+        }
+
+        private bool EnterDrive(VehicleEntry entry)
+        {
+            string err;
+            VehicleSpec spec = VehicleSpec.FromInfo(entry.Info, out err);
+            if (spec == null)
+            {
+                m_ui.SetToast(I18n.T("无法适配该车型：", "Cannot adapt vehicle: ") + err, 3.0f);
+                return false;
+            }
+
+            Camera viewCam = null;
+            Vector3 camPos = Vector3.zero;
+            Vector3 camFwd = Vector3.forward;
+            try
+            {
+                CameraController cc = ToolsModifierControl.cameraController;
+                if (cc != null)
+                {
+                    camPos = cc.m_currentPosition;
+                    if (cc.m_camera != null)
+                    {
+                        viewCam = cc.m_camera;
+                        camFwd = viewCam.transform.forward;
+                    }
+                }
+                if (viewCam == null && Camera.main != null)
+                {
+                    viewCam = Camera.main;
+                    camPos = viewCam.transform.position;
+                    camFwd = viewCam.transform.forward;
+                }
+            }
+            catch { }
+
+            // Aim at what the camera is looking at (works both at street level and in the zoomed-out map view).
+            Vector3 aim = GameBridge.GetViewGroundPoint(viewCam, camPos.y);
+            Vector3 fwdH = aim - camPos; fwdH.y = 0f;
+            if (fwdH.sqrMagnitude < 0.0001f) { fwdH = camFwd; fwdH.y = 0f; }
+            if (fwdH.sqrMagnitude < 0.0001f) fwdH = Vector3.forward;
+            fwdH.Normalize();
+
+            bool onRoad;
+            Vector3 roadForward;
+            Vector3 ground = GameBridge.FindSpawnPosition(aim.x, aim.z, camPos.y, fwdH, out onRoad, out roadForward);
+            Vector3 spawnPos = new Vector3(ground.x, ground.y + 0.12f, ground.z);
+            CHLog.Info(string.Format("Spawn: pos={0} onRoad={1} heading={2}", spawnPos, onRoad, roadForward));
+            Quaternion spawnRot = Quaternion.LookRotation(roadForward, Vector3.up);
+
+            GameObject root = null;
+            try
+            {
+                root = new GameObject("CityHorizon_PlayerVehicle");
+                root.transform.position = spawnPos;
+                root.transform.rotation = spawnRot;
+                Transform body = GameBridge.CreateVehicleVisual(spec, root.transform);
+                if (body == null)
+                {
+                    UnityEngine.Object.Destroy(root);
+                    m_ui.SetToast(I18n.T("该车型缺少可用的车体模型", "Vehicle has no usable mesh"), 3f);
+                    return false;
+                }
+
+                PlayerVehicle pv = new PlayerVehicle();
+                pv.Init(spec, S, spawnPos, spawnRot, root.transform, body);
+                m_vehicle = pv;
+                m_vehicleRenderer = root.AddComponent<VehicleMeshRenderer>();
+                m_vehicleRenderer.Setup(entry.Info, pv);
+                m_driving = true;
+                m_flipTimer = 0f;
+                m_lastInput = new DriveInput();
+                S.LastVehicle = entry.Index;
+                S.Dirty = true;
+
+                m_camera.Enter(m_vehicle, S);
+                if (!m_camera.Active)
+                {
+                    CHLog.Warn("Camera takeover failed; aborting drive.");
+                    m_driving = false;
+                    m_vehicle = null;
+                    UnityEngine.Object.Destroy(root);
+                    m_ui.SetToast(I18n.T("相机接管失败", "Camera takeover failed"), 3f);
+                    return false;
+                }
+
+                m_ui.CloseAll();
+                m_ui.SetToast(string.Format(
+                    I18n.T("已召唤 {0} · 按 E 下车，C 切视角，F7 设置", "Driving {0} · E exit · C view · F7 settings"),
+                    spec.DisplayName), 2.8f);
+                ApplyCursorState();
+                return true;
+            }
+            catch (Exception e)
+            {
+                CHLog.Error("EnterDrive failed", e);
+                try { if (root != null) UnityEngine.Object.Destroy(root); } catch { }
+                m_driving = false;
+                m_vehicle = null;
+                try { m_camera.Exit(); } catch { }
+                m_ui.SetToast(I18n.T("召唤失败：", "Spawn failed: ") + e.Message, 3f);
+                return false;
+            }
+        }
+
+        private void ResetVehicle(string toast)
+        {
+            if (m_vehicle == null) return;
+            try
+            {
+                Vector3 pos = m_vehicle.Position;
+                Vector3 f = m_vehicle.Rotation * Vector3.forward;
+                f.y = 0f;
+                if (f.sqrMagnitude < 0.0001f) f = Vector3.forward;
+                f.Normalize();
+                bool road;
+                float gy = GameBridge.SampleGroundY(pos.x, pos.z, pos.y, out road);
+                Quaternion rot = Quaternion.LookRotation(f, Vector3.up);
+                m_vehicle.ResetOnGround(new Vector3(pos.x, gy + 0.12f, pos.z), rot);
+                m_camera.ResetLook();
+                if (!string.IsNullOrEmpty(toast)) m_ui.SetToast(toast, 1.5f);
+            }
+            catch (Exception e)
+            {
+                CHLog.ErrorOnce("ResetVehicle", e);
+            }
+        }
+
+        private void ExitDrive(bool showToast)
+        {
+            if (!m_driving) return;
+            m_driving = false;
+            try { m_camera.Exit(); } catch (Exception e) { CHLog.Error("ExitDrive camera", e); }
+            try
+            {
+                if (m_vehicle != null && m_vehicle.Root != null)
+                    UnityEngine.Object.Destroy(m_vehicle.Root.gameObject);
+            }
+            catch { }
+            m_vehicle = null;
+            m_vehicleRenderer = null;
+            m_input.ResetDriving();
+            try { S.Save(); } catch { }
+            m_ui.CloseAll();
+            try
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+            catch { }
+            if (showToast) m_ui.SetToast(I18n.T("已下车，城市交通照常运行", "Exited vehicle. City traffic is untouched."), 1.8f);
+        }
+
+        private void CleanupAll()
+        {
+            try
+            {
+                if (m_driving) ExitDrive(false);
+                m_ui.CloseAll();
+                try { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; } catch { }
+            }
+            catch (Exception e)
+            {
+                CHLog.ErrorOnce("CleanupAll", e);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            try
+            {
+                if (m_driving)
+                {
+                    try { m_camera.Exit(); } catch { }
+                    if (m_vehicle != null && m_vehicle.Root != null)
+                        UnityEngine.Object.Destroy(m_vehicle.Root.gameObject);
+                    m_vehicle = null;
+                    m_vehicleRenderer = null;
+                    m_driving = false;
+                }
+                m_ui.CloseAll();
+                try { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; } catch { }
+            }
+            catch { }
+        }
+    }
+
+    public static class ModSettingsUI
+    {
+        public static void Build(UIHelperBase helper)
+        {
+            if (helper == null) return;
+            helper.AddGroup("City Horizon / 城市地平线");
+            helper.AddButton("Open the full driving panel (F7) after loading a city. 载入城市后按 F7 打开完整驾驶设置。", delegate
+            {
+                CHLog.Info("Settings shortcut button clicked. Load a city and press F7 in-game.");
+            });
+            ModSettings s = ModSettings.Current;
+
+            helper.AddGroup("Collision / 碰撞");
+            helper.AddCheckbox("Enable collision with world, vehicles and pedestrians / 开启碰撞", s.CollisionEnabled, delegate(bool v)
+            {
+                s.CollisionEnabled = v; s.Dirty = true; s.Save();
+            });
+            helper.AddCheckbox("Pedestrians block the car / 行人也会阻挡", s.CollidePedestrians, delegate(bool v)
+            {
+                s.CollidePedestrians = v; s.Dirty = true; s.Save();
+            });
+
+            helper.AddGroup("Quick driving options / 快速驾驶选项");
+            helper.AddCheckbox("Hide driving HUD / 隐藏驾驶 HUD", s.HideHud, delegate(bool v)
+            {
+                s.HideHud = v; s.Dirty = true; s.Save();
+            });
+            helper.AddSlider("Top speed scale / 极速倍率", 0.4f, 4f, 0.05f, s.SpeedScale, delegate(float v)
+            {
+                s.SpeedScale = v; s.Dirty = true; s.Save();
+            });
+            helper.AddSlider("Tire grip / 轮胎抓地力", 0.4f, 2.5f, 0.05f, s.Grip, delegate(float v)
+            {
+                s.Grip = v; s.Dirty = true; s.Save();
+            });
+            helper.AddButton("Reset all City Horizon settings to defaults / 恢复默认设置", delegate
+            {
+                s.ResetToDefaults();
+                s.Save();
+                CHLog.Info("Settings reset from content manager UI.");
+            });
+        }
+    }
+}
