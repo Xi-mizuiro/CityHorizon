@@ -13,3 +13,5 @@ Thumbs.db
 artifacts/*.dll
 artifacts/*.pdb
 artifacts/*.xml
+artifacts/*.zip
+docs/workshop/*.dll
