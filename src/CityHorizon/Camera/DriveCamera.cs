@@ -22,6 +22,19 @@ namespace CityHorizon
         public const int ViewCount = 4;
 
         public int ViewMode;
+
+        /// <summary>
+        /// Near clip plane used while driving. It must stay reasonably large: CS1's deferred
+        /// lighting pass (light volumes) breaks down with a tiny near plane, so the old 0.04
+        /// value made a large share of frames drop their local lights at night (flickering
+        /// street lamps, dark roads). Measured on the night test scene: near 0.04 -> ~35-42 %
+        /// dark frames, 0.20 -> ~27 %, 0.30 -> ~1-8 %, 0.35-0.45 -> occasional single-frame
+        /// dips, 0.50 -> rare single-frame dips (~0.1-0.2 % of frames; 1.0 shows the same,
+        /// so the residual is not a near-plane effect). All four camera views keep their
+        /// geometry outside 0.56 m.
+        /// </summary>
+        public const float DriveNearClip = 0.5f;
+
         public bool Active { get { return m_active; } }
         public Camera Cam { get { return m_cam; } }
         public CockpitVisual Cockpit { get { return m_cockpit; } }
@@ -93,7 +106,7 @@ namespace CityHorizon
                 m_savedFov = m_cam.fieldOfView;
                 m_savedNear = m_cam.nearClipPlane;
                 m_savedFar = m_cam.farClipPlane;
-                try { m_savedRect = Camera.main != null ? Camera.main.rect : m_cam.rect; } catch { m_savedRect = m_cam.rect; }
+                m_savedRect = Camera.main != null ? Camera.main.rect : m_cam.rect;
                 m_savedShadow = QualitySettings.shadowDistance;
 
                 try
@@ -133,8 +146,7 @@ namespace CityHorizon
                 try { if (m_tilt != null) m_tilt.enabled = false; } catch { }
                 try { if (m_dof != null) m_dof.enabled = false; } catch { }
 
-                m_cam.nearClipPlane = 0.04f;
-                m_cam.farClipPlane = Mathf.Max(m_savedFar, 4500f);
+                m_cam.nearClipPlane = DriveNearClip;
                 try { QualitySettings.shadowDistance = 260f; } catch { }
 
                 m_savedCursorVisible = Cursor.visible;
@@ -281,6 +293,7 @@ namespace CityHorizon
             if (!m_active || v == null || m_cam == null) return;
             try
             {
+                if (m_gameCam.enabled) m_gameCam.enabled = false;
                 if (dt <= 0f) dt = 0.016f;
                 if (dt > 0.1f) dt = 0.1f;
                 bool cockpitVisible = ViewMode == ViewCockpit;
@@ -385,7 +398,7 @@ namespace CityHorizon
                             eye.z + s.SeatOffsetZ);
                         if (m_cockpit != null)
                         {
-                            m_cockpit.UpdatePose(eye, v.BodyOffsetY, s.CockpitScale);
+                            m_cockpit.UpdatePose(eye, v.BodyOffsetY, s.CockpitScale, s.SeatOffsetZ);
                             m_cockpit.MaxSpeedKmh = maxSpeed * 3.6f;
                             m_cockpit.UpdateGauges(v.SteerAngle, v.SpeedKmh, v.Rpm);
                         }
@@ -415,15 +428,11 @@ namespace CityHorizon
                 m_cam.transform.position = camPos;
                 m_cam.transform.rotation = camRot;
                 m_cam.fieldOfView = m_fovSmoothed;
-                m_cam.nearClipPlane = 0.04f;
-                m_cam.farClipPlane = Mathf.Max(m_savedFar, 4500f);
+                m_cam.nearClipPlane = DriveNearClip;
                 try
                 {
                     m_cam.rect = CameraController.kFullScreenRect;
                     if (Camera.main != null && Camera.main != m_cam) Camera.main.rect = CameraController.kFullScreenRect;
-                    QualitySettings.shadowDistance = 260f;
-                    RenderManager rm = Singleton<RenderManager>.instance;
-                    if (rm != null) rm.CameraHeight = Mathf.Max(1f, camPos.y);
                 }
                 catch { }
             }

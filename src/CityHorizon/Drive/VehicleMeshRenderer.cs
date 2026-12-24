@@ -4,10 +4,13 @@ using UnityEngine;
 namespace CityHorizon
 {
     /// <summary>
-    /// Draws the player's vehicle mesh with a self-contained material.
+    /// Draws the player's vehicle with a self-contained material.
     /// Cities: Skylines' stock vehicle shader relies on heavy per-vehicle GPU state that is
     /// unavailable to a free-roaming (non-simulated) vehicle; a plain Standard/Diffuse material
     /// using the original prefab albedo texture + paint colour renders reliably in every camera.
+    /// The prefab mesh is split once (WheelRigBuilder) into a chassis mesh and up to four wheel
+    /// meshes so the wheels can spin, steer and move with the suspension while the body rides on
+    /// the averaged spring compression.
     /// </summary>
     public class VehicleMeshRenderer : MonoBehaviour
     {
@@ -16,6 +19,9 @@ namespace CityHorizon
         private Material m_material;
         private Mesh m_mesh;
         private bool m_ready;
+
+        private WheelMeshRig m_rig;
+        private readonly float[] m_wheelRestDy = new float[4];
 
         public void Setup(VehicleInfo info, PlayerVehicle vehicle)
         {
@@ -45,8 +51,46 @@ namespace CityHorizon
                 if (m_material.HasProperty("_Glossiness")) m_material.SetFloat("_Glossiness", 0.42f);
                 if (m_material.HasProperty("_Metallic")) m_material.SetFloat("_Metallic", 0.05f);
                 m_ready = true;
-                CHLog.Info(string.Format("Vehicle renderer ready: shader={0}, verts={1}, tex={2}, color={3}",
-                    sh != null ? sh.name : "null", m_mesh.vertexCount, tex != null ? tex.name : "null", c));
+
+                // Wheel rig: chassis + wheels split from the single prefab mesh.
+                m_rig = null;
+                try
+                {
+                    if (vehicle != null && vehicle.Spec != null)
+                    {
+                        m_rig = WheelRigBuilder.Split(m_mesh, vehicle.Spec, true);
+                        if (m_rig != null)
+                        {
+                            float restY = 0f;
+                            for (int i = 0; i < 4; i++)
+                                restY = Mathf.Max(restY, vehicle.Spec.WheelLocal[i].y);
+                            for (int i = 0; i < 4; i++)
+                                m_wheelRestDy[i] = restY - vehicle.Spec.WheelLocal[i].y;
+                        }
+                    }
+                }
+                catch (Exception re)
+                {
+                    m_rig = null;
+                    CHLog.Warn("Wheel rig setup failed: " + re.Message);
+                }
+
+                string tyres = "";
+                try
+                {
+                    if (info.m_generatedInfo != null && info.m_generatedInfo.m_tyres != null)
+                    {
+                        for (int i = 0; i < info.m_generatedInfo.m_tyres.Length; i++)
+                        {
+                            Vector4 t = info.m_generatedInfo.m_tyres[i];
+                            tyres += string.Format("({0:F2},{1:F2},{2:F2},r{3:F2})", t.x, t.y, t.z, t.w);
+                        }
+                    }
+                }
+                catch { }
+                CHLog.Info(string.Format("Vehicle renderer ready: shader={0}, verts={1}, tris={2}, sub={3}, readable={4}, tex={5}, color={6}, tyres={7}, rig={8}",
+                    sh != null ? sh.name : "null", m_mesh.vertexCount, m_mesh.triangles.Length / 3, m_mesh.subMeshCount, m_mesh.isReadable,
+                    tex != null ? tex.name : "null", c, tyres, m_rig != null ? "yes" : "no"));
             }
             catch (Exception e)
             {
@@ -61,9 +105,39 @@ namespace CityHorizon
             try
             {
                 Vector3 pos = transform.position;
-                if (m_vehicle != null) pos += transform.up * m_vehicle.BodyOffsetY;
-                Matrix4x4 matrix = Matrix4x4.TRS(pos, transform.rotation, Vector3.one);
-                Graphics.DrawMesh(m_mesh, matrix, m_material, 0);
+                Quaternion rot = transform.rotation;
+                float bodyY = m_vehicle != null ? m_vehicle.BodyOffsetY : 0f;
+                Matrix4x4 rootM = Matrix4x4.TRS(pos, rot, Vector3.one);
+
+                if (m_rig == null)
+                {
+                    Matrix4x4 whole = rootM * Matrix4x4.Translate(new Vector3(0f, bodyY, 0f));
+                    Graphics.DrawMesh(m_mesh, whole, m_material, 0);
+                    return;
+                }
+
+                // Chassis rides on the averaged suspension sag.
+                Matrix4x4 bodyM = rootM * Matrix4x4.Translate(new Vector3(0f, bodyY, 0f));
+                Graphics.DrawMesh(m_rig.Body, bodyM, m_material, 0);
+
+                // Wheels: each wheel follows its own spring travel, rolls with road speed and the
+                // front axle follows the steering angle.
+                for (int i = 0; i < 4; i++)
+                {
+                    if (!m_rig.HasWheel[i] || m_rig.Wheels[i] == null) continue;
+                    float comp = m_vehicle != null ? m_vehicle.WheelCompression(i) : bodyY;
+                    float dy = comp + m_wheelRestDy[i];
+                    float spinDeg = m_vehicle != null ? m_vehicle.WheelSpinAngle(i) * Mathf.Rad2Deg : 0f;
+                    float steerDeg = 0f;
+                    if (m_vehicle != null && m_vehicle.Spec != null && m_vehicle.Spec.IsFront[i])
+                        steerDeg = m_vehicle.SteerAngle * Mathf.Rad2Deg;
+                    Quaternion localRot = Quaternion.Euler(0f, steerDeg, 0f) * Quaternion.Euler(spinDeg, 0f, 0f);
+                    Vector3 pivot = m_rig.Pivot[i];
+                    Matrix4x4 localM = Matrix4x4.Translate(new Vector3(0f, dy, 0f))
+                        * Matrix4x4.TRS(pivot, localRot, Vector3.one)
+                        * Matrix4x4.Translate(-pivot);
+                    Graphics.DrawMesh(m_rig.Wheels[i], rootM * localM, m_material, 0);
+                }
             }
             catch (Exception e)
             {
@@ -76,6 +150,13 @@ namespace CityHorizon
         {
             try
             {
+                if (m_rig != null)
+                {
+                    if (m_rig.Body != null) Destroy(m_rig.Body);
+                    for (int i = 0; i < 4; i++)
+                        if (m_rig.Wheels[i] != null) Destroy(m_rig.Wheels[i]);
+                    m_rig = null;
+                }
                 if (m_material != null) Destroy(m_material);
             }
             catch { }

@@ -11,6 +11,13 @@ namespace CityHorizon
     /// </summary>
     public class CockpitVisual
     {
+        /// <summary>
+        /// Smallest allowed distance between the camera eye and any cockpit vertex. The driving
+        /// camera runs with a 0.5 near clip plane (see DriveCamera.DriveNearClip), so every part
+        /// of the rig has to stay comfortably outside of it.
+        /// </summary>
+        public const float EyeClearance = 0.56f;
+
         public GameObject Root;
         public Transform WheelSpin;
         public Transform SpeedNeedle;
@@ -28,13 +35,18 @@ namespace CityHorizon
                 Root.SetActive(visible);
         }
 
-        public void UpdatePose(Vector3 eyeLocal, float bodyOffsetY, float cockpitScale)
+        public void UpdatePose(Vector3 eyeLocal, float bodyOffsetY, float cockpitScale, float seatOffsetZ)
         {
             BodyOffsetY = bodyOffsetY;
             if (Root == null) return;
-            Root.transform.localPosition = new Vector3(eyeLocal.x, eyeLocal.y + bodyOffsetY, eyeLocal.z);
+            float sc = Mathf.Max(0.3f, cockpitScale);
+            // Scaling shrinks the rig toward the eye and sliding the seat forward moves the eye
+            // toward the rig; either can pull nearby parts (mirror, roof header, sun visors)
+            // inside the near plane. Push the whole rig forward just enough to keep the clearance.
+            float push = Mathf.Max(0f, EyeClearance * (1f - sc) + seatOffsetZ);
+            Root.transform.localPosition = new Vector3(eyeLocal.x, eyeLocal.y + bodyOffsetY, eyeLocal.z + push);
             Root.transform.localRotation = Quaternion.identity;
-            Root.transform.localScale = Vector3.one * Mathf.Max(0.3f, cockpitScale);
+            Root.transform.localScale = Vector3.one * sc;
         }
 
         public void UpdateGauges(float steerAngleRad, float speedKmh, float rpm)
@@ -134,14 +146,16 @@ namespace CityHorizon
             Box(spin.transform, "TopMarker", new Vector3(0f, 0.185f, -0.018f), Vector3.zero, new Vector3(0.048f, 0.013f, 0.024f), s_matTrimTeal);
 
             // ---- A-pillars, roof, mirror ----
+            // Roof header, sun visors and mirror sit far enough ahead that even their nearest
+            // corner stays outside CockpitVisual.EyeClearance (>= 0.56 m from the eye).
             Box(root.transform, "PillarL", new Vector3(-0.545f, -0.02f, 0.555f), new Vector3(-20f, 0f, -14f), new Vector3(0.075f, 0.86f, 0.085f), s_matMid);
             Box(root.transform, "PillarR", new Vector3(0.545f, -0.02f, 0.555f), new Vector3(-20f, 0f, 14f), new Vector3(0.075f, 0.86f, 0.085f), s_matMid);
-            Box(root.transform, "RoofHeader", new Vector3(0f, 0.238f, 0.425f), new Vector3(8f, 0f, 0f), new Vector3(1.32f, 0.065f, 0.12f), s_matMid);
-            Box(root.transform, "SunVisorL", new Vector3(-0.335f, 0.205f, 0.43f), new Vector3(8f, 0f, 0f), new Vector3(0.43f, 0.018f, 0.14f), s_matSoftBlack);
-            Box(root.transform, "SunVisorR", new Vector3(0.335f, 0.205f, 0.43f), new Vector3(8f, 0f, 0f), new Vector3(0.43f, 0.018f, 0.14f), s_matSoftBlack);
-            Box(root.transform, "MirrorStem", new Vector3(0f, 0.213f, 0.445f), Vector3.zero, new Vector3(0.022f, 0.055f, 0.022f), s_matSoftBlack);
-            Box(root.transform, "MirrorBody", new Vector3(0f, 0.178f, 0.445f), new Vector3(6f, 0f, 0f), new Vector3(0.21f, 0.058f, 0.030f), s_matSoftBlack);
-            Box(root.transform, "MirrorGlass", new Vector3(0f, 0.178f, 0.429f), new Vector3(6f, 0f, 0f), new Vector3(0.185f, 0.042f, 0.004f), s_matMirror);
+            Box(root.transform, "RoofHeader", new Vector3(0f, 0.238f, 0.62f), new Vector3(8f, 0f, 0f), new Vector3(1.32f, 0.065f, 0.12f), s_matMid);
+            Box(root.transform, "SunVisorL", new Vector3(-0.335f, 0.205f, 0.60f), new Vector3(8f, 0f, 0f), new Vector3(0.43f, 0.018f, 0.14f), s_matSoftBlack);
+            Box(root.transform, "SunVisorR", new Vector3(0.335f, 0.205f, 0.60f), new Vector3(8f, 0f, 0f), new Vector3(0.43f, 0.018f, 0.14f), s_matSoftBlack);
+            Box(root.transform, "MirrorStem", new Vector3(0f, 0.213f, 0.575f), Vector3.zero, new Vector3(0.022f, 0.055f, 0.022f), s_matSoftBlack);
+            Box(root.transform, "MirrorBody", new Vector3(0f, 0.178f, 0.565f), new Vector3(6f, 0f, 0f), new Vector3(0.21f, 0.058f, 0.030f), s_matSoftBlack);
+            Box(root.transform, "MirrorGlass", new Vector3(0f, 0.178f, 0.549f), new Vector3(6f, 0f, 0f), new Vector3(0.185f, 0.042f, 0.004f), s_matMirror);
 
             // ---- Door cards ----
             Box(root.transform, "DoorL", new Vector3(-0.69f, -0.49f, 0.22f), Vector3.zero, new Vector3(0.06f, 0.50f, 1.05f), s_matDark);

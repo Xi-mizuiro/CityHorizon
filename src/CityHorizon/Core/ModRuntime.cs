@@ -1,4 +1,5 @@
 using System;
+using ColossalFramework;
 using ICities;
 using UnityEngine;
 
@@ -15,7 +16,9 @@ namespace CityHorizon
                 if (s_root != null) return;
                 s_root = new GameObject("CityHorizon_Runtime");
                 UnityEngine.Object.DontDestroyOnLoad(s_root);
-                s_root.AddComponent<RuntimeBehaviour>();
+                EarlyLateUpdate pump = s_root.AddComponent<EarlyLateUpdate>();
+                RuntimeBehaviour rb = s_root.AddComponent<RuntimeBehaviour>();
+                pump.Callback = rb.DriveLate;
                 CHLog.Info("Runtime created.");
             }
             catch (Exception e)
@@ -38,6 +41,29 @@ namespace CityHorizon
             {
                 CHLog.Error("Shutdown failed", e);
             }
+        }
+    }
+
+    /// <summary>
+    /// Runs the camera / vehicle-visual commit BEFORE every default-order LateUpdate, in
+    /// particular before RenderManager.LateUpdate. RenderManager samples the main camera
+    /// there to build its CameraInfo, the light/frustum culling tests and the global shader
+    /// vectors (_ViewportRight/Up/Forward, _CameraRight/Up/Forward, _Shadow*). Moving the
+    /// camera afterwards (as an execution-order-20000 LateUpdate does) makes all of those lag
+    /// one frame behind the real camera while driving - night light volumes swim and lights /
+    /// objects near the frustum edge toggle on and off. The base game's CameraController also
+    /// moves the camera before RenderManager runs.
+    /// </summary>
+    [DefaultExecutionOrder(-20000)]
+    public class EarlyLateUpdate : MonoBehaviour
+    {
+        public Action Callback;
+
+        private void LateUpdate()
+        {
+            if (Callback == null) return;
+            try { Callback(); }
+            catch (Exception e) { CHLog.ErrorOnce("EarlyLateUpdate", e); }
         }
     }
 
@@ -248,7 +274,8 @@ namespace CityHorizon
             }
         }
 
-        private void LateUpdate()
+        /// <summary>Camera + vehicle visual commit; invoked from EarlyLateUpdate (before RenderManager).</summary>
+        public void DriveLate()
         {
             try
             {
@@ -260,7 +287,7 @@ namespace CityHorizon
             }
             catch (Exception e)
             {
-                CHLog.ErrorOnce("RuntimeBehaviour.LateUpdate", e);
+                CHLog.ErrorOnce("RuntimeBehaviour.DriveLate", e);
             }
         }
 

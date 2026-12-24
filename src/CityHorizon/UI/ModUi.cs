@@ -342,7 +342,7 @@ namespace CityHorizon
         // ------------------------------------------------------------ HUD
         private void DrawHud(ModSettings s, HudData h)
         {
-            float pw = 326f, ph = 122f;
+            float pw = 326f, ph = 132f;
             float px = m_vw - pw - 22f, py = m_vh - ph - 22f;
             GUI.DrawTexture(new Rect(px, py, pw, ph), m_texPanel);
             GUI.DrawTexture(new Rect(px, py, 5f, ph), m_texAccent);
@@ -352,14 +352,14 @@ namespace CityHorizon
             GUI.Label(new Rect(px + 192f, py + 38f, 70f, 24f), "km/h", m_lblDim);
 
             // Gear badge
-            Rect gr = new Rect(px + pw - 86f, py + 18f, 66f, 54f);
+            Rect gr = new Rect(px + pw - 86f, py + 14f, 66f, 54f);
             GUI.DrawTexture(gr, m_texDark);
             GUI.DrawTexture(new Rect(gr.x, gr.y, gr.width, 3f), m_texAccent);
             GUI.Label(new Rect(gr.x, gr.y + 5f, gr.width, gr.height - 8f), h.GearText ?? "D1", m_gear);
-            GUI.Label(new Rect(gr.x, gr.y + gr.height - 2f, gr.width, 16f), I18n.T("当前挡位", "GEAR"), m_lblTiny);
+            GUI.Label(new Rect(gr.x, gr.y + gr.height - 3f, gr.width, 16f), I18n.T("当前挡位", "GEAR"), m_lblTiny);
 
             // RPM segmented bar
-            float rx = px + 22f, ry = py + 78f, rw = pw - 44f, rh = 10f;
+            float rx = px + 22f, ry = py + 82f, rw = pw - 44f, rh = 9f;
             GUI.DrawTexture(new Rect(rx, ry, rw, rh), m_texBarBg);
             float rpmMax = Mathf.Max(1f, h.RedlineRpm);
             float rt = Mathf.Clamp01((h.Rpm - h.IdleRpm * 0.5f) / Mathf.Max(1f, rpmMax - h.IdleRpm * 0.5f));
@@ -375,13 +375,11 @@ namespace CityHorizon
                     GUI.DrawTexture(new Rect(rx + i * (sw + gap), ry, sw, rh), col);
                 }
             }
-            GUI.Label(new Rect(rx, ry + rh + 1f, 120f, 16f), "RPM", m_lblTiny);
-            GUI.Label(new Rect(rx + rw - 120f, ry + rh + 1f, 120f, 16f), Mathf.RoundToInt(h.Rpm) + " rpm", m_lblTiny);
-            // tiny tick under redline
-            GUI.DrawTexture(new Rect(rx + rw * 0.90f, ry - 3f, 2f, 3f), m_texAmber);
+            GUI.Label(new Rect(rx, ry + rh + 1f, 120f, 14f), "RPM", m_lblTiny);
+            GUI.Label(new Rect(rx + rw - 120f, ry + rh + 1f, 120f, 14f), Mathf.RoundToInt(h.Rpm) + " rpm", m_lblTiny);
 
             // status strip (inside bottom of panel)
-            float sy = py + ph - 22f;
+            float sy = py + ph - 24f;
             GUI.Label(new Rect(px + 22f, sy, 120f, 18f), h.ViewName, m_lblSmall);
             string colText = h.CollisionEnabled ? I18n.T("碰撞 开", "Collision ON") : I18n.T("碰撞 关", "Collision OFF");
             GUIStyle colStyle = h.CollisionEnabled ? m_lblSmall : m_lblTiny;
@@ -397,8 +395,11 @@ namespace CityHorizon
                          "LS Steer · RT Throttle · LT Brake · A Handbrake · B View · Y Exit")
                 : I18n.T("WASD 驾驶 · Space 手刹 · 右键环视 · C 视角 · R 复位 · X 碰撞 · E 下车 · F6 车库 · F7 设置",
                          "WASD Drive · Space Handbrake · RMB Look · C View · R Reset · X Collision · E Exit · F6 Garage · F7 Settings");
-            float hw = Mathf.Min(m_vw - 30f, 860f);
-            Rect hr = new Rect((m_vw - hw) * 0.5f, m_vh - 34f, hw, 24f);
+            // Bottom hint bar: keep it inside the free area left of the HUD panel so the two never overlap.
+            float rightLimit = px - 12f;
+            float avail = Mathf.Max(260f, rightLimit - 15f);
+            float hw = Mathf.Min(avail, 860f);
+            Rect hr = new Rect(Mathf.Max(15f, rightLimit - hw - 10f), m_vh - 34f, hw, 24f);
             GUI.DrawTexture(hr, m_texPanel);
             GUI.Label(new Rect(hr.x + 12f, hr.y, hw - 24f, hr.height), hints, m_lblTiny);
         }

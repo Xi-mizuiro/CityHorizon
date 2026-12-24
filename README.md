@@ -1,7 +1,7 @@
 # City Horizon · 城市地平线
 
 **Cities: Skylines（城市天际线 1）第一人称物理自由驾驶 Mod**  
-当前版本：**0.1.2 测试版（Beta）** · 作者：**Xi-mizuiro** · 许可证：MIT
+当前版本：**0.1.3 测试版（Beta）** · 作者：**Xi-mizuiro** · 许可证：MIT
 
 ![City Horizon](docs/screenshots/cockpit-driving.jpg)
 
@@ -18,7 +18,8 @@ City Horizon 给城市天际线 1 加入一套完全独立于原版交通的驾�
 - **跟手的物理驾驶**：不使用 Unity `Rigidbody`/WheelCollider，`Update` 读取输入后以约 240Hz 子步推进自研四轮模型：四轮独立悬挂、轮胎侧偏/滑移、抓地、动力分配、自动挡、手刹和随车型适配的发动机曲线。默认偏拟真但不劝退，可以漂移、可以脱离车道自由行驶。
 - **专属座驾召唤**：按 `F6` 打开座驾库，从 42 辆原版道路载具（轿车、跑车、SUV、厢式车、公交、货车、救护车、警车等）里选一辆，按镜头注视方向在最近的道路上召唤；找不到道路时落在当前地面。座驾不会注册进原版 `VehicleManager`，不占 AI 交通，也不会被原版系统调度。
 - **通用程序化座舱**：仪表台、随转向转动的方向盘、实时速度/转速表、中控屏、A 柱、内后视镜按车型尺寸自动适配，支持调节座椅位置与座舱缩放。
-- **四种视角**：座舱 / 引擎盖 / 保险杠 / 车顶追尾，可设置默认视角；按住鼠标右键自由环视，松开自动回正；带加减速俯仰、过弯侧倾、路面颠簸与随速度变化的视野缩放。
+- **四种视角**：座舱 / 引擎盖 / 保险杠 / 车顶追尾，可设置默认视角；按住鼠标右键自由环视，松开自动回正；带加减速俯仰、过弯侧倾、路面颠簸与随速度变化的视野缩放；夜间行驶路灯等光源稳定不发闪。
+- **车轮与悬架动画**：从原版车模中拆出四个车轮独立绘制，随车速自转、前轮随转向偏转，各轮随悬挂行程上下压缩回弹，车身随悬挂起伏。
 - **两种输入**：键盘（WASD/方向键）与 XInput 手柄自动识别，键鼠和手柄可同时存在。
 - **碰撞可开关**：默认开启。开启时建筑、其他车辆和行人会挡住你的座驾，行人阻挡可单独关闭；关闭后全部穿透。碰撞只是几何阻挡——不会推动、损坏或改变任何 AI 车辆与行人，也不会触发投诉、死亡或物流变化。原版 AI 感知不到你的座驾，因此后方驶来的 AI 车会直接穿过你。
 - **丰富的可调参数**：F7 设置面板含「驾驶手感」「物理与抓地」「视角相机」「通用与碰撞」四页，覆盖转向灵敏度/最大转角/高速衰减、键盘打方向与回正时间、油门刹车响应、加速与极速缩放、轮胎抓地、悬挂、ABS/TC/ESC、下压力、视野、镜头反馈、座椅偏移、语言等。设置实时生效并自动保存到 `CityHorizon.xml`。
@@ -91,7 +92,7 @@ dotnet build src/CityHorizon/CityHorizon.csproj -c Release
 ## English
 
 **A first-person physics driving mod for Cities: Skylines (1).**  
-Version **0.1.2 Beta** · Author: **Xi-mizuiro** · License: MIT
+Version **0.1.3 Beta** · Author: **Xi-mizuiro** · License: MIT
 
 City Horizon adds a driving experience that is completely separate from the vanilla traffic simulation: its own four-wheel physics, automatic gearbox, summonable personal vehicle, procedural cockpit, four camera views, keyboard + gamepad input, and switchable collision. You do not take over a vanilla vehicle — you drive a "simulation-external entity". Vanilla AI, citizens, logistics and city simulation are never changed by your driving.
 
@@ -100,7 +101,8 @@ City Horizon adds a driving experience that is completely separate from the vani
 - **Responsive physics handling**: No Unity `Rigidbody` or WheelCollider. Raw input is sampled in `Update`, then a custom four-wheel model is sub-stepped at roughly 240 Hz: independent suspension on all four wheels, tire slip/side force, grip, drive distribution, automatic gearbox, handbrake and vehicle-scaled engine curves. Realistic by default without being punishing — you can drift and leave the lanes freely.
 - **Summon your own ride**: Press `F6` to open the garage, pick one of 42 vanilla road vehicles (sedans, sports cars, vans, buses, trucks, ambulances, police cars and more). The car is placed on the nearest road toward what the camera is looking at, or on the terrain below if no road is near. It is never registered in the vanilla `VehicleManager`, takes no AI traffic slot and is never dispatched by the game.
 - **Generic procedural cockpit**: Dashboard, steering wheel that rotates with steering, live speed/RPM gauges, center screen, A-pillars and rear-view mirror are auto-fitted to vehicle dimensions, with adjustable seat position and cockpit scale.
-- **Four camera views**: Cockpit / hood / bumper / roof chase, with a configurable default. Hold right mouse button to look around and release to recenter; acceleration pitch, cornering roll, road shake and speed-based FOV are included.
+- **Four camera views**: Cockpit / hood / bumper / roof chase, with a configurable default. Hold right mouse button to look around and release to recenter; acceleration pitch, cornering roll, road shake and speed-based FOV are included; street lights and other local lights stay stable at night.
+- **Wheel and suspension animation**: the four wheels are split out of the vanilla vehicle mesh and drawn separately — they spin with speed, the front wheels follow steering, each wheel compresses and rebounds through its suspension travel, and the body rises and settles with the suspension.
 - **Keyboard and gamepad**: WASD/arrow keys plus XInput gamepad auto-detection; both can coexist.
 - **Switchable collision**: ON by default. Buildings, other vehicles and pedestrians block your car; pedestrian collision can be turned off separately. Turned OFF, everything is pass-through. Collision is purely geometric — it never pushes, damages or reroutes any AI vehicle or pedestrian, and never triggers complaints, deaths or logistics changes. Vanilla AI cannot see your car, so an AI car approaching from behind will pass through you.
 - **Deep tuning**: The `F7` panel has four pages — Handling, Physics & Grip, Camera, General & Collision — covering steering sensitivity/max angle/high-speed attenuation, keyboard steer and return times, throttle/brake response, acceleration and top-speed scales, tire grip, suspension, ABS/TC/ESC, downforce, FOV, camera feedback, seat offsets and language. Changes apply live and auto-save to `CityHorizon.xml`.

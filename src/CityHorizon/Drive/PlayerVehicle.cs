@@ -98,10 +98,18 @@ namespace CityHorizon
         public float LateralAccelSmoothed;
         public float BodyOffsetY; // visual body rise from static sag (for camera/cockpit alignment)
 
+        /// <summary>Smoothed suspension travel of wheel i (metres, + = compressed / wheel up).</summary>
+        public float WheelCompression(int i) { return m_visComp[i]; }
+
+        /// <summary>Accumulated rolling angle of wheel i in radians.</summary>
+        public float WheelSpinAngle(int i) { return m_wheelSpin[i]; }
+
         // Internal
         private float[] m_groundY = new float[4];
         private bool[] m_groundRoad = new bool[4];
         private float[] m_wheelComp = new float[4];
+        private float[] m_visComp = new float[4]; // frame-smoothed compression for the wheel rig
+        private float[] m_wheelSpin = new float[4]; // accumulated wheel roll angle (radians)
         private Vector3 m_groundNormal = Vector3.up;
         private float m_centerGroundY;
         private bool m_centerOnRoad = true;
@@ -186,6 +194,7 @@ namespace CityHorizon
             m_liftBudget = 0f;
             m_bodyOffset = 0f;
             BodyOffsetY = 0f;
+            for (int i = 0; i < 4; i++) { m_wheelComp[i] = 0f; m_visComp[i] = 0f; m_wheelSpin[i] = 0f; }
             SyncVisual();
         }
 
@@ -215,6 +224,7 @@ namespace CityHorizon
             LateralAccelSmoothed = 0f;
             m_hasPrevPlane = false;
             m_liftBudget = 0f;
+            for (int i = 0; i < 4; i++) { m_wheelComp[i] = 0f; m_visComp[i] = 0f; m_wheelSpin[i] = 0f; }
             SyncVisual();
         }
 
@@ -404,6 +414,12 @@ namespace CityHorizon
 
             // Post-step: obstacle resolution (horizontal only, never adds vertical velocity)
             if (m_hasScan) ResolveObstacles(m_scan, frameDt);
+
+            // Frame-rate smoothed wheel travel for the visual rig (raw per-substep compression can
+            // carry sub-millimetre road-sampling jitter; a short low-pass keeps the animation silky).
+            float compSmooth = 1f - Mathf.Exp(-frameDt * 28f);
+            for (int w = 0; w < 4; w++)
+                m_visComp[w] = Mathf.Lerp(m_visComp[w], m_wheelComp[w], compSmooth);
 
             // Hard floor safety: never let the root sink far below the sampled ground plane
             float gNow = GroundPlaneY(Position.x, Position.z);
@@ -682,6 +698,21 @@ namespace CityHorizon
             {
                 bool front = Spec.IsFront[i];
                 float radius = Spec.WheelRadius[i];
+                // Wheel roll angle for the visual rig: pure rolling at road speed; handbrake
+                // locks the rear wheels and a touch of launch slip spins the driven axle.
+                {
+                    bool lockWheel = handbrake && !front && Mathf.Abs(forwardSpeed) > 0.25f;
+                    if (!lockWheel)
+                    {
+                        float rate = forwardSpeed / Mathf.Max(0.12f, radius);
+                        float share = front ? Spec.DriveBiasFront * 0.5f : (1f - Spec.DriveBiasFront) * 0.5f;
+                        if (share > 0.15f && drivePedal > 0.5f && forwardSpeed > -0.5f && forwardSpeed < 8f)
+                            rate += drivePedal * (1f - Mathf.Clamp01(forwardSpeed / 8f)) * 12f;
+                        float ang = m_wheelSpin[i] + rate * h;
+                        if (ang > 6283.185f || ang < -6283.185f) ang = ang % 6.2831853f;
+                        m_wheelSpin[i] = ang;
+                    }
+                }
                 Vector3 anchorWorld = anchors[i];
                 float comp = comps[i];
                 m_wheelComp[i] = Mathf.Clamp(comp, -0.1f, travel);
