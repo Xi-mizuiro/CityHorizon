@@ -31,7 +31,7 @@ NOTES / 注意
 • Disable driving features of IOperateIt or similar mods to avoid input/camera conflicts.
 • Numpad 1–0 map to the ten views; main-row 1/2/3 stay as the vanilla simulation speed keys.
 • The default bindings avoid the vanilla F-row keys (F1 quick save, F5 refresh, F7 debug output, F12 screenshot): garage is F9, settings is F10, and F7 opens the vanilla error log again.
-• Articulated trucks, trams, trains, metro, ships and planes are not supported in 0.2.1.
+• Articulated trucks, trams, trains, metro, ships and planes are not supported in 0.3.0.
 
 MIT License · Author: Xi-mizuiro
 Source: https://github.com/Xi-mizuiro/CityHorizon
