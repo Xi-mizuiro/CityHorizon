@@ -7,7 +7,7 @@ namespace CityHorizon
     public class CityHorizonMod : IUserMod
     {
         public const string ModName = "City Horizon";
-        public const string Version = "0.1.4";
+        public const string Version = "0.1.5";
 
         public string Name
         {
@@ -19,7 +19,7 @@ namespace CityHorizon
             get
             {
                 return "城市地平线 — 第一人称物理自由驾驶 / First-person physics driving. " +
-                       "Press F6 to open the garage, F7 for settings.";
+                       "Press F9 to open the garage, F10 for settings.";
             }
         }
 

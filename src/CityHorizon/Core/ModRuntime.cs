@@ -19,6 +19,7 @@ namespace CityHorizon
                 EarlyLateUpdate pump = s_root.AddComponent<EarlyLateUpdate>();
                 RuntimeBehaviour rb = s_root.AddComponent<RuntimeBehaviour>();
                 pump.Callback = rb.DriveLate;
+                s_root.AddComponent<DebugPanelGuard>();
                 CHLog.Info("Runtime created.");
             }
             catch (Exception e)
@@ -88,11 +89,6 @@ namespace CityHorizon
         private DriveInput m_lastInput = new DriveInput();
         private bool m_uiHooked;
         private bool m_shieldHeld;
-        private bool m_wasAir;
-        private float m_airTime;
-        private float m_airStartY;
-        private float m_airImpactVy;
-        private float m_dbgStateNext;
 
         private void Start()
         {
@@ -315,44 +311,6 @@ namespace CityHorizon
                     }
                 }
 
-                // -------- Airborne / off-road telemetry (low rate; survives into output_log.txt) --------
-                {
-                    PlayerVehicle v = m_vehicle;
-                    float nowT = Time.realtimeSinceStartup;
-                    bool grounded = v.GroundedCount > 0;
-                    if (!grounded)
-                    {
-                        if (!m_wasAir)
-                        {
-                            m_wasAir = true;
-                            m_airTime = 0f;
-                            m_airStartY = v.Position.y;
-                            m_airImpactVy = 0f;
-                        }
-                        m_airTime += simDt;
-                        m_airImpactVy = v.Velocity.y;
-                    }
-                    else if (m_wasAir)
-                    {
-                        m_wasAir = false;
-                        if (m_airTime > 0.30f)
-                        {
-                            CHLog.Info(string.Format(
-                                "state land airTime={0:F2}s drop={1:F2}m impactVy={2:F2} pos=({3:F1},{4:F2},{5:F1})",
-                                m_airTime, m_airStartY - v.Position.y, m_airImpactVy,
-                                v.Position.x, v.Position.y, v.Position.z));
-                        }
-                    }
-                    if ((!grounded || !m_ground.CenterOnRoad) && nowT >= m_dbgStateNext)
-                    {
-                        m_dbgStateNext = nowT + 0.50f;
-                        CHLog.Info(string.Format(
-                            "state pos=({0:F1},{1:F2},{2:F1}) planeY={3:F2} dy={4:F2} vy={5:F2} grounded={6} onRoad={7} centerRoad={8} air={9:F2} dt={10:F3}",
-                            v.Position.x, v.Position.y, v.Position.z, m_ground.CenterY, v.Position.y - m_ground.CenterY,
-                            v.Velocity.y, v.GroundedCount, v.OnRoad, m_ground.CenterOnRoad, m_airTime, Time.deltaTime));
-                    }
-                }
-
                 ApplyCursorState();
             }
             catch (Exception e)
@@ -511,9 +469,6 @@ namespace CityHorizon
                 m_driving = true;
                 m_flipTimer = 0f;
                 m_lastInput = new DriveInput();
-                m_wasAir = false;
-                m_airTime = 0f;
-                m_dbgStateNext = 0f;
                 GameBridge.ResetGroundTracking();
                 S.LastVehicle = entry.Index;
                 S.Dirty = true;
@@ -640,9 +595,9 @@ namespace CityHorizon
         {
             if (helper == null) return;
             helper.AddGroup("City Horizon / 城市地平线");
-            helper.AddButton("Open the full driving panel (F7) after loading a city. 载入城市后按 F7 打开完整驾驶设置。", delegate
+            helper.AddButton("Open the full driving panel (F10) after loading a city. 载入城市后按 F10 打开完整驾驶设置。", delegate
             {
-                CHLog.Info("Settings shortcut button clicked. Load a city and press F7 in-game.");
+                CHLog.Info("Settings shortcut button clicked. Load a city and press F10 in-game.");
             });
             ModSettings s = ModSettings.Current;
 

@@ -16,6 +16,10 @@ namespace CityHorizon
     /// Every view is kept above the rendered surface (road deck or terrain) and the boom of the
     /// external views is swept against crests between the car and the lens, so the camera can
     /// no longer sink through the ground when driving over hills, ramps, bridges or kerbs.
+    /// Ground queries are anchored to the vehicle's own road level: an overpass, bridge or
+    /// elevated ramp ABOVE the car is a ceiling, never a floor, so passing under interchanges
+    /// no longer lifts the camera, and in tunnels the hill roof is ignored in favour of the
+    /// tunnel road.
     /// </summary>
     public class DriveCamera
     {
@@ -131,27 +135,60 @@ namespace CityHorizon
         // ------------------------------------------------------------------------------------
         // Ground clearance helpers
         // ------------------------------------------------------------------------------------
+        //
+        // The camera must never sink into the surface the car is driving on, but it must also
+        // never be pushed up by a road deck ABOVE it: an overpass, a bridge crossing the road,
+        // an elevated ramp. The old query asked "is there a road within ~2.5 m above the sample
+        // point?" - under an interchange the deck above the car passed that test, the camera was
+        // lifted onto the bridge, and ClampBoom then amplified the lift by 1/t (a 1 m crest at
+        // t = 0.22 became a 4.5 m jump). That is why every view - even cockpit/hood/bumper,
+        // which can never clip the ground - suddenly rose under bridges.
+        //
+        // Every query is now anchored to the vehicle's OWN road level (refY = v.Position.y), so
+        // only the surface layer the car belongs to can clamp the camera:
+        //   * overpasses / higher ramps are far outside the +-RoadLevelSpan window -> ignored;
+        //   * on a bridge the camera is still held above its deck;
+        //   * a near-level road deck always wins over the terrain heightmap (a road cut into a
+        //     hillside has terrain slightly above the deck; that cut bank must not lift the camera);
+        //   * in a tunnel the terrain above (the hill roof) is ignored and, if no road samples at
+        //     the camera spot, the clamp falls back to the car's own road level instead of
+        //     pushing the camera out to the hill top.
+        private const float RoadLevelSpan = 2.6f;   // a road this far below the car can still be "our" road layer
+        private const float RoadFloorUp = 0.6f;     // a road more than this ABOVE the car is a deck overhead, never our floor
+        private const float TunnelRoofMin = 2.0f;   // terrain this far above the car = tunnel roof
 
-        /// <summary>
-        /// Height of the rendered surface under (x,z): the road deck (including kerbs/sidewalks,
-        /// bridges and elevated ramps) when there is one near the point, otherwise the terrain.
-        /// A road far above the point is an overpass and is ignored.
-        /// </summary>
-        private static float GroundSurfaceY(float x, float z, float pointY, float fallback)
+        private static bool IsInTunnel(float rootX, float rootY, float rootZ)
         {
-            float terrain = GameBridge.SampleTerrainY(x, z, fallback);
-            float roadY;
-            if (GameBridge.TrySampleRoadY(x, z, pointY + 1.25f, out roadY))
-            {
-                if (roadY > terrain && roadY <= pointY + 2.5f)
-                    return roadY;
-            }
-            return terrain;
+            float terrain = GameBridge.SampleTerrainY(rootX, rootZ, rootY);
+            return terrain > rootY + TunnelRoofMin;
         }
 
-        private static Vector3 ClampAboveGround(Vector3 p, float fallbackY, float clearance)
+        /// <summary>
+        /// Height of the surface the camera has to respect at (x,z): the road deck at the car's
+        /// own level (kerbs/sidewalks, a bridge we are driving on, the floor of a tunnel) when
+        /// there is one, otherwise the terrain. A road deck ABOVE the car's level is an overpass
+        /// / bridge we pass under and is never treated as ground (TrySampleRoadY only probes a
+        /// +-1.3 m window around refY, so it cannot return the deck overhead).
+        /// The near-level road wins even when the terrain heightmap at the same spot sits a bit
+        /// higher (roads cut into a hillside): the terrain there is the cut bank, not our floor.
+        /// Only a deck at (or barely above, kerb height) our own level counts: TrySampleRoadY
+        /// probes a window up to 1.3 m above refY, and in a stacked interchange a flyover deck
+        /// can sit just inside that window when the car is off-road on the embankment under it -
+        /// such a deck is overhead, not a floor, so anything above RoadFloorUp is rejected.
+        /// </summary>
+        private static float GroundSurfaceY(float x, float z, float refY, bool tunnel)
         {
-            float g = GroundSurfaceY(p.x, p.z, p.y, fallbackY) + clearance;
+            float roadY;
+            if (GameBridge.TrySampleRoadY(x, z, refY, out roadY)
+                && roadY >= refY - RoadLevelSpan && roadY <= refY + RoadFloorUp)
+                return roadY;
+            if (tunnel) return refY;    // the hill above a tunnel is a roof, not a floor
+            return GameBridge.SampleTerrainY(x, z, refY);
+        }
+
+        private static Vector3 ClampAboveGround(Vector3 p, float refY, float clearance, bool tunnel)
+        {
+            float g = GroundSurfaceY(p.x, p.z, refY, tunnel) + clearance;
             if (p.y < g) p.y = g;
             return p;
         }
@@ -161,18 +198,18 @@ namespace CityHorizon
         /// line from the look target to the camera stays above any crest in between (the boom
         /// samples catch hills / ramp crests that would otherwise poke through the frame).
         /// </summary>
-        private static Vector3 ClampBoom(Vector3 target, Vector3 camPos, float fallbackY,
+        private static Vector3 ClampBoom(Vector3 target, Vector3 camPos, float refY, bool tunnel,
             float camClearance, float lineClearance)
         {
             float camY = camPos.y;
-            float gCam = GroundSurfaceY(camPos.x, camPos.z, camPos.y, fallbackY) + camClearance;
+            float gCam = GroundSurfaceY(camPos.x, camPos.z, refY, tunnel) + camClearance;
             if (camY < gCam) camY = gCam;
 
             for (int i = 1; i <= 4; i++)
             {
                 float t = i * 0.22f; // 0.22, 0.44, 0.66, 0.88 of the way from target to camera
                 Vector3 p = Vector3.Lerp(target, camPos, t);
-                float g = GroundSurfaceY(p.x, p.z, p.y, fallbackY) + lineClearance;
+                float g = GroundSurfaceY(p.x, p.z, refY, tunnel) + lineClearance;
                 if (p.y < g)
                 {
                     // y(t) = target.y + (camY - target.y) * t >= g
@@ -407,6 +444,7 @@ namespace CityHorizon
 
                 VehicleSpec spec = v.Spec;
                 Vector3 rootPos = v.Position;
+                bool inTunnel = IsInTunnel(rootPos.x, rootPos.y, rootPos.z);
                 Quaternion rot = v.Rotation;
                 Vector3 fwd = rot * Vector3.forward;
                 Vector3 fwdH = fwd; fwdH.y = 0f;
@@ -486,7 +524,7 @@ namespace CityHorizon
                         camPos += rot * new Vector3(shakeX, shakeY, 0f);
                         float pitchUp = -m_lookPitch + effectPitchDeg;
                         camRot = rot * Quaternion.Euler(-pitchUp, m_lookYaw, effectRollDeg + shakeRoll);
-                        camPos = ClampAboveGround(camPos, rootPos.y, RigidClearance);
+                        camPos = ClampAboveGround(camPos, rootPos.y, RigidClearance, inTunnel);
                         baseFov = s.CockpitFov;
                         speedFovMul = 1f;
                         break;
@@ -499,7 +537,7 @@ namespace CityHorizon
                         camPos += rot * new Vector3(shakeX, shakeY, 0f);
                         float pitchUp = -m_lookPitch + effectPitchDeg;
                         camRot = rot * Quaternion.Euler(-pitchUp, m_lookYaw, effectRollDeg + shakeRoll);
-                        camPos = ClampAboveGround(camPos, rootPos.y, RigidClearance);
+                        camPos = ClampAboveGround(camPos, rootPos.y, RigidClearance, inTunnel);
                         baseFov = extFov + 6f;
                         speedFovMul = 0.85f;
                         break;
@@ -512,7 +550,7 @@ namespace CityHorizon
                         camPos += rot * new Vector3(shakeX, shakeY, 0f);
                         float pitchUp = -m_lookPitch + effectPitchDeg;
                         camRot = rot * Quaternion.Euler(-pitchUp, m_lookYaw, effectRollDeg + shakeRoll);
-                        camPos = ClampAboveGround(camPos, rootPos.y, RigidClearance);
+                        camPos = ClampAboveGround(camPos, rootPos.y, RigidClearance, inTunnel);
                         baseFov = extFov + 12f;
                         speedFovMul = 1f;
                         break;
@@ -526,7 +564,7 @@ namespace CityHorizon
                         camPos += rot * new Vector3(shakeX, shakeY, 0f);
                         float pitchUp = -m_lookPitch + effectPitchDeg;
                         camRot = rot * Quaternion.Euler(-pitchUp, m_lookYaw, effectRollDeg + shakeRoll);
-                        camPos = ClampAboveGround(camPos, rootPos.y, RigidClearance);
+                        camPos = ClampAboveGround(camPos, rootPos.y, RigidClearance, inTunnel);
                         baseFov = extFov;
                         speedFovMul = 0.9f;
                         break;
@@ -568,7 +606,7 @@ namespace CityHorizon
                             m_smoothPos.z = Mathf.Lerp(m_smoothPos.z, desired.z, kxz);
                             m_smoothPos.y = Mathf.Lerp(m_smoothPos.y, desired.y, ky);
                         }
-                        camPos = ClampBoom(lookAt, m_smoothPos, rootPos.y, BoomClearance, BoomLineClearance);
+                        camPos = ClampBoom(lookAt, m_smoothPos, rootPos.y, inTunnel, BoomClearance, BoomLineClearance);
                         m_smoothPos = camPos; // keep the spring state above ground too
 
                         Vector3 lookDir = lookAt - camPos;
@@ -602,7 +640,7 @@ namespace CityHorizon
                             m_smoothPos.z = Mathf.Lerp(m_smoothPos.z, desired.z, kxz);
                             m_smoothPos.y = Mathf.Lerp(m_smoothPos.y, desired.y, ky);
                         }
-                        camPos = ClampBoom(lookAt, m_smoothPos, rootPos.y, BoomClearance, BoomLineClearance);
+                        camPos = ClampBoom(lookAt, m_smoothPos, rootPos.y, inTunnel, BoomClearance, BoomLineClearance);
                         m_smoothPos = camPos;
 
                         Vector3 lookDir = lookAt - camPos;
@@ -640,7 +678,7 @@ namespace CityHorizon
                             m_smoothPos.z = Mathf.Lerp(m_smoothPos.z, desired.z, kxz);
                             m_smoothPos.y = Mathf.Lerp(m_smoothPos.y, desired.y, ky);
                         }
-                        camPos = ClampBoom(lookAt, m_smoothPos, rootPos.y, BoomClearance, BoomLineClearance);
+                        camPos = ClampBoom(lookAt, m_smoothPos, rootPos.y, inTunnel, BoomClearance, BoomLineClearance);
                         m_smoothPos = camPos;
 
                         Vector3 aim = baseTarget + fwdH * (speedMs * 0.06f + 0.4f);
@@ -670,7 +708,7 @@ namespace CityHorizon
                         Vector3 lookDir = aim - camPos;
                         if (lookDir.sqrMagnitude < 0.01f) lookDir = fwdH;
                         camRot = Quaternion.LookRotation(lookDir.normalized, Vector3.up);
-                        camPos = ClampAboveGround(camPos, rootPos.y, RigidClearance);
+                        camPos = ClampAboveGround(camPos, rootPos.y, RigidClearance, inTunnel);
                         baseFov = Mathf.Max(42f, extFov - 8f);
                         speedFovMul = 0f;
                         break;
@@ -694,7 +732,7 @@ namespace CityHorizon
                         Vector3 baseTarget = rootPos + Vector3.up * (vehH * 0.45f + v.BodyOffsetY);
                         Vector3 desired = baseTarget
                             + new Vector3(Mathf.Sin(ar) * radius, height + Mathf.Tan(elev * Mathf.Deg2Rad) * radius, Mathf.Cos(ar) * radius);
-                        camPos = ClampBoom(baseTarget, desired, rootPos.y, BoomClearance, BoomLineClearance);
+                        camPos = ClampBoom(baseTarget, desired, rootPos.y, inTunnel, BoomClearance, BoomLineClearance);
 
                         Vector3 lookDir = baseTarget - camPos;
                         if (lookDir.sqrMagnitude < 0.01f) lookDir = fwdH;

@@ -668,7 +668,6 @@ namespace CityHorizon
             float now = Time.realtimeSinceStartup;
             SurfaceHit center = CastRoadDownAt(cx, cz, refY, refY + 1.25f, 12f, refY - 11.5f, refY + 2.2f);
             bool centerReal = center.onRoad;
-            bool centerHeld = false;
             if (centerReal && (center.segment != 0 || center.node != 0))
             {
                 // Only a REAL hit may extend the "last road" memory. (The held fallback below must
@@ -696,7 +695,6 @@ namespace CityHorizon
                     {
                         h.hitPos = new Vector3(cx, h.y, cz);
                         center = h;
-                        centerHeld = true;
                     }
                 }
             }
@@ -862,109 +860,13 @@ namespace CityHorizon
                 info.WheelOnRoad[i] = onRoad[i];
             }
 
-            // -------- Diagnostics: jump detector (every call) + throttled per-segment dump --------
-            float jumpDelta = 0f;
-            if (s_dbgHasPrevPlane)
-            {
-                float pred = s_dbgPrevPoint.y + s_dbgPrevSx * (cx - s_dbgPrevPoint.x) + s_dbgPrevSz * (cz - s_dbgPrevPoint.z);
-                jumpDelta = planeCenterY - pred;
-            }
-            s_dbgHasPrevPlane = true;
-            s_dbgPrevPoint = new Vector3(cx, planeCenterY, cz);
-            s_dbgPrevSx = slopeX;
-            s_dbgPrevSz = slopeZ;
-
-            if (centerHeld && now >= s_dbgHoldNext)
-            {
-                s_dbgHoldNext = now + 0.40f;
-                CHLog.Info(string.Format(
-                    "ground held seg={0} pos=({1:F2},{2:F2},{3:F2}) planeY={4:F3} src=[{5}] py=[{6:F2},{7:F2},{8:F2},{9:F2},{10:F2}]",
-                    anchorSeg, cx, refY, cz, planeCenterY, new string(src), py[0], py[1], py[2], py[3], py[4]));
-            }
-            else if (!centerOnRoad && now >= s_dbgOffNext)
-            {
-                s_dbgOffNext = now + 0.75f;
-                CHLog.Info(string.Format(
-                    "ground off pos=({0:F2},{1:F2},{2:F2}) planeY={3:F3} terrain={4:F3} src=[{5}] py=[{6:F2},{7:F2},{8:F2},{9:F2},{10:F2}] jump={11:F3}",
-                    cx, refY, cz, planeCenterY, py[4], new string(src), py[0], py[1], py[2], py[3], py[4], jumpDelta));
             }
 
-            if (centerOnRoad)
-            {
-                string srcStr = new string(src);
-                string wyStr = string.Format("{0:F2},{1:F2},{2:F2},{3:F2}", py[0], py[1], py[2], py[3]);
-                string pname = "node:" + center.node;
-                if (anchorSeg != 0)
-                {
-                    try
-                    {
-                        NetInfo dbgInfo = Singleton<NetManager>.instance.m_segments.m_buffer[anchorSeg].Info;
-                        if (dbgInfo != null) pname = dbgInfo.name;
-                    }
-                    catch { }
-                }
-
-                if (Mathf.Abs(jumpDelta) > 0.28f && now >= s_dbgJumpNextTime)
-                {
-                    s_dbgJumpNextTime = now + 0.30f;
-                    CHLog.Info(string.Format(
-                        "ground jump seg={0} prefab='{1}' jump={2:F3} planeY={3:F3} laneY={4:F3} meshUsed={5} nodeUsed={6} roadWheels={7}/4 src=[{8}] wY=[{9}]",
-                        anchorSeg, pname, jumpDelta, planeCenterY, center.laneY, center.meshUsed, center.nodeUsed, roadCount, srcStr, wyStr));
-                }
-
-                // Low-rate diagnostic: one line whenever the car enters a new road segment.
-                ushort dbgKey = anchorSeg != 0 ? anchorSeg : center.node;
-                if (dbgKey != 0 && dbgKey != s_dbgSeg && now >= s_dbgNextTime)
-                {
-                    s_dbgSeg = dbgKey;
-                    s_dbgNextTime = now + 0.4f;
-                    try
-                    {
-                        string meshMiss = "";
-                        if (!center.meshUsed && anchorSeg != 0)
-                            meshMiss = RoadSurface.DescribeMiss(anchorSeg, cx, cz, refY, refY + SurfWinUp, refY - SurfWinDown);
-                        string hoStr = "?";
-                        try
-                        {
-                            if (anchorSeg != 0)
-                            {
-                                NetManager dbgNm = Singleton<NetManager>.instance;
-                                NetSegment dbgSeg = dbgNm.m_segments.m_buffer[anchorSeg];
-                                hoStr = dbgNm.m_nodes.m_buffer[dbgSeg.m_startNode].m_heightOffset + "/" + dbgNm.m_nodes.m_buffer[dbgSeg.m_endNode].m_heightOffset;
-                            }
-                        }
-                        catch { }
-                        string latStr = center.lateral < 1e30f ? center.lateral.ToString("F2") : "?";
-                        string nodeDiag = "";
-                        if (center.rawHit && !center.meshUsed && !center.nodeUsed)
-                        {
-                            CollectCandidates(center.rawSeg, center.rawNode, cx, cz);
-                            nodeDiag = string.Format(" raw=seg{0}/node{1}/y={2:F2}", center.rawSeg, center.rawNode, center.rawY)
-                                + DescribeCandidates(cx, cz, refY);
-                        }
-                        CHLog.Info(string.Format(
-                            "ground seg={0} node={11} prefab='{1}' laneY={2:F3} meshY={3:F3} meshUsed={4} nodeY={5:F3} nodeUsed={6} planeY={7:F3} roadWheels={8}/4 src=[{9}] wY=[{10}] jump={12:F3} meshMiss='{13}' ho={14} lat={15} K={16} diag='{17}'",
-                            anchorSeg, pname, center.laneY, center.meshY, center.meshUsed, center.nodeY, center.nodeUsed, planeCenterY, roadCount, srcStr, wyStr, center.node, jumpDelta, meshMiss, hoStr, latStr, center.laneClamped, nodeDiag));
-                    }
-                    catch { }
-                }
-            }
-        }
-
-        private static ushort s_dbgSeg = 0;
         private static ushort s_lastRoadSeg = 0;
         private static ushort s_lastRoadNode = 0;
         private static float s_lastRoadTime = -100f;
         private static float s_lastRoadX;
         private static float s_lastRoadZ;
-        private static float s_dbgNextTime = 0f;
-        private static bool s_dbgHasPrevPlane = false;
-        private static Vector3 s_dbgPrevPoint;
-        private static float s_dbgPrevSx;
-        private static float s_dbgPrevSz;
-        private static float s_dbgJumpNextTime = 0f;
-        private static float s_dbgHoldNext = 0f;
-        private static float s_dbgOffNext = 0f;
 
         /// <summary>Clears cross-session ground tracking so a new drive never inherits stale hits.</summary>
         public static void ResetGroundTracking()
@@ -974,12 +876,6 @@ namespace CityHorizon
             s_lastRoadTime = -100f;
             s_lastRoadX = 0f;
             s_lastRoadZ = 0f;
-            s_dbgSeg = 0;
-            s_dbgHasPrevPlane = false;
-            s_dbgNextTime = 0f;
-            s_dbgJumpNextTime = 0f;
-            s_dbgHoldNext = 0f;
-            s_dbgOffNext = 0f;
         }
 
         private static float MedianOfValidWheels(float[] py, float fallback)

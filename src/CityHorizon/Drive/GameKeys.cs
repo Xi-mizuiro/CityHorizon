@@ -50,8 +50,8 @@ namespace CityHorizon
             k[(int)GameAction.ExitVehicle] = (int)KeyCode.Escape;
             k[(int)GameAction.ResetVehicle] = (int)KeyCode.R;
             k[(int)GameAction.ToggleCollision] = (int)KeyCode.X;
-            k[(int)GameAction.Garage] = (int)KeyCode.F6;
-            k[(int)GameAction.Settings] = (int)KeyCode.F7;
+            k[(int)GameAction.Garage] = (int)KeyCode.F9;
+            k[(int)GameAction.Settings] = (int)KeyCode.F10;
             // Views 0..8 -> Numpad 1..9, view 9 (Orbit) -> Numpad 0.
             for (int i = 0; i < 9; i++)
                 k[(int)GameAction.ViewCockpit + i] = (int)(KeyCode.Keypad1 + i);
@@ -73,6 +73,23 @@ namespace CityHorizon
             for (int i = 0; i < index; i++)
                 if (arr[i] == value) return true;
             return false;
+        }
+
+        /// <summary>
+        /// 0.1.4 shipped Garage = F6 and Settings = F7. Settings on F7 collided with the base
+        /// game's "Debug Output" (error log) key, so the defaults moved to F9 / F10 - the F-row
+        /// keys the base game does not use. A saved table that still holds the exact old
+        /// default pair is upgraded on load; anything the player rebound is left untouched.
+        /// </summary>
+        public static void MigrateLegacyDefaults(int[] keys)
+        {
+            if (keys == null || keys.Length != Count) return;
+            int g = (int)GameAction.Garage, st = (int)GameAction.Settings;
+            if (keys[g] == (int)KeyCode.F6 && keys[st] == (int)KeyCode.F7)
+            {
+                keys[g] = (int)KeyCode.F9;
+                keys[st] = (int)KeyCode.F10;
+            }
         }
 
         /// <summary>Validates a deserialized binding table; bad/short/duplicate entries fall back to defaults.</summary>
@@ -219,6 +236,12 @@ namespace CityHorizon
                 return I18n.T("原版占用（模拟速度）· 驾驶时自动屏蔽", "Vanilla: simulation speed · suppressed while driving");
             if (k == KeyCode.Escape)
                 return I18n.T("原版占用（暂停菜单/返回）· 驾驶时自动屏蔽", "Vanilla: pause menu / back · suppressed while driving");
+            if (k == KeyCode.F1)
+                return I18n.T("原版占用（快速保存）· 驾驶时自动屏蔽", "Vanilla: quick save · suppressed while driving");
+            if (k == KeyCode.F7)
+                return I18n.T("原版占用（错误信息输出）· 建议留给原版", "Vanilla: debug output · best left to the base game");
+            if (k == KeyCode.F12)
+                return I18n.T("原版占用（截图，Shift+F12 高清截图）", "Vanilla: screenshot (Shift+F12 hi-res)");
             return "";
         }
     }

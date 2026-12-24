@@ -137,6 +137,7 @@ namespace CityHorizon
             AccelerationScale = Clamp(AccelerationScale, 0.3f, 3f, 1.0f);
             SpeedScale = Clamp(SpeedScale, 0.4f, 4f, 1.0f);
             Keys = GameKeys.Sanitized(Keys);
+            GameKeys.MigrateLegacyDefaults(Keys);
 
             Grip = Clamp(Grip, 0.4f, 2.5f, 1.0f);
             SuspensionStiffness = Clamp(SuspensionStiffness, 0.4f, 2.5f, 1.0f);

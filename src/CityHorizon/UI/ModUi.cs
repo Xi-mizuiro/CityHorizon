@@ -19,7 +19,7 @@ namespace CityHorizon
         public string ViewName = "";
     }
 
-    /// <summary>IMGUI front-end: garage panel (F6), settings panel (F7), driving HUD, toasts and idle hint.</summary>
+    /// <summary>IMGUI front-end: garage panel (F9), settings panel (F10), driving HUD, toasts and idle hint.</summary>
     public class ModUi
     {
         public bool GarageOpen;
@@ -40,7 +40,7 @@ namespace CityHorizon
         private bool m_catalogLoaded;
         private float m_resetConfirmUntil;
 
-        // Key rebinding (F7 “键位” tab)
+        // Key rebinding (F10 “键位” tab)
         private int m_captureAction = -1;          // GameAction index waiting for a key, -1 = none
         private string m_captureMsg = "";
         private Color m_captureMsgColor = Color.white;
@@ -605,9 +605,10 @@ namespace CityHorizon
 
             // Footer
             float fy = py + ph - 40f;
+            string gKey = GameKeys.Display(GameKeys.Get(s, GameAction.Garage));
             GUI.Label(new Rect(px + 26f, fy, pw - 220f, 28f),
-                I18n.T("提示：F6 / Esc 关闭车库", "Tip: F6 or Esc closes the garage"), m_lblTiny);
-            if (GUI.Button(new Rect(px + pw - 132f, fy, 106f, 30f), I18n.T("关闭 (F6)", "Close (F6)"), m_btn))
+                I18n.T("提示：" + gKey + " / Esc 关闭车库", gKey + " or Esc closes the garage"), m_lblTiny);
+            if (GUI.Button(new Rect(px + pw - 132f, fy, 106f, 30f), I18n.T("关闭 (" + gKey + ")", "Close (" + gKey + ")"), m_btn))
             {
                 CloseGarage();
             }
@@ -801,7 +802,7 @@ namespace CityHorizon
                 s.Save();
                 SetToast(I18n.T("设置已保存", "Settings saved"), 1.6f);
             }
-            if (GUI.Button(new Rect(px + pw - 146f, fy, 122f, 32f), I18n.T("保存并关闭 (F7)", "Save & Close (F7)"), m_btnAccent))
+            if (GUI.Button(new Rect(px + pw - 146f, fy, 122f, 32f), I18n.T("保存并关闭 (" + GameKeys.Display(GameKeys.Get(s, GameAction.Settings)) + ")", "Save & Close (" + GameKeys.Display(GameKeys.Get(s, GameAction.Settings)) + ")"), m_btnAccent))
             {
                 SaveAndNotify(s);
                 CloseSettings();

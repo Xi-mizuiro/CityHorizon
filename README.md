@@ -1,7 +1,7 @@
 # City Horizon · 城市地平线
 
 **Cities: Skylines（城市天际线 1）第一人称物理自由驾驶 Mod**  
-当前版本：**0.1.4 测试版（Beta）** · 作者：**Xi-mizuiro** · 许可证：MIT
+当前版本：**0.1.5 测试版（Beta）** · 作者：**Xi-mizuiro** · 许可证：MIT
 
 ![City Horizon](docs/screenshots/cockpit-driving.jpg)
 
@@ -16,18 +16,18 @@ City Horizon 给城市天际线 1 加入一套完全独立于原版交通的驾�
 ### 它做了什么
 
 - **跟手的物理驾驶**：不使用 Unity `Rigidbody`/WheelCollider，`Update` 读取输入后以约 240Hz 子步推进自研四轮模型：四轮独立悬挂、轮胎侧偏/滑移、抓地、动力分配、自动挡、手刹和随车型适配的发动机曲线。默认偏拟真但不劝退，可以漂移、可以脱离车道自由行驶。
-- **专属座驾召唤**：按 `F6` 打开座驾库，从 42 辆原版道路载具（轿车、跑车、SUV、厢式车、公交、货车、救护车、警车等）里选一辆，按镜头注视方向在最近的道路上召唤；找不到道路时落在当前地面。座驾不会注册进原版 `VehicleManager`，不占 AI 交通，也不会被原版系统调度。
+- **专属座驾召唤**：按 `F9` 打开座驾库，从 42 辆原版道路载具（轿车、跑车、SUV、厢式车、公交、货车、救护车、警车等）里选一辆，按镜头注视方向在最近的道路上召唤；找不到道路时落在当前地面。座驾不会注册进原版 `VehicleManager`，不占 AI 交通，也不会被原版系统调度。
 - **通用程序化座舱**：仪表台、随转向转动的方向盘、实时速度/转速表、中控屏、A 柱、内后视镜按车型尺寸自动适配，支持调节座椅位置与座舱缩放。
-- **十种视角**：小键盘 `1` 座舱 / `2` 引擎盖 / `3` 保险杠 / `4` 追尾 / `5` 车顶 / `6` 贴近追尾 / `7` 航拍 / `8` 侧拍 / `9` 车轮 / `0` 环绕，按 `C` 循环或小键盘数字键直选，可在设置里指定默认视角。所有外部视角都会对地形、路面、路缘、高架和桥面做地面钳制与悬臂扫掠，相机不会再穿进地面或桥面；按住鼠标右键可自由环视（追尾类、航拍、侧拍、环绕会随之改变机位角度/高度），松开自动回正；带加减速俯仰、过弯侧倾、追尾入弯视线、路面颠簸与随速度变化的视野缩放；夜间行驶路灯等光源稳定不发闪。
+- **十种视角**：小键盘 `1` 座舱 / `2` 引擎盖 / `3` 保险杠 / `4` 追尾 / `5` 车顶 / `6` 贴近追尾 / `7` 航拍 / `8` 侧拍 / `9` 车轮 / `0` 环绕，按 `C` 循环或小键盘数字键直选，可在设置里指定默认视角。所有外部视角都会对地形、路面、路缘、高架和桥面做地面钳制与悬臂扫掠，相机不会再穿进地面或桥面；钳制以车辆自身所在的路面层级为参照，经过立交、高架、天桥下方时头顶的桥面不会被当成地面把视角顶起来；按住鼠标右键可自由环视（追尾类、航拍、侧拍、环绕会随之改变机位角度/高度），松开自动回正；带加减速俯仰、过弯侧倾、追尾入弯视线、路面颠簸与随速度变化的视野缩放；夜间行驶路灯等光源稳定不发闪。
 - **车轮与悬架动画**：从原版车模中拆出四个车轮独立绘制，随车速自转、前轮随转向偏转，各轮随悬挂行程上下压缩回弹，车身随悬挂起伏。
-- **键位可完全重绑 + 驾驶时接管冲突键**：键盘（默认 `WASD`）、退出（默认 `Esc`）、手刹（默认空格）、视角（默认小键盘 `0`–`9`）等所有驾驶按键都能在 F7「键位」页重绑，带冲突检测（已被占用的键会提示占用者并拒绝）与一键恢复默认。与原版共用的键（空格暂停、`1/2/3` 模拟速度、`Esc` 暂停菜单）在驾驶时自动屏蔽原版功能、只响应驾驶；退出驾驶或打开面板后原版行为立即恢复。`Esc` 每次只退一层：取消改键 → 关闭当前面板 → 退出驾驶，绝不会连带弹出原版暂停菜单。XInput 手柄自动识别，键鼠和手柄可同时存在。
+- **键位可完全重绑 + 驾驶时接管冲突键**：键盘（默认 `WASD`）、退出（默认 `Esc`）、手刹（默认空格）、视角（默认小键盘 `0`–`9`）等所有驾驶按键都能在 F10「键位」页重绑，带冲突检测（已被占用的键会提示占用者并拒绝）与一键恢复默认。与原版共用的键（空格暂停、`1/2/3` 模拟速度、`Esc` 暂停菜单）在驾驶时自动屏蔽原版功能、只响应驾驶；退出驾驶或打开面板后原版行为立即恢复。`Esc` 每次只退一层：取消改键 → 关闭当前面板 → 退出驾驶，绝不会连带弹出原版暂停菜单。XInput 手柄自动识别，键鼠和手柄可同时存在。
 - **碰撞可开关**：默认开启。开启时建筑、其他车辆和行人会挡住你的座驾，行人阻挡可单独关闭；关闭后全部穿透。碰撞只是几何阻挡——不会推动、损坏或改变任何 AI 车辆与行人，也不会触发投诉、死亡或物流变化。原版 AI 感知不到你的座驾，因此后方驶来的 AI 车会直接穿过你。
-- **丰富的可调参数**：F7 设置面板含「驾驶手感」「物理与抓地」「视角相机」「键位」「通用与碰撞」五页，覆盖转向灵敏度/最大转角/高速衰减、键盘打方向与回正时间、油门刹车响应、加速与极速缩放、轮胎抓地、悬挂、ABS/TC/ESC、下压力、视野、外部视角 FOV、追尾距离/高度、入弯视线、镜头反馈、座椅偏移、键位、语言等。设置实时生效并自动保存到 `CityHorizon.xml`。
+- **丰富的可调参数**：F10 设置面板含「驾驶手感」「物理与抓地」「视角相机」「键位」「通用与碰撞」五页，覆盖转向灵敏度/最大转角/高速衰减、键盘打方向与回正时间、油门刹车响应、加速与极速缩放、轮胎抓地、悬挂、ABS/TC/ESC、下压力、视野、外部视角 FOV、追尾距离/高度、入弯视线、镜头反馈、座椅偏移、键位、语言等。设置实时生效并自动保存到 `CityHorizon.xml`。
 - **中英双语**：界面语言支持自动 / 中文 / English。
 
 ### 键位
 
-| 操作 | 键盘（默认，可在 F7「键位」页重绑） | 手柄（XInput，固定） |
+| 操作 | 键盘（默认，可在 F10「键位」页重绑） | 手柄（XInput，固定） |
 | --- | --- | --- |
 | 油门 | `W` | `RT` |
 | 刹车 / 倒车 | `S` | `LT` |
@@ -38,10 +38,10 @@ City Horizon 给城市天际线 1 加入一套完全独立于原版交通的驾�
 | 复位车辆 | `R` | `D-pad ↓` |
 | 开关碰撞 | `X` | `X` |
 | 退出驾驶 | `Esc` | `Y` |
-| 座驾库 | `F6` | `Back` |
-| 设置面板 | `F7` | `Start` |
+| 座驾库 | `F9` | `Back` |
+| 设置面板 | `F10` | `Start` |
 
-> 小键盘 `1`–`0` 依次对应座舱、引擎盖、保险杠、追尾、车顶、贴近追尾、航拍、侧拍、车轮、环绕；主键盘 `1/2/3` 留给原版模拟速度。打开车库或设置面板时原版快捷键照常可用（改键捕获期间除外）。
+> 小键盘 `1`–`0` 依次对应座舱、引擎盖、保险杠、追尾、车顶、贴近追尾、航拍、侧拍、车轮、环绕；主键盘 `1/2/3` 留给原版模拟速度。打开车库或设置面板时原版快捷键照常可用（改键捕获期间除外）。默认键位避开了原版占用的 F 键（`F1` 快速保存、`F5` 面板刷新、`F7` 错误信息输出、`F12` 截图）：座驾库放在 `F9`、设置面板放在 `F10`，所以按 `F7` 照常打开原版「错误信息输出」窗口，互不干扰。
 
 ### 安装
 
@@ -64,7 +64,7 @@ City Horizon 给城市天际线 1 加入一套完全独立于原版交通的驾�
 ### 设置与配置
 
 - 配置文件：`%LOCALAPPDATA%\Colossal Order\Cities_Skylines\CityHorizon.xml`
-- 游戏内 `F7` 可调所有参数；「重置为默认设置」需要二次确认，避免误清空。
+- 游戏内 `F10` 可调所有参数；「重置为默认设置」需要二次确认，避免误清空。
 - 极速尺度默认 1.0×（轿车约 160 km/h、公交约 90 km/h、卡车约 85 km/h），可在设置中调整到 0.4×–4×
 
 ### 从源码构建
@@ -94,25 +94,25 @@ dotnet build src/CityHorizon/CityHorizon.csproj -c Release
 ## English
 
 **A first-person physics driving mod for Cities: Skylines (1).**  
-Version **0.1.4 Beta** · Author: **Xi-mizuiro** · License: MIT
+Version **0.1.5 Beta** · Author: **Xi-mizuiro** · License: MIT
 
 City Horizon adds a driving experience that is completely separate from the vanilla traffic simulation: its own four-wheel physics, automatic gearbox, summonable personal vehicle, procedural cockpit, ten camera views, keyboard + gamepad input, and switchable collision. You do not take over a vanilla vehicle — you drive a "simulation-external entity". Vanilla AI, citizens, logistics and city simulation are never changed by your driving.
 
 ### Features
 
 - **Responsive physics handling**: No Unity `Rigidbody` or WheelCollider. Raw input is sampled in `Update`, then a custom four-wheel model is sub-stepped at roughly 240 Hz: independent suspension on all four wheels, tire slip/side force, grip, drive distribution, automatic gearbox, handbrake and vehicle-scaled engine curves. Realistic by default without being punishing — you can drift and leave the lanes freely.
-- **Summon your own ride**: Press `F6` to open the garage, pick one of 42 vanilla road vehicles (sedans, sports cars, vans, buses, trucks, ambulances, police cars and more). The car is placed on the nearest road toward what the camera is looking at, or on the terrain below if no road is near. It is never registered in the vanilla `VehicleManager`, takes no AI traffic slot and is never dispatched by the game.
+- **Summon your own ride**: Press `F9` to open the garage, pick one of 42 vanilla road vehicles (sedans, sports cars, vans, buses, trucks, ambulances, police cars and more). The car is placed on the nearest road toward what the camera is looking at, or on the terrain below if no road is near. It is never registered in the vanilla `VehicleManager`, takes no AI traffic slot and is never dispatched by the game.
 - **Generic procedural cockpit**: Dashboard, steering wheel that rotates with steering, live speed/RPM gauges, center screen, A-pillars and rear-view mirror are auto-fitted to vehicle dimensions, with adjustable seat position and cockpit scale.
-- **Ten camera views**: Numpad `1` Cockpit / `2` Hood / `3` Bumper / `4` Chase / `5` Roof / `6` Close Chase / `7` Drone / `8` Side / `9` Wheel / `0` Orbit — press `C` to cycle or the numpad keys to jump straight to one, and pick a default in the settings. Every exterior view clamps against the terrain, road deck, kerbs, elevated ramps and bridges (with a boom sweep for the orbiting views), so the camera never clips through the ground or a bridge deck any more. Hold the right mouse button to look around (chase-family, drone, side and orbit cameras shift their position/height with the look angle) and release to recenter. Acceleration pitch, cornering roll, look-into-turn for chase cameras, road shake and speed-based FOV are included; street lights and other local lights stay stable at night.
+- **Ten camera views**: Numpad `1` Cockpit / `2` Hood / `3` Bumper / `4` Chase / `5` Roof / `6` Close Chase / `7` Drone / `8` Side / `9` Wheel / `0` Orbit — press `C` to cycle or the numpad keys to jump straight to one, and pick a default in the settings. Every exterior view clamps against the terrain, road deck, kerbs, elevated ramps and bridges (with a boom sweep for the orbiting views), so the camera never clips through the ground or a bridge deck any more. The clamp is anchored to the road level the car itself is on, so driving under an interchange, overpass or footbridge never treats the deck overhead as ground and lifts the camera. Hold the right mouse button to look around (chase-family, drone, side and orbit cameras shift their position/height with the look angle) and release to recenter. Acceleration pitch, cornering roll, look-into-turn for chase cameras, road shake and speed-based FOV are included; street lights and other local lights stay stable at night.
 - **Wheel and suspension animation**: the four wheels are split out of the vanilla vehicle mesh and drawn separately — they spin with speed, the front wheels follow steering, each wheel compresses and rebounds through its suspension travel, and the body rises and settles with the suspension.
-- **Fully rebindable keys + conflict takeover while driving**: every driving key — keyboard (`WASD` by default), exit (`Esc`), handbrake (`Space`), view keys (Numpad `0`–`9`) and more — can be rebound on the `F7` → Keys page, with conflict detection (a key already in use names its owner and is rejected) and one-click restore of defaults. Keys shared with the base game (Space pause, `1/2/3` simulation speed, `Esc` pause menu) have the vanilla action automatically suppressed while driving and only drive the car; exiting the vehicle or opening a panel restores vanilla behaviour immediately. `Esc` always peels exactly one layer: cancel rebinding → close the open panel → exit driving — it never drags the vanilla pause menu along. XInput gamepad auto-detection remains; keyboard/mouse and gamepad can coexist.
+- **Fully rebindable keys + conflict takeover while driving**: every driving key — keyboard (`WASD` by default), exit (`Esc`), handbrake (`Space`), view keys (Numpad `0`–`9`) and more — can be rebound on the `F10` → Keys page, with conflict detection (a key already in use names its owner and is rejected) and one-click restore of defaults. Keys shared with the base game (Space pause, `1/2/3` simulation speed, `Esc` pause menu) have the vanilla action automatically suppressed while driving and only drive the car; exiting the vehicle or opening a panel restores vanilla behaviour immediately. `Esc` always peels exactly one layer: cancel rebinding → close the open panel → exit driving — it never drags the vanilla pause menu along. XInput gamepad auto-detection remains; keyboard/mouse and gamepad can coexist.
 - **Switchable collision**: ON by default. Buildings, other vehicles and pedestrians block your car; pedestrian collision can be turned off separately. Turned OFF, everything is pass-through. Collision is purely geometric — it never pushes, damages or reroutes any AI vehicle or pedestrian, and never triggers complaints, deaths or logistics changes. Vanilla AI cannot see your car, so an AI car approaching from behind will pass through you.
-- **Deep tuning**: The `F7` panel has five pages — Driving, Physics & Grip, Camera, Keys, General & Collision — covering steering sensitivity/max angle/high-speed attenuation, keyboard steer and return times, throttle/brake response, acceleration and top-speed scales, tire grip, suspension, ABS/TC/ESC, downforce, FOV, exterior FOV, chase distance/height, look-into-turn, camera feedback, seat offsets, key bindings and language. Changes apply live and auto-save to `CityHorizon.xml`.
+- **Deep tuning**: The `F10` panel has five pages — Driving, Physics & Grip, Camera, Keys, General & Collision — covering steering sensitivity/max angle/high-speed attenuation, keyboard steer and return times, throttle/brake response, acceleration and top-speed scales, tire grip, suspension, ABS/TC/ESC, downforce, FOV, exterior FOV, chase distance/height, look-into-turn, camera feedback, seat offsets, key bindings and language. Changes apply live and auto-save to `CityHorizon.xml`.
 - **Bilingual UI**: Auto / 中文 / English.
 
 ### Controls
 
-| Action | Keyboard (defaults; rebind on `F7` → Keys) | Gamepad (XInput, fixed) |
+| Action | Keyboard (defaults; rebind on `F10` → Keys) | Gamepad (XInput, fixed) |
 | --- | --- | --- |
 | Throttle | `W` | `RT` |
 | Brake / reverse | `S` | `LT` |
@@ -123,10 +123,10 @@ City Horizon adds a driving experience that is completely separate from the vani
 | Reset vehicle | `R` | `D-pad ↓` |
 | Toggle collision | `X` | `X` |
 | Exit vehicle | `Esc` | `Y` |
-| Garage | `F6` | `Back` |
-| Settings | `F7` | `Start` |
+| Garage | `F9` | `Back` |
+| Settings | `F10` | `Start` |
 
-> Numpad `1`–`0` map to Cockpit, Hood, Bumper, Chase, Roof, Close Chase, Drone, Side, Wheel and Orbit; the main-row `1/2/3` remain the vanilla simulation speed keys. Vanilla shortcuts stay available while the garage or settings panel is open (except while capturing a new key).
+> Numpad `1`–`0` map to Cockpit, Hood, Bumper, Chase, Roof, Close Chase, Drone, Side, Wheel and Orbit; the main-row `1/2/3` remain the vanilla simulation speed keys. Vanilla shortcuts stay available while the garage or settings panel is open (except while capturing a new key). The default bindings avoid the F-row keys the base game uses (`F1` quick save, `F5` panel refresh, `F7` debug output, `F12` screenshot): Garage sits on `F9` and Settings on `F10`, so `F7` still opens the vanilla "Debug Output" (error log) window and nothing collides.
 
 ### Installation
 
@@ -149,7 +149,7 @@ City Horizon adds a driving experience that is completely separate from the vani
 ### Settings and configuration
 
 - Config file: `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\CityHorizon.xml`
-- Adjust everything in-game with `F7`. "Reset to defaults" asks for confirmation so settings are not wiped by accident.
+- Adjust everything in-game with `F10`. "Reset to defaults" asks for confirmation so settings are not wiped by accident.
 - Top-speed scale defaults to 1.0× (about 160 km/h for sedans, 90 km/h for buses, 85 km/h for trucks) and is adjustable from 0.4× to 4×.
 
 ### Building from source
