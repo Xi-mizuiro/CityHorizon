@@ -3,8 +3,6 @@
 **Cities: Skylines（城市天际线 1）第一人称物理自由驾驶 Mod**  
 当前版本：**0.2.0 测试版（Beta）** · 作者：**Xi-mizuiro** · 许可证：MIT
 
-![City Horizon](docs/screenshots/cockpit-driving.jpg)
-
 City Horizon 给城市天际线 1 加入一套完全独立于原版交通的驾驶体验：自研四轮物理、自动挡、可召唤的专属座驾、程序化座舱、十种视角、键鼠与手柄支持，以及可随时开关的碰撞。它不是把原版车辆交给你开，而是让玩家驾驶一辆“模拟外实体”——原版 AI、市民、物流和城市模拟都不会因为你开车而改变。
 
 > English documentation follows the Chinese section below.
