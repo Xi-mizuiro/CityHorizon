@@ -60,6 +60,11 @@ namespace CityHorizon
         private float m_lastDt;
         private DriveInput m_lastInput = new DriveInput();
         private bool m_uiHooked;
+        private bool m_wasAir;
+        private float m_airTime;
+        private float m_airStartY;
+        private float m_airImpactVy;
+        private float m_dbgStateNext;
 
         private void Start()
         {
@@ -172,7 +177,7 @@ namespace CityHorizon
                         hold.Handbrake = true;
                         GameBridge.BuildGroundInfo(m_vehicle, m_ground);
                         GameBridge.ScanObstacles(m_vehicle, S, m_scan, simDt);
-                        m_vehicle.BeginFrame(m_ground, m_scan);
+                        m_vehicle.BeginFrame(m_ground, m_scan, simDt);
                         m_vehicle.Step(simDt, hold);
                     }
                     else
@@ -180,7 +185,7 @@ namespace CityHorizon
                         DriveInput stepIn = inp;
                         GameBridge.BuildGroundInfo(m_vehicle, m_ground);
                         GameBridge.ScanObstacles(m_vehicle, S, m_scan, simDt);
-                        m_vehicle.BeginFrame(m_ground, m_scan);
+                        m_vehicle.BeginFrame(m_ground, m_scan, simDt);
                         m_vehicle.Step(simDt, stepIn);
 
                         // Auto-recover from rollover / extreme fall
@@ -194,6 +199,44 @@ namespace CityHorizon
                             m_flipTimer = 0f;
                             ResetVehicle(I18n.T("翻车检测：已自动复位", "Flipped: auto-reset"));
                         }
+                    }
+                }
+
+                // -------- Airborne / off-road telemetry (low rate; survives into output_log.txt) --------
+                {
+                    PlayerVehicle v = m_vehicle;
+                    float nowT = Time.realtimeSinceStartup;
+                    bool grounded = v.GroundedCount > 0;
+                    if (!grounded)
+                    {
+                        if (!m_wasAir)
+                        {
+                            m_wasAir = true;
+                            m_airTime = 0f;
+                            m_airStartY = v.Position.y;
+                            m_airImpactVy = 0f;
+                        }
+                        m_airTime += simDt;
+                        m_airImpactVy = v.Velocity.y;
+                    }
+                    else if (m_wasAir)
+                    {
+                        m_wasAir = false;
+                        if (m_airTime > 0.30f)
+                        {
+                            CHLog.Info(string.Format(
+                                "state land airTime={0:F2}s drop={1:F2}m impactVy={2:F2} pos=({3:F1},{4:F2},{5:F1})",
+                                m_airTime, m_airStartY - v.Position.y, m_airImpactVy,
+                                v.Position.x, v.Position.y, v.Position.z));
+                        }
+                    }
+                    if ((!grounded || !m_ground.CenterOnRoad) && nowT >= m_dbgStateNext)
+                    {
+                        m_dbgStateNext = nowT + 0.50f;
+                        CHLog.Info(string.Format(
+                            "state pos=({0:F1},{1:F2},{2:F1}) planeY={3:F2} dy={4:F2} vy={5:F2} grounded={6} onRoad={7} centerRoad={8} air={9:F2} dt={10:F3}",
+                            v.Position.x, v.Position.y, v.Position.z, m_ground.CenterY, v.Position.y - m_ground.CenterY,
+                            v.Velocity.y, v.GroundedCount, v.OnRoad, m_ground.CenterOnRoad, m_airTime, Time.deltaTime));
                     }
                 }
 
@@ -316,15 +359,18 @@ namespace CityHorizon
             catch { }
 
             // Aim at what the camera is looking at (works both at street level and in the zoomed-out map view).
-            Vector3 aim = GameBridge.GetViewGroundPoint(viewCam, camPos.y);
-            Vector3 fwdH = aim - camPos; fwdH.y = 0f;
-            if (fwdH.sqrMagnitude < 0.0001f) { fwdH = camFwd; fwdH.y = 0f; }
+            Vector3 fwdH = camFwd; fwdH.y = 0f;
+            if (fwdH.sqrMagnitude < 0.0001f)
+            {
+                Vector3 aim = GameBridge.GetViewGroundPoint(viewCam, camPos.y);
+                fwdH = aim - camPos; fwdH.y = 0f;
+            }
             if (fwdH.sqrMagnitude < 0.0001f) fwdH = Vector3.forward;
             fwdH.Normalize();
 
             bool onRoad;
             Vector3 roadForward;
-            Vector3 ground = GameBridge.FindSpawnPosition(aim.x, aim.z, camPos.y, fwdH, out onRoad, out roadForward);
+            Vector3 ground = GameBridge.FindSpawnPoint(viewCam, camPos, fwdH, out onRoad, out roadForward);
             Vector3 spawnPos = new Vector3(ground.x, ground.y + 0.12f, ground.z);
             CHLog.Info(string.Format("Spawn: pos={0} onRoad={1} heading={2}", spawnPos, onRoad, roadForward));
             Quaternion spawnRot = Quaternion.LookRotation(roadForward, Vector3.up);
@@ -351,6 +397,10 @@ namespace CityHorizon
                 m_driving = true;
                 m_flipTimer = 0f;
                 m_lastInput = new DriveInput();
+                m_wasAir = false;
+                m_airTime = 0f;
+                m_dbgStateNext = 0f;
+                GameBridge.ResetGroundTracking();
                 S.LastVehicle = entry.Index;
                 S.Dirty = true;
 

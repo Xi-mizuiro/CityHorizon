@@ -360,6 +360,15 @@ namespace CityHorizon
                         m_chasePos = Vector3.Lerp(m_chasePos, desired, 1f - Mathf.Exp(-dt * 9f));
                     }
                     camPos = m_chasePos + rot * new Vector3(shakeX, shakeY, 0f);
+                    // Never let the chase camera sink into terrain/banks (the old code only
+                    // clamped against the car's ground line, so reversing onto a slope pushed
+                    // the lens underground).
+                    float chaseTerrain = GameBridge.SampleTerrainY(camPos.x, camPos.z, camPos.y);
+                    if (camPos.y < chaseTerrain + 0.45f)
+                    {
+                        camPos.y = chaseTerrain + 0.45f;
+                        m_chasePos.y = Mathf.Max(m_chasePos.y, camPos.y);
+                    }
                     Vector3 lookDir = (target - camPos);
                     if (lookDir.sqrMagnitude < 0.01f) lookDir = fwdH;
                     camRot = Quaternion.LookRotation(lookDir.normalized, Vector3.up) * Quaternion.Euler(0f, 0f, effectRollDeg * 0.35f + shakeRoll);
@@ -395,6 +404,12 @@ namespace CityHorizon
                     camPos += rot * new Vector3(shakeX, shakeY, 0f);
                     float pitchUp = -m_lookPitch + effectPitchDeg;
                     camRot = rot * Quaternion.Euler(-pitchUp, m_lookYaw, effectRollDeg + shakeRoll);
+                }
+
+                if (ViewMode != ViewChase)
+                {
+                    float camTerrain = GameBridge.SampleTerrainY(camPos.x, camPos.z, camPos.y);
+                    if (camPos.y < camTerrain + 0.25f) camPos.y = camTerrain + 0.25f;
                 }
 
                 m_cam.transform.position = camPos;

@@ -3,6 +3,11 @@ using UnityEngine;
 
 namespace CityHorizon
 {
+    /// <summary>
+    /// Ground sample for one frame. All five samples (four wheels + center) are reduced to one
+    /// coherent local plane so the four wheels can never snap to different surfaces independently.
+    /// Physics substeps evaluate this plane at the wheels' real (moved) XZ positions.
+    /// </summary>
     public class GroundInfo
     {
         public float[] WheelY = new float[4];
@@ -10,16 +15,52 @@ namespace CityHorizon
         public float CenterY;
         public bool CenterOnRoad;
         public Vector3 Normal = Vector3.up;
+
+        // Local tangent plane: y = PlanePoint.y + PlaneSlopeX * (x - PlanePoint.x) + PlaneSlopeZ * (z - PlanePoint.z)
+        public bool HasPlane;
+        public Vector3 PlanePoint;
+        public float PlaneSlopeX;
+        public float PlaneSlopeZ;
+
+        public void SetPlane(float cx, float cy, float cz, float slopeX, float slopeZ)
+        {
+            HasPlane = true;
+            PlanePoint = new Vector3(cx, cy, cz);
+            PlaneSlopeX = slopeX;
+            PlaneSlopeZ = slopeZ;
+            Vector3 n = new Vector3(-slopeX, 1f, -slopeZ);
+            if (n.sqrMagnitude < 0.01f) n = Vector3.up;
+            n.Normalize();
+            Normal = n;
+        }
+
+        public float SampleY(float x, float z)
+        {
+            if (!HasPlane) return CenterY;
+            return PlanePoint.y + PlaneSlopeX * (x - PlanePoint.x) + PlaneSlopeZ * (z - PlanePoint.z);
+        }
     }
 
+    /// <summary>
+    /// Multi-point sweep probes around the vehicle's footprint. Twelve horizontal rays
+    /// (three per face) are cast from the hull surface outward along the car's axes.
+    /// </summary>
     public class ObstacleScan
     {
         public bool Enabled;
-        public bool[] Hit = new bool[4];
-        public float[] Distance = new float[4];
-        public Vector3 Origin;
-        public Vector3[] Dirs = new Vector3[4];
-        public float[] Reaches = new float[4];
+        public const int MaxProbes = 12;
+        public int Count;
+        public bool[] Hit = new bool[MaxProbes];
+        public float[] Distance = new float[MaxProbes];
+        public float[] Allowed = new float[MaxProbes];
+        public Vector3[] Origins = new Vector3[MaxProbes];
+        public Vector3[] LocalOrigins = new Vector3[MaxProbes];
+        public Vector3[] Dirs = new Vector3[MaxProbes];
+        public Vector3[] LocalDirs = new Vector3[MaxProbes];
+        public Vector3[] HitNormals = new Vector3[MaxProbes]; // world-space obstacle normal (points toward the car)
+        public byte[] Faces = new byte[MaxProbes]; // 0 front, 1 rear, 2 right, 3 left
+        public Vector3 CenterPoint;
+        public float ProbeHeight;
         public int Generation;
     }
 
@@ -64,6 +105,19 @@ namespace CityHorizon
         private Vector3 m_groundNormal = Vector3.up;
         private float m_centerGroundY;
         private bool m_centerOnRoad = true;
+        private bool m_hasGroundPlane;
+        private Vector3 m_planePoint;
+        private float m_planeSlopeX;
+        private float m_planeSlopeZ;
+        // Ground-plane continuity: removes sampling steps/noise between frames without lagging
+        // real slopes (the previous plane is evaluated at the new sample XZ before comparing).
+        private bool m_hasPrevPlane;
+        private Vector3 m_prevPlanePoint;
+        private float m_prevPlaneSlopeX;
+        private float m_prevPlaneSlopeZ;
+        // Total positional bump-stop correction budget per frame (metres): a bad sample can
+        // never turn into a multi-metre upward teleport.
+        private float m_liftBudget;
         private float m_steerAngle;
         private int m_gear = 1;
         private float m_shiftTimer;
@@ -77,10 +131,20 @@ namespace CityHorizon
         private bool m_hasLastSpeeds;
         private float m_bodyOffset;
 
+        // Reused scratch buffers (SubStep / ResolveObstacles run on the main thread only).
+        private readonly Vector3[] m_tmpAnchors = new Vector3[4];
+        private readonly float[] m_tmpGy = new float[4];
+        private readonly float[] m_tmpComp = new float[4];
+        private readonly Vector3[] m_contactNormal = new Vector3[ObstacleScan.MaxProbes];
+        private readonly float[] m_contactPen = new float[ObstacleScan.MaxProbes];
+        private readonly Vector3[] m_contactPoint = new Vector3[ObstacleScan.MaxProbes];
+
         public const int ProbeFront = 0;
         public const int ProbeBack = 1;
         public const int ProbeRight = 2;
         public const int ProbeLeft = 3;
+        public const int ProbeCount = 12;
+        public const float ProbeSkin = 0.045f;
 
         public float MaxSpeedNow
         {
@@ -117,6 +181,10 @@ namespace CityHorizon
             m_hasLastSpeeds = false;
             m_hasScan = false;
             m_groundNormal = Vector3.up;
+            m_hasGroundPlane = false;
+            m_hasPrevPlane = false;
+            m_liftBudget = 0f;
+            m_bodyOffset = 0f;
             BodyOffsetY = 0f;
             SyncVisual();
         }
@@ -140,51 +208,59 @@ namespace CityHorizon
             m_forwardTimer = 0f;
             m_rpm = Spec.IdleRpm;
             m_hasLastSpeeds = false;
+            m_hasScan = false;
             ForwardSpeed = 0f;
             SpeedKmh = 0f;
             ForwardAccelSmoothed = 0f;
             LateralAccelSmoothed = 0f;
+            m_hasPrevPlane = false;
+            m_liftBudget = 0f;
             SyncVisual();
         }
 
         public float ProbeHeight
         {
-            get { return Mathf.Clamp(Spec.BoundsMin.y + Spec.Height * 0.42f, 0.35f, 2.2f); }
+            get { return Mathf.Clamp(Spec.BoundsMin.y + Spec.Height * 0.40f, 0.35f, 1.9f); }
         }
 
-        public float ProbeRadius
+        /// <summary>
+        /// Hull probe layout: three probes on each face (front, rear, right, left) at bumper height.
+        /// Probes sit on the visual bounding box and are cast straight outward along the car's axes.
+        /// </summary>
+        public void GetProbeLocal(int index, out Vector3 localPos, out Vector3 localDir, out byte face)
         {
-            get { return Mathf.Clamp(0.25f + Spec.Width * 0.03f, 0.25f, 0.55f); }
-        }
-
-        public void GetProbeRay(int index, out Vector3 origin, out Vector3 dir, out float reach)
-        {
-            origin = Position + Rot(Rotation, new Vector3(0f, ProbeHeight, 0f));
-            Vector3 f = Rot(Rotation, Vector3.forward);
-            f.y = 0f;
-            if (f.sqrMagnitude < 0.0001f) f = Vector3.forward;
-            f.Normalize();
-            Vector3 r = Vector3.Cross(Vector3.up, f);
-
-            float pr = ProbeRadius;
+            float l = Spec.BoundsMin.x, r = Spec.BoundsMax.x;
+            float b = Spec.BoundsMin.z, f = Spec.BoundsMax.z;
+            float cx = Mathf.Clamp(Spec.BoundsCenter.x, l, r);
+            float cz = Mathf.Clamp(Spec.BoundsCenter.z, b, f);
+            float y = ProbeHeight;
+            float inX = Mathf.Min(0.40f, (r - l) * 0.22f);
+            float inZ = Mathf.Min(0.55f, (f - b) * 0.16f);
             switch (index)
             {
-                case ProbeFront:
-                    dir = f;
-                    reach = Mathf.Max(0.3f, Spec.BoundsMax.z) + pr;
-                    break;
-                case ProbeBack:
-                    dir = -f;
-                    reach = Mathf.Max(0.3f, -Spec.BoundsMin.z) + pr;
-                    break;
-                case ProbeRight:
-                    dir = r;
-                    reach = Mathf.Max(0.25f, Spec.BoundsMax.x) + pr;
-                    break;
-                default:
-                    dir = -r;
-                    reach = Mathf.Max(0.25f, -Spec.BoundsMin.x) + pr;
-                    break;
+                case 0: localPos = new Vector3(l + inX, y, f); localDir = Vector3.forward; face = 0; break;
+                case 1: localPos = new Vector3(cx, y, f); localDir = Vector3.forward; face = 0; break;
+                case 2: localPos = new Vector3(r - inX, y, f); localDir = Vector3.forward; face = 0; break;
+                case 3: localPos = new Vector3(r - inX, y, b); localDir = Vector3.back; face = 1; break;
+                case 4: localPos = new Vector3(cx, y, b); localDir = Vector3.back; face = 1; break;
+                case 5: localPos = new Vector3(l + inX, y, b); localDir = Vector3.back; face = 1; break;
+                case 6: localPos = new Vector3(r, y, f - inZ); localDir = Vector3.right; face = 2; break;
+                case 7: localPos = new Vector3(r, y, cz); localDir = Vector3.right; face = 2; break;
+                case 8: localPos = new Vector3(r, y, b + inZ); localDir = Vector3.right; face = 2; break;
+                case 9: localPos = new Vector3(l, y, b + inZ); localDir = Vector3.left; face = 3; break;
+                case 10: localPos = new Vector3(l, y, cz); localDir = Vector3.left; face = 3; break;
+                default: localPos = new Vector3(l, y, f - inZ); localDir = Vector3.left; face = 3; break;
+            }
+        }
+
+        private static Vector3 FaceOutwardLocal(int face)
+        {
+            switch (face)
+            {
+                case 0: return Vector3.forward;
+                case 1: return Vector3.back;
+                case 2: return Vector3.right;
+                default: return Vector3.left;
             }
         }
 
@@ -202,7 +278,7 @@ namespace CityHorizon
             z = p.z;
         }
 
-        public void BeginFrame(GroundInfo ground, ObstacleScan scan)
+        public void BeginFrame(GroundInfo ground, ObstacleScan scan, float frameDt = 0.016f)
         {
             if (ground != null)
             {
@@ -213,12 +289,74 @@ namespace CityHorizon
                 }
                 m_centerGroundY = ground.CenterY;
                 m_centerOnRoad = ground.CenterOnRoad;
+
                 Vector3 n = ground.Normal;
-                if (n.sqrMagnitude < 0.5f || float.IsNaN(n.x) || float.IsNaN(n.y) || float.IsNaN(n.z)) n = Vector3.up;
+                if (float.IsNaN(n.x) || float.IsNaN(n.y) || float.IsNaN(n.z) || n.sqrMagnitude < 0.25f) n = Vector3.up;
                 n.Normalize();
+
+                if (ground.HasPlane &&
+                    !float.IsNaN(ground.PlanePoint.x) && !float.IsNaN(ground.PlanePoint.y) && !float.IsNaN(ground.PlanePoint.z) &&
+                    !float.IsNaN(ground.PlaneSlopeX) && !float.IsNaN(ground.PlaneSlopeZ))
+                {
+                    float sx = Mathf.Clamp(ground.PlaneSlopeX, -1.25f, 1.25f);
+                    float sz = Mathf.Clamp(ground.PlaneSlopeZ, -1.25f, 1.25f);
+                    float cx = ground.PlanePoint.x, cy = ground.PlanePoint.y, cz = ground.PlanePoint.z;
+                    float dt = Mathf.Clamp(frameDt, 0.0005f, 0.05f);
+                    if (m_hasPrevPlane && ground.CenterOnRoad)
+                    {
+                        float prevAt = m_prevPlanePoint.y
+                            + m_prevPlaneSlopeX * (cx - m_prevPlanePoint.x)
+                            + m_prevPlaneSlopeZ * (cz - m_prevPlanePoint.z);
+                        float dY = cy - prevAt;
+                        if (!float.IsNaN(dY) && Mathf.Abs(dY) < 2.5f)
+                        {
+                            // Constant slopes need no smoothing (prevAt already predicts the new
+                            // centre height); only sampling steps and noise are absorbed here.
+                            // Even at 130 km/h on a 15% ramp the residual after extrapolating the
+                            // previous plane is < 0.1 m per frame, so anything larger is a seam
+                            // between two sampled surfaces: bleed it in gently instead of letting
+                            // the suspension take a step impulse (which bounced the car).
+                            dY = Mathf.Clamp(dY, -0.15f, 0.15f);
+                            float dSx = Mathf.Clamp(sx - m_prevPlaneSlopeX, -0.10f, 0.10f);
+                            float dSz = Mathf.Clamp(sz - m_prevPlaneSlopeZ, -0.10f, 0.10f);
+                            float aY = 1f - Mathf.Exp(-dt / 0.022f);
+                            float aS = 1f - Mathf.Exp(-dt / 0.045f);
+                            cy = prevAt + dY * aY;
+                            sx = m_prevPlaneSlopeX + dSx * aS;
+                            sz = m_prevPlaneSlopeZ + dSz * aS;
+                        }
+                    }
+                    m_hasPrevPlane = true;
+                    m_prevPlanePoint = new Vector3(cx, cy, cz);
+                    m_prevPlaneSlopeX = sx;
+                    m_prevPlaneSlopeZ = sz;
+
+                    m_hasGroundPlane = true;
+                    m_planePoint = m_prevPlanePoint;
+                    // Must match GameBridge's terrain plane limit (~50 deg). A tighter clamp here
+                    // (was 0.75 = 37 deg) made the physics plane shallower than the real bank, so
+                    // the car floated above / sank into steep CS1 embankments.
+                    m_planeSlopeX = sx;
+                    m_planeSlopeZ = sz;
+                    Vector3 pn = new Vector3(-m_planeSlopeX, 1f, -m_planeSlopeZ);
+                    if (pn.sqrMagnitude < 0.01f) pn = Vector3.up;
+                    pn.Normalize();
+                    if (pn.y < 0.35f) pn = Vector3.up;
+                    n = pn;
+                }
+                else
+                {
+                    m_hasGroundPlane = false;
+                    m_hasPrevPlane = false;
+                    m_planePoint = new Vector3(0f, m_centerGroundY, 0f);
+                    m_planeSlopeX = 0f;
+                    m_planeSlopeZ = 0f;
+                }
+
                 if (n.y < 0.25f) n = Vector3.up;
                 m_groundNormal = n;
             }
+
             if (scan != null && scan.Enabled)
             {
                 m_scan = scan;
@@ -228,6 +366,12 @@ namespace CityHorizon
             {
                 m_hasScan = false;
             }
+        }
+
+        private float GroundPlaneY(float x, float z)
+        {
+            if (!m_hasGroundPlane) return m_centerGroundY;
+            return m_planePoint.y + m_planeSlopeX * (x - m_planePoint.x) + m_planeSlopeZ * (z - m_planePoint.z);
         }
 
         public void Step(float frameDt, DriveInput input)
@@ -252,22 +396,23 @@ namespace CityHorizon
 
             int steps = Mathf.Clamp(Mathf.CeilToInt(frameDt / 0.0045f), 1, 12);
             float h = frameDt / steps;
+            m_liftBudget = 0.45f;
             for (int i = 0; i < steps; i++)
             {
                 SubStep(h, inSteer, ThrottleInput, BrakeInput, HandbrakeInput);
             }
 
-            // Post-step: hard floor safety + obstacle resolution
-            if (m_hasScan) ResolveObstacles(m_scan);
+            // Post-step: obstacle resolution (horizontal only, never adds vertical velocity)
+            if (m_hasScan) ResolveObstacles(m_scan, frameDt);
 
-            // Hard floor safety: never let the root sink far below sampled ground
-            if (Position.y < m_centerGroundY - 1.5f)
+            // Hard floor safety: never let the root sink far below the sampled ground plane
+            float gNow = GroundPlaneY(Position.x, Position.z);
+            if (Position.y < gNow - 1.2f)
             {
-                Vector3 rp = new Vector3(Position.x, m_centerGroundY + 0.05f, Position.z);
-                Vector3 v = Velocity;
+                Vector3 rp = new Vector3(Position.x, gNow + 0.05f, Position.z);
                 SetRootPose(rp, Rotation);
-                Velocity = v;
                 if (Velocity.y < 0f) Velocity.y = 0f;
+                OmegaLocal *= 0.25f;
             }
 
             // Stats
@@ -350,12 +495,15 @@ namespace CityHorizon
             // ---------------- Steering ----------------
             float steerLockScale = Mathf.Clamp(Settings.SteeringMaxAngle / 35f, 0.3f, 2f);
             float maxSteerAngle = Spec.BaseMaxSteerRad * steerLockScale;
-            float speedAtt = 1f + 0.055f * Settings.SteeringSpeedFactor * Mathf.Abs(forwardSpeed);
+            float absFwd = Mathf.Abs(forwardSpeed);
+            // Progressive speed-sensitive lock: nimble at city speeds, calm and composed on fast roads.
+            float speedTerm = 0.045f * absFwd + 0.0015f * absFwd * absFwd;
+            float speedAtt = 1f + Settings.SteeringSpeedFactor * speedTerm;
             float steerLimit = maxSteerAngle / Mathf.Max(0.35f, speedAtt);
             float steerTarget = steerInput * steerLimit * Settings.SteeringSensitivity;
             float hardMax = maxSteerAngle * 1.05f;
             steerTarget = Mathf.Clamp(steerTarget, -hardMax, hardMax);
-            float steerRate = Mathf.Lerp(6.0f, 2.8f, Mathf.Clamp01(Mathf.Abs(forwardSpeed) / 30f));
+            float steerRate = Mathf.Lerp(5.6f, 1.9f, Mathf.Clamp01(absFwd / 32f));
             m_steerAngle = Mathf.MoveTowards(m_steerAngle, steerTarget, steerRate * h);
 
             // ---------------- Drivetrain ----------------
@@ -404,7 +552,6 @@ namespace CityHorizon
             // Brake overrides throttle while both pressed
             if (brakePedal > 0.15f) drivePedal = 0f;
 
-            float absFwd = Mathf.Abs(forwardSpeed);
             float wheelRpm = absFwd / (2f * Mathf.PI * Mathf.Max(0.1f, Spec.AvgRadius)) * 60f;
             int gearCount = Spec.GearRatios.Length;
             float ratio;
@@ -419,7 +566,7 @@ namespace CityHorizon
                     if (rpmNow > Spec.ShiftUpRpm && m_gear < gearCount && drivePedal > 0.15f)
                     {
                         m_gear++;
-                        m_shiftTimer = 0.17f;
+                        m_shiftTimer = 0.16f;
                     }
                     else if (rpmNow < Spec.ShiftDownRpm && m_gear > 1)
                     {
@@ -452,10 +599,10 @@ namespace CityHorizon
 
             float t = Mathf.InverseLerp(Spec.IdleRpm, Spec.RedlineRpm, m_rpm);
             float torqueFactor = 0.72f + 0.28f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(t * 0.82f + 0.09f));
-            if (m_shiftTimer > 0f) torqueFactor *= 0.12f;
+            if (m_shiftTimer > 0f) torqueFactor *= 0.22f;
 
             float engineTorque = Spec.PeakTorque * torqueFactor * Mathf.Clamp01(drivePedal);
-            float totalDriveForce = engineTorque * ratio * Spec.FinalDrive * 0.90f / Mathf.Max(0.1f, Spec.AvgRadius);
+            float totalDriveForce = engineTorque * ratio * Spec.FinalDrive * 0.90f / Mathf.Max(0.1f, Spec.AvgRadius) * DriveDir;
             if (handbrake) totalDriveForce *= 0.25f;
             float speedLimit = DriveDir > 0 ? maxSpeed : maxSpeed * Spec.ReverseSpeedFactor;
             if (forwardSpeed * DriveDir > speedLimit) totalDriveForce = 0f;
@@ -473,12 +620,59 @@ namespace CityHorizon
                 force += -Velocity * ((dragF + rollF) / speed);
             }
 
+            // ---------------- Suspension geometry (coherent ground plane) ----------------
             float springK = Spec.SpringK * Settings.SuspensionStiffness;
             float springC = Spec.SpringC * Settings.SuspensionDamping;
-            float travel = Spec.Travel;
-            float maxCompAllowed = travel * 0.95f;
-            float maxSpringF = mass * g * 3.2f;
+            float travel = Mathf.Max(0.05f, Spec.Travel);
+            float maxSpringF = mass * g * 0.80f; // per wheel hard ceiling: prevents catapult forces
+            float arbK = springK * 0.45f;
             float muSurface = m_centerOnRoad ? 1.0f : 0.78f;
+            Vector3 n = m_groundNormal;
+            if (n.y < 0.35f) n = Vector3.up;
+            float nYsafe = Mathf.Max(0.35f, n.y);
+
+            Vector3[] anchors = m_tmpAnchors;
+            float[] gyArr = m_tmpGy;
+            float[] comps = m_tmpComp;
+
+            // Evaluate compression at the wheel's actual substep position (ground plane, not stale XZ).
+            // If a wheel bottoms out, lift the body by a bounded share of the excess (position
+            // constraint, zero bounce energy). The per-frame lift budget (0.30 m) guarantees a
+            // bad sample can never turn into a multi-metre upward teleport.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                rootPos = Position;
+                float hardOver = 0f;
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector3 anchorLocal = new Vector3(Spec.WheelLocal[i].x, Spec.AnchorHeight, Spec.WheelLocal[i].z);
+                    Vector3 aw = rootPos + Rot(Rotation, anchorLocal);
+                    float gy = GroundPlaneY(aw.x, aw.z);
+                    anchors[i] = aw;
+                    gyArr[i] = gy;
+                    // Distance from anchor to the plane along the plane normal
+                    float heightAlongN = (aw.y - gy) * n.y;
+                    float springLen = heightAlongN - Spec.WheelRadius[i];
+                    float comp = travel - springLen;
+                    comps[i] = comp;
+                    float over = comp - travel;
+                    if (over > 0f) hardOver = Mathf.Max(hardOver, over);
+                }
+                if (hardOver <= 0.003f || pass == 1 || m_liftBudget <= 0.0005f) break;
+                float lift = Mathf.Min(hardOver, 0.08f);
+                lift = Mathf.Min(lift, m_liftBudget);
+                m_liftBudget -= lift;
+                ComPosition += Vector3.up * (lift / nYsafe);
+                float vDown = Vector3.Dot(Velocity, n);
+                if (vDown < 0f)
+                {
+                    Velocity -= n * (vDown * 0.85f);
+                    OmegaLocal.x *= 0.86f;
+                    OmegaLocal.z *= 0.86f;
+                }
+            }
+            rootPos = Position;
+            com = ComPosition;
 
             int grounded = 0;
             float compSum = 0f;
@@ -488,38 +682,43 @@ namespace CityHorizon
             {
                 bool front = Spec.IsFront[i];
                 float radius = Spec.WheelRadius[i];
-                Vector3 anchorLocal = new Vector3(Spec.WheelLocal[i].x, Spec.AnchorHeight, Spec.WheelLocal[i].z);
-                Vector3 anchorWorld = rootPos + Rot(Rotation, anchorLocal);
-                float groundY = m_groundY[i];
-                float upY = Mathf.Max(0.25f, up.y);
-                float springLen = (anchorWorld.y - groundY) / upY - radius;
-                float comp = travel - springLen;
-                m_wheelComp[i] = Mathf.Clamp(comp, -0.05f, travel);
-                if (comp > -0.05f) { compSum += Mathf.Max(0f, comp); compCount++; }
+                Vector3 anchorWorld = anchors[i];
+                float comp = comps[i];
+                m_wheelComp[i] = Mathf.Clamp(comp, -0.1f, travel);
 
                 if (comp <= 0f)
                     continue;
 
-                // Spring-damper force
-                float cUse = comp;
-                float bumpExtra = 0f;
-                if (cUse > maxCompAllowed)
-                {
-                    bumpExtra = (cUse - maxCompAllowed) * springK * 6f;
-                    cUse = maxCompAllowed;
-                }
+                compSum += Mathf.Min(comp, travel);
+                compCount++;
 
+                // Spring-damper force along the contact normal
                 Vector3 anchorVel = Velocity + Vector3.Cross(OmegaWorld, anchorWorld - com);
-                float compRate = -anchorVel.y / upY;
-                float Fspring = springK * cUse + springC * compRate + bumpExtra;
+                float compRate = -Vector3.Dot(anchorVel, n);
+                compRate = Mathf.Clamp(compRate, -6f, 6f);
+
+                // Anti-roll bar: adds stiffness to the compressed side, resisting body roll without stiffening ride
+                float arb = 0f;
+                if (i == 0 && comps[1] > 0f) arb = arbK * (comps[0] - comps[1]);
+                else if (i == 1 && comps[0] > 0f) arb = arbK * (comps[1] - comps[0]);
+                else if (i == 2 && comps[3] > 0f) arb = arbK * (comps[2] - comps[3]);
+                else if (i == 3 && comps[2] > 0f) arb = arbK * (comps[3] - comps[2]);
+
+                float cUse = Mathf.Min(comp, travel);
+                float Fspring = springK * cUse + springC * compRate + arb;
+                if (comp > travel)
+                {
+                    // Remainder of the bump-stop travel: position correction normally absorbs it,
+                    // the spring only sees the capped soft force so a hard hit cannot launch the car.
+                    Fspring += (comp - travel) * springK * 0.20f;
+                }
                 if (Fspring < 0f) Fspring = 0f;
                 if (Fspring > maxSpringF) Fspring = maxSpringF;
 
-                Vector3 normal = m_groundNormal;
-                Vector3 wheelCenter = anchorWorld - up * springLen;
-                Vector3 contactPoint = wheelCenter - normal * radius;
+                float springLen = travel - cUse;
+                Vector3 contactPoint = anchorWorld - n * (springLen + radius);
 
-                Vector3 Fs = normal * Fspring;
+                Vector3 Fs = n * Fspring;
                 force += Fs;
                 torque += Vector3.Cross(contactPoint - com, Fs);
                 grounded++;
@@ -529,13 +728,13 @@ namespace CityHorizon
 
                 // Tire local frame on the ground plane
                 Vector3 fp = fwd, rp = right;
-                if (normal.y > 0.3f)
+                if (n.y > 0.3f)
                 {
-                    Vector3 projF = Vector3.ProjectOnPlane(fwd, normal);
+                    Vector3 projF = Vector3.ProjectOnPlane(fwd, n);
                     if (projF.sqrMagnitude > 0.01f)
                     {
                         fp = projF.normalized;
-                        rp = Vector3.Cross(normal, fp);
+                        rp = Vector3.Cross(n, fp);
                         if (rp.sqrMagnitude > 0.001f) rp.Normalize(); else rp = right;
                     }
                 }
@@ -625,7 +824,15 @@ namespace CityHorizon
 
             GroundedCount = grounded;
             OnRoad = m_centerOnRoad;
-            if (compCount > 0) m_bodyOffset = Mathf.Lerp(m_bodyOffset, Mathf.Clamp(compSum / compCount, 0f, travel), 0.45f);
+            if (compCount > 0)
+            {
+                float target = Mathf.Clamp(compSum / compCount, 0f, travel);
+                m_bodyOffset = Mathf.Lerp(m_bodyOffset, target, 1f - Mathf.Exp(-h * 32f));
+            }
+            else
+            {
+                m_bodyOffset = Mathf.Lerp(m_bodyOffset, 0f, 1f - Mathf.Exp(-h * 14f));
+            }
 
             // Handbrake: additional longitudinal deceleration at the chassis level
             if (handbrake && grounded >= 1)
@@ -642,7 +849,7 @@ namespace CityHorizon
             {
                 float yawRate = Vector3.Dot(OmegaWorld, Vector3.up);
                 float rDes = forwardSpeed * Mathf.Tan(m_steerAngle) / Mathf.Max(0.5f, Spec.WheelBase);
-                float maxLat = 9.81f * Settings.Grip * 0.95f;
+                float maxLat = 9.81f * Settings.Grip * (m_centerOnRoad ? 0.95f : 0.72f);
                 float maxYaw = maxLat / Mathf.Max(3f, Mathf.Abs(forwardSpeed));
                 rDes = Mathf.Clamp(rDes, -Mathf.Min(2.0f, maxYaw), Mathf.Min(2.0f, maxYaw));
                 float err = yawRate - rDes;
@@ -669,7 +876,11 @@ namespace CityHorizon
                 torqueLocal.y * Spec.InvInertiaY,
                 torqueLocal.z * Spec.InvInertiaZ);
             OmegaLocal += angAcc * h;
-            OmegaLocal *= Mathf.Clamp01(1f - 0.35f * h);
+            // Body damping: pitch/roll settle quickly when the wheels are loaded; yaw stays free enough to steer.
+            float rpDamp = grounded > 0 ? 1.35f : 0.2f;
+            OmegaLocal.x *= Mathf.Clamp01(1f - rpDamp * h);
+            OmegaLocal.z *= Mathf.Clamp01(1f - rpDamp * h);
+            OmegaLocal.y *= Mathf.Clamp01(1f - 0.35f * h);
             float om = OmegaLocal.magnitude;
             if (om > 12f) OmegaLocal *= 12f / om;
 
@@ -684,56 +895,120 @@ namespace CityHorizon
             }
         }
 
-        private void ResolveObstacles(ObstacleScan scan)
+        /// <summary>
+        /// Resolves contacts found by the hull sweep probes. Position correction and velocity removal
+        /// are strictly horizontal, never touch Velocity.y, and never convert linear momentum into spin.
+        /// </summary>
+        private void ResolveObstacles(ObstacleScan scan, float frameDt)
         {
-            if (scan == null || !scan.Enabled) return;
+            if (scan == null || !scan.Enabled || scan.Count <= 0) return;
 
-            for (int i = 0; i < 4; i++)
+            Vector3 pos = Position;
+            Quaternion rot = Rotation;
+
+            // Contacts pointing the same way collapse into one cluster (max penetration),
+            // so three probes on the same wall never triple-push the car.
+            Vector3[] cn = m_contactNormal;
+            float[] cpen = m_contactPen;
+            Vector3[] cpt = m_contactPoint;
+            int cc = 0;
+
+            for (int i = 0; i < scan.Count && i < ObstacleScan.MaxProbes; i++)
             {
                 if (!scan.Hit[i]) continue;
-                float hitDist = scan.Distance[i];
-                if (float.IsNaN(hitDist)) continue;
-                Vector3 dir = scan.Dirs[i];
-                float reach = scan.Reaches[i];
+                float dist = scan.Distance[i];
+                if (float.IsNaN(dist)) continue;
 
-                Vector3 probeNow = Position + Rot(Rotation, new Vector3(0f, ProbeHeight, 0f));
-                float delta = Vector3.Dot(probeNow - scan.Origin, dir);
-                float remaining = hitDist - delta;
-                float penetration = reach - remaining;
-                if (penetration <= 0.005f) continue;
+                Vector3 dir = Rot(rot, scan.LocalDirs[i]);
+                Vector3 originNow = pos + Rot(rot, scan.LocalOrigins[i]);
+                float delta = Vector3.Dot(originNow - scan.Origins[i], dir);
+                float remaining = dist - delta;
+                if (remaining > ProbeSkin) continue;
 
-                // Positional correction (push the COM/root away from the obstacle)
-                float push = penetration * 0.92f;
-                ComPosition -= dir * push;
+                Vector3 n = scan.HitNormals[i];
+                n.y = 0f;
+                if (n.sqrMagnitude < 0.01f) n = -dir;
+                n.Normalize();
+                float cosA = -Vector3.Dot(dir, n);
+                if (cosA < 0.25f) { n = -dir; cosA = 1f; }
 
-                // Impulse at contact point (never touches the other object)
-                Vector3 contact = scan.Origin + dir * hitDist;
-                Vector3 r = contact - ComPosition;
-                Vector3 n = -dir;
-                Vector3 vP = Velocity + Vector3.Cross(OmegaWorld, r);
-                float vn = Vector3.Dot(vP, dir);
-                if (vn > 0f)
+                // Convert the penetration measured along the probe ray to distance along the wall normal
+                float pen = (ProbeSkin - remaining) * cosA;
+                if (pen <= 0.004f) continue;
+                if (pen > 0.45f) pen = 0.45f;
+
+                int merge = -1;
+                for (int c = 0; c < cc; c++)
                 {
-                    float e = 0.12f;
-                    Vector3 rn = Vector3.Cross(r, n);
-                    Vector3 rnLocal = Rot(Inv(Rotation), rn);
-                    float denom = Spec.InvMass + Vector3.Dot(rnLocal, new Vector3(
-                        rnLocal.x * Spec.InvInertiaX,
-                        rnLocal.y * Spec.InvInertiaY,
-                        rnLocal.z * Spec.InvInertiaZ));
-                    if (denom > 1e-5f)
+                    if (Vector3.Dot(cn[c], n) > 0.86f) { merge = c; break; }
+                }
+                if (merge >= 0)
+                {
+                    if (pen > cpen[merge])
                     {
-                        float j = (1f + e) * vn / denom;
-                        if (j > 0f && j < Spec.Mass * 60f)
+                        Vector3 blended = cn[merge] + n;
+                        if (blended.sqrMagnitude > 0.01f)
                         {
-                            Velocity += n * (j * Spec.InvMass);
-                            Vector3 dw = Rot(Inv(Rotation), Vector3.Cross(r, n * j));
-                            OmegaLocal += new Vector3(
-                                dw.x * Spec.InvInertiaX,
-                                dw.y * Spec.InvInertiaY,
-                                dw.z * Spec.InvInertiaZ);
+                            blended.Normalize();
+                            cn[merge] = blended;
                         }
+                        cpen[merge] = pen;
+                        cpt[merge] = originNow;
                     }
+                }
+                else if (cc < cn.Length)
+                {
+                    cn[cc] = n;
+                    cpen[cc] = pen;
+                    cpt[cc] = originNow;
+                    cc++;
+                }
+            }
+
+            // Apply deepest first so the dominant contact wins at corners
+            for (int pass = 0; pass < cc; pass++)
+            {
+                int best = pass;
+                for (int k = pass + 1; k < cc; k++)
+                    if (cpen[k] > cpen[best]) best = k;
+                if (best != pass)
+                {
+                    float tp = cpen[pass]; cpen[pass] = cpen[best]; cpen[best] = tp;
+                    Vector3 tn = cn[pass]; cn[pass] = cn[best]; cn[best] = tn;
+                    Vector3 tt = cpt[pass]; cpt[pass] = cpt[best]; cpt[best] = tt;
+                }
+
+                Vector3 n = cn[pass];
+                float pen = cpen[pass];
+
+                // Position correction along the wall normal (horizontal only)
+                Vector3 r = cpt[pass] - ComPosition;
+                r.y = 0f;
+                ComPosition += n * pen;
+                pos = Position;
+
+                // Stop motion into the wall; preserve sliding motion along the wall
+                float vn = Vector3.Dot(Velocity, n);
+                if (vn < 0f) Velocity -= n * vn;
+
+                // Light scrape friction: a speed-proportional loss would stop the car dead, so bleed a small
+                // bounded amount of tangential speed per second instead (lets glancing hits slide).
+                Vector3 vT = Velocity - n * Vector3.Dot(Velocity, n);
+                float vtLen = vT.magnitude;
+                if (vtLen > 0.01f)
+                {
+                    float dtc = Mathf.Clamp(frameDt, 0f, 0.05f);
+                    float scrub = Mathf.Min(vtLen, (0.6f + 3.5f * pen) * dtc);
+                    Velocity -= vT * (scrub / vtLen);
+                }
+
+                // Cancel only the yaw-rate component that drives this contact point into the wall
+                Vector3 yawLever = Vector3.Cross(Vector3.up, r);
+                float leverN = Vector3.Dot(yawLever, n);
+                if (Mathf.Abs(leverN) > 0.05f)
+                {
+                    float yawVn = leverN * OmegaLocal.y;
+                    if (yawVn < 0f) OmegaLocal.y *= 0.15f;
                 }
             }
         }

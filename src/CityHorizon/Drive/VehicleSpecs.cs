@@ -355,7 +355,7 @@ namespace CityHorizon
 
             float omega = 2f * Mathf.PI * freq;
             s.SpringK = (mass * 0.25f) * omega * omega;
-            s.SpringC = 2f * 0.38f * Mathf.Sqrt(s.SpringK * mass * 0.25f);
+            s.SpringC = 2f * 0.55f * Mathf.Sqrt(s.SpringK * mass * 0.25f);
             s.Travel = travel;
 
             float maxWheelY = 0f;

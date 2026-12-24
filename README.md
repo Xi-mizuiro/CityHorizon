@@ -1,7 +1,7 @@
 # City Horizon · 城市地平线
 
 **Cities: Skylines（城市天际线 1）第一人称物理自由驾驶 Mod**  
-当前版本：**0.1.0 测试版（Beta）** · 作者：**Xi-mizuiro** · 许可证：MIT
+当前版本：**0.1.2 测试版（Beta）** · 作者：**Xi-mizuiro** · 许可证：MIT
 
 ![City Horizon](docs/screenshots/cockpit-driving.jpg)
 
@@ -91,7 +91,7 @@ dotnet build src/CityHorizon/CityHorizon.csproj -c Release
 ## English
 
 **A first-person physics driving mod for Cities: Skylines (1).**  
-Version **0.1.0 Beta** · Author: **Xi-mizuiro** · License: MIT
+Version **0.1.2 Beta** · Author: **Xi-mizuiro** · License: MIT
 
 City Horizon adds a driving experience that is completely separate from the vanilla traffic simulation: its own four-wheel physics, automatic gearbox, summonable personal vehicle, procedural cockpit, four camera views, keyboard + gamepad input, and switchable collision. You do not take over a vanilla vehicle — you drive a "simulation-external entity". Vanilla AI, citizens, logistics and city simulation are never changed by your driving.
 
