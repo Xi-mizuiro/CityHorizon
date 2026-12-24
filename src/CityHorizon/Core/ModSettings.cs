@@ -25,6 +25,8 @@ namespace CityHorizon
         public float BrakeResponse = 0.06f;
         public float AccelerationScale = 1.0f;
         public float SpeedScale = 1.0f;
+        // Rebindable keyboard keys, indexed by (int)GameAction (see GameKeys.cs).
+        public int[] Keys = GameKeys.Defaults();
 
         // ---- Physics ----
         public float Grip = 1.0f;
@@ -36,8 +38,12 @@ namespace CityHorizon
         public float EscStrength = 0.35f;
 
         // ---- Camera ----
-        public int DefaultView = 0; // 0 cockpit, 1 hood, 2 bumper, 3 chase
+        public int DefaultView = 0; // 0 cockpit, 1 hood, 2 bumper, 3 chase, 4 roof, 5 close chase, 6 drone, 7 side, 8 wheel, 9 orbit
         public float CockpitFov = 62f;
+        public float ExternalFov = 62f;   // base vertical FOV for exterior views
+        public float ChaseDistance = 1f;  // chase-family distance multiplier
+        public float ChaseHeight = 1f;    // chase-family height multiplier
+        public bool LookIntoTurn = true;  // chase camera leans toward the corner
         public float SpeedFov = 10f;
         public float MouseSensitivity = 2.0f;
         public float GamepadLookSensitivity = 150f;
@@ -130,6 +136,7 @@ namespace CityHorizon
             BrakeResponse = Clamp(BrakeResponse, 0f, 0.4f, 0.06f);
             AccelerationScale = Clamp(AccelerationScale, 0.3f, 3f, 1.0f);
             SpeedScale = Clamp(SpeedScale, 0.4f, 4f, 1.0f);
+            Keys = GameKeys.Sanitized(Keys);
 
             Grip = Clamp(Grip, 0.4f, 2.5f, 1.0f);
             SuspensionStiffness = Clamp(SuspensionStiffness, 0.4f, 2.5f, 1.0f);
@@ -139,8 +146,11 @@ namespace CityHorizon
             TcStrength = Clamp(TcStrength, 0f, 1f, 0.6f);
             EscStrength = Clamp(EscStrength, 0f, 1f, 0.35f);
 
-            if (DefaultView < 0 || DefaultView > 3) DefaultView = 0;
+            if (DefaultView < 0 || DefaultView >= DriveCamera.ViewCount) DefaultView = 0;
             CockpitFov = Clamp(CockpitFov, 45f, 105f, 62f);
+            ExternalFov = Clamp(ExternalFov, 45f, 100f, 62f);
+            ChaseDistance = Clamp(ChaseDistance, 0.7f, 1.5f, 1f);
+            ChaseHeight = Clamp(ChaseHeight, 0.7f, 1.5f, 1f);
             SpeedFov = Clamp(SpeedFov, 0f, 30f, 10f);
             MouseSensitivity = Clamp(MouseSensitivity, 0.2f, 8f, 2.0f);
             GamepadLookSensitivity = Clamp(GamepadLookSensitivity, 30f, 360f, 150f);
@@ -201,6 +211,7 @@ namespace CityHorizon
             BrakeResponse = d.BrakeResponse;
             AccelerationScale = d.AccelerationScale;
             SpeedScale = d.SpeedScale;
+            Keys = GameKeys.Defaults();
             Grip = d.Grip;
             SuspensionStiffness = d.SuspensionStiffness;
             SuspensionDamping = d.SuspensionDamping;
@@ -210,6 +221,10 @@ namespace CityHorizon
             EscStrength = d.EscStrength;
             DefaultView = d.DefaultView;
             CockpitFov = d.CockpitFov;
+            ExternalFov = d.ExternalFov;
+            ChaseDistance = d.ChaseDistance;
+            ChaseHeight = d.ChaseHeight;
+            LookIntoTurn = d.LookIntoTurn;
             SpeedFov = d.SpeedFov;
             MouseSensitivity = d.MouseSensitivity;
             GamepadLookSensitivity = d.GamepadLookSensitivity;

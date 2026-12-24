@@ -18,6 +18,7 @@ namespace CityHorizon
         public bool ToggleGarage;
         public bool ToggleSettings;
         public bool ToggleCamera;
+        public int DirectView = -1; // direct-view keys: jump straight to a view (0-based index), -1 = none
         public bool ExitVehicle;
         public bool ResetVehicle;
         public bool ToggleCollision;
@@ -87,11 +88,17 @@ namespace CityHorizon
             return (ushort)(m_buttons & ~m_prevButtons & mask);
         }
 
-        public DriveInput Sample(float dt, bool driving, bool inputEnabled, ModSettings s)
+        /// <summary>
+        /// Samples gamepad + rebindable keyboard. <paramref name="uiCapturing"/> is true while the
+        /// settings panel is waiting for a new key: every keyboard edge is ignored so the pressed
+        /// key can never trigger a toggle / view switch / exit.
+        /// </summary>
+        public DriveInput Sample(float dt, bool driving, bool inputEnabled, bool uiCapturing, ModSettings s)
         {
             DriveInput inp = new DriveInput();
             if (dt < 0f) dt = 0f;
             if (dt > 0.1f) dt = 0.1f;
+            if (s == null) s = ModSettings.Current;
 
             // Poll gamepad once per frame.
             XInputGamepad pad;
@@ -114,28 +121,32 @@ namespace CityHorizon
             bool padReset = JustPressed(PAD_DPAD_DOWN) != 0;
             bool padCollision = JustPressed(PAD_X) != 0;
 
-            if (m_havePrevButtons)
+            if (!uiCapturing)
             {
-                inp.ToggleGarage = Input.GetKeyDown(KeyCode.F6) || padGarage;
-                inp.ToggleSettings = Input.GetKeyDown(KeyCode.F7) || padSettings;
-                inp.ToggleCamera = Input.GetKeyDown(KeyCode.C) || padCam;
-                inp.ExitVehicle = Input.GetKeyDown(KeyCode.E) || padExit;
-                inp.ResetVehicle = Input.GetKeyDown(KeyCode.R) || padReset;
-                inp.ToggleCollision = Input.GetKeyDown(KeyCode.X) || padCollision;
-            }
-            else
-            {
-                inp.ToggleGarage = Input.GetKeyDown(KeyCode.F6);
-                inp.ToggleSettings = Input.GetKeyDown(KeyCode.F7);
+                if (m_havePrevButtons)
+                {
+                    inp.ToggleGarage = GameKeys.Pressed(s, GameAction.Garage) || padGarage;
+                    inp.ToggleSettings = GameKeys.Pressed(s, GameAction.Settings) || padSettings;
+                    inp.ToggleCamera = GameKeys.Pressed(s, GameAction.CycleCamera) || padCam;
+                    inp.ExitVehicle = GameKeys.Pressed(s, GameAction.ExitVehicle) || padExit;
+                    inp.ResetVehicle = GameKeys.Pressed(s, GameAction.ResetVehicle) || padReset;
+                    inp.ToggleCollision = GameKeys.Pressed(s, GameAction.ToggleCollision) || padCollision;
+                }
+                else
+                {
+                    inp.ToggleGarage = GameKeys.Pressed(s, GameAction.Garage);
+                    inp.ToggleSettings = GameKeys.Pressed(s, GameAction.Settings);
+                }
             }
             m_prevButtons = m_buttons;
             m_havePrevButtons = true;
 
-            if (!driving || !inputEnabled)
+            if (uiCapturing || !driving || !inputEnabled)
             {
                 m_kbSteer = 0f;
                 m_throttle = 0f;
                 m_brake = 0f;
+                inp.UsingGamepad = m_usingGamepad;
                 return inp;
             }
 
@@ -160,8 +171,8 @@ namespace CityHorizon
 
             // ---- Keyboard steering ramp (starts immediately, no dead phase) ----
             float kbTarget = 0f;
-            if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) kbTarget += 1f;
-            if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) kbTarget -= 1f;
+            if (GameKeys.Held(s, GameAction.SteerRight)) kbTarget += 1f;
+            if (GameKeys.Held(s, GameAction.SteerLeft)) kbTarget -= 1f;
 
             float steerTime = Mathf.Max(0.02f, s.KeyboardSteerTime);
             float returnTime = Mathf.Max(0.02f, s.KeyboardReturnTime);
@@ -178,8 +189,8 @@ namespace CityHorizon
             }
 
             // ---- Pedals: combine keyboard + gamepad ----
-            float rawThrottle = Mathf.Max(Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow) ? 1f : 0f, gpThrottle);
-            float rawBrake = Mathf.Max(Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow) ? 1f : 0f, gpBrake);
+            float rawThrottle = Mathf.Max(GameKeys.Held(s, GameAction.Throttle) ? 1f : 0f, gpThrottle);
+            float rawBrake = Mathf.Max(GameKeys.Held(s, GameAction.Brake) ? 1f : 0f, gpBrake);
 
             float tResp = s.ThrottleResponse;
             float bResp = s.BrakeResponse;
@@ -190,7 +201,7 @@ namespace CityHorizon
 
             inp.Throttle = Mathf.Clamp01(m_throttle);
             inp.Brake = Mathf.Clamp01(m_brake);
-            inp.Handbrake = Input.GetKey(KeyCode.Space) || (m_padConnected && (m_buttons & PAD_A) != 0);
+            inp.Handbrake = GameKeys.Held(s, GameAction.Handbrake) || (m_padConnected && (m_buttons & PAD_A) != 0);
 
             // Gamepad stick takes priority whenever deflected; otherwise keyboard ramp.
             if (Mathf.Abs(gpSteer) > 0.02f)
@@ -207,6 +218,16 @@ namespace CityHorizon
             inp.LookStickY = Mathf.Abs(rawRy) > 0.15f ? rawRy : 0f;
             inp.FreeLook = rmb || inp.LookStickX != 0f || inp.LookStickY != 0f;
             inp.UsingGamepad = m_usingGamepad;
+
+            // Direct view selection: whichever view keys are bound (Numpad 1..9 / 0 by default).
+            for (int i = 0; i < DriveCamera.ViewCount; i++)
+            {
+                if (GameKeys.Pressed(s, GameAction.ViewCockpit + i))
+                {
+                    inp.DirectView = i;
+                    break;
+                }
+            }
 
             return inp;
         }

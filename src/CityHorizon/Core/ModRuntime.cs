@@ -31,6 +31,7 @@ namespace CityHorizon
         {
             try
             {
+                VanillaKeyGuard.Shutdown();
                 if (s_root != null)
                 {
                     UnityEngine.Object.Destroy(s_root);
@@ -86,6 +87,7 @@ namespace CityHorizon
         private float m_lastDt;
         private DriveInput m_lastInput = new DriveInput();
         private bool m_uiHooked;
+        private bool m_shieldHeld;
         private bool m_wasAir;
         private float m_airTime;
         private float m_airStartY;
@@ -117,23 +119,103 @@ namespace CityHorizon
 
         private void Update()
         {
+            bool ready = false;
+            try
+            {
+                ready = GameBridge.IsGameReady();
+                UpdateCore(ready);
+            }
+            catch (Exception e)
+            {
+                CHLog.ErrorOnce("RuntimeBehaviour.Update", e);
+            }
+            finally
+            {
+                // ---- Base-game key shield (Space pause, Alpha1-3 sim speed, Escape pause menu) ----
+                // Kept installed for as long as the mod owns the keyboard: driving, one of our panels
+                // open, or waiting for a new key. It must be a persistent state rather than a
+                // per-keydown decision: an OS key event can reach IMGUI (OnGUI) in the same frame
+                // BEFORE Input.GetKeyDown is visible to Update, so a frame-by-frame toggle leaks
+                // Escape / Space to the base game. When the state ends we keep the shield for one
+                // grace frame so the closing key press itself cannot reach UIInput either.
+                try
+                {
+                    bool active = ready && (m_driving || m_ui.GarageOpen || m_ui.SettingsOpen || m_ui.CapturingKey);
+                    if (active)
+                    {
+                        VanillaKeyGuard.SuppressFrame();
+                        m_shieldHeld = true;
+                    }
+                    else if (m_shieldHeld)
+                    {
+                        m_shieldHeld = false; // restored at the end of the next frame
+                    }
+                    else
+                    {
+                        VanillaKeyGuard.Restore();
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private void UpdateCore(bool ready)
+        {
             try
             {
                 float rawDt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f);
                 float simDt = Mathf.Min(Time.deltaTime, 0.05f);
                 m_lastDt = rawDt;
 
-                if (!GameBridge.IsGameReady())
+                if (!ready)
                 {
                     if (m_driving || m_ui.GarageOpen || m_ui.SettingsOpen)
                         CleanupAll();
                     return;
                 }
 
+                bool capturing = m_ui.CapturingKey;
                 bool panelBefore = m_ui.GarageOpen || m_ui.SettingsOpen;
+
                 bool inputEnabled = m_driving && !panelBefore;
-                DriveInput inp = m_input.Sample(rawDt, m_driving, inputEnabled, S);
+                bool inputBlocked = capturing || m_ui.SwallowingKey;
+                DriveInput inp = m_input.Sample(rawDt, m_driving, inputEnabled, inputBlocked, S);
                 m_lastInput = inp;
+
+                // ---- Esc layering: one press closes exactly one layer ----
+                //   1) key capture  -> cancel capture (panel stays open)
+                //   2) open panel   -> close that panel only
+                //   3) driving      -> exit driving only (no vanilla pause menu)
+                //   4) otherwise    -> untouched, base game pause menu works normally
+                // Handled here (Input.GetKeyDown) for ALL layers, never in OnGUI, so a single press
+                // can never fall through to a second layer in the same frame.
+                if (Input.GetKeyDown(KeyCode.Escape))
+                {
+                    if (capturing)
+                    {
+                        m_ui.CancelCapture();
+                        return;
+                    }
+                    if (m_ui.GarageOpen)
+                    {
+                        m_ui.CloseGarage();
+                        ApplyCursorState();
+                        return;
+                    }
+                    if (m_ui.SettingsOpen)
+                    {
+                        m_ui.CloseSettings();
+                        S.Save();
+                        ApplyCursorState();
+                        return;
+                    }
+                    if (m_driving)
+                    {
+                        ExitDrive(true);
+                        ApplyCursorState();
+                        return;
+                    }
+                }
 
                 bool searchBlocked = m_ui.GarageOpen && m_ui.SearchFocused;
 
@@ -177,6 +259,11 @@ namespace CityHorizon
                     if (inp.ToggleCamera)
                     {
                         m_camera.ToggleView();
+                        m_ui.SetToast(m_camera.ViewName(), 1.2f);
+                    }
+                    else if (inp.DirectView >= 0)
+                    {
+                        m_camera.SetView(inp.DirectView);
                         m_ui.SetToast(m_camera.ViewName(), 1.2f);
                     }
                     if (inp.ToggleCollision)
@@ -444,8 +531,11 @@ namespace CityHorizon
 
                 m_ui.CloseAll();
                 m_ui.SetToast(string.Format(
-                    I18n.T("已召唤 {0} · 按 E 下车，C 切视角，F7 设置", "Driving {0} · E exit · C view · F7 settings"),
-                    spec.DisplayName), 2.8f);
+                    I18n.T("已召唤 {0} · {1} 退出 · {2} 切视角 · {3} 设置", "Driving {0} · {1} exit · {2} view · {3} settings"),
+                    spec.DisplayName,
+                    GameKeys.Display(GameKeys.Get(S, GameAction.ExitVehicle)),
+                    GameKeys.Display(GameKeys.Get(S, GameAction.CycleCamera)),
+                    GameKeys.Display(GameKeys.Get(S, GameAction.Settings))), 2.8f);
                 ApplyCursorState();
                 return true;
             }
@@ -527,6 +617,7 @@ namespace CityHorizon
         {
             try
             {
+                VanillaKeyGuard.Restore();
                 if (m_driving)
                 {
                     try { m_camera.Exit(); } catch { }

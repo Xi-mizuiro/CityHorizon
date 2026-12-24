@@ -40,6 +40,30 @@ namespace CityHorizon
         private bool m_catalogLoaded;
         private float m_resetConfirmUntil;
 
+        // Key rebinding (F7 “键位” tab)
+        private int m_captureAction = -1;          // GameAction index waiting for a key, -1 = none
+        private string m_captureMsg = "";
+        private Color m_captureMsgColor = Color.white;
+        private float m_keyResetConfirmUntil;
+        private int m_swallowUntilFrame = -1;
+
+        /// <summary>True while the settings panel waits for a new key press.</summary>
+        public bool CapturingKey { get { return m_captureAction >= 0; } }
+
+        /// <summary>
+        /// True on the frame right after a capture finished: Unity's Input.GetKeyDown for the key
+        /// that was just consumed by the IMGUI capture can still fire one Update later, so all
+        /// driving toggles must be ignored on that frame.
+        /// </summary>
+        public bool SwallowingKey { get { return Time.frameCount <= m_swallowUntilFrame; } }
+
+        /// <summary>Stops waiting for a key without changing any binding.</summary>
+        public void CancelCapture()
+        {
+            m_captureAction = -1;
+            m_captureMsg = "";
+        }
+
         private string m_toast = "";
         private float m_toastUntil;
         private float m_toastDuration = 2.2f;
@@ -72,6 +96,8 @@ namespace CityHorizon
             SearchFocused = false;
             m_catalogLoaded = false;
             m_entries = null;
+            m_captureAction = -1;
+            m_captureMsg = "";
             try { GUIUtility.keyboardControl = 0; } catch { }
         }
 
@@ -103,6 +129,9 @@ namespace CityHorizon
             SettingsOpen = true;
             m_settingsScroll = Vector2.zero;
             m_resetConfirmUntil = 0f;
+            m_captureAction = -1;
+            m_captureMsg = "";
+            m_keyResetConfirmUntil = 0f;
         }
 
         public void CloseSettings()
@@ -110,6 +139,9 @@ namespace CityHorizon
             if (!SettingsOpen) return;
             SettingsOpen = false;
             m_resetConfirmUntil = 0f;
+            m_captureAction = -1;
+            m_captureMsg = "";
+            m_keyResetConfirmUntil = 0f;
             if (OnSettingsClosed != null) OnSettingsClosed();
         }
 
@@ -306,7 +338,7 @@ namespace CityHorizon
                     if (GarageOpen) DrawGarage(s);
                     else if (SettingsOpen) DrawSettings(s);
                     else if (hud != null && hud.Driving) DrawHud(s, hud);
-                    else DrawIdleHint();
+                    else DrawIdleHint(s);
                 }
                 finally
                 {
@@ -329,9 +361,12 @@ namespace CityHorizon
             GUI.Label(new Rect(r.x + 18f, r.y, w - 30f, r.height), m_toast, m_toastStyle);
         }
 
-        private void DrawIdleHint()
+        private void DrawIdleHint(ModSettings s)
         {
-            string text = I18n.T("F6 召唤座驾  ·  F7 驾驶设置", "F6 Vehicle Garage  ·  F7 Driving Settings");
+            string text = string.Format(
+                I18n.T("{0} 召唤座驾  ·  {1} 驾驶设置", "{0} Vehicle Garage  ·  {1} Driving Settings"),
+                GameKeys.Display(GameKeys.Get(s, GameAction.Garage)),
+                GameKeys.Display(GameKeys.Get(s, GameAction.Settings)));
             float w = 380f;
             Rect r = new Rect((m_vw - w) * 0.5f, m_vh - 54f, w, 32f);
             GUI.DrawTexture(r, m_texPanel);
@@ -389,12 +424,25 @@ namespace CityHorizon
             else if (!h.OnRoad)
                 GUI.Label(new Rect(px + 218f, sy, 90f, 18f), I18n.T("越野", "Off-road"), m_lblSmall);
 
-            // bottom hint line
+            // bottom hint line (built from the current bindings so rebinding is reflected live)
+            string kDrive = string.Format("{0}/{1}/{2}/{3}",
+                GameKeys.Display(GameKeys.Get(s, GameAction.Throttle)),
+                GameKeys.Display(GameKeys.Get(s, GameAction.SteerLeft)),
+                GameKeys.Display(GameKeys.Get(s, GameAction.Brake)),
+                GameKeys.Display(GameKeys.Get(s, GameAction.SteerRight)));
             string hints = h.UsingGamepad
                 ? I18n.T("左摇杆 转向 · RT 油门 · LT 刹车 · A 手刹 · B 视角 · Y 下车",
                          "LS Steer · RT Throttle · LT Brake · A Handbrake · B View · Y Exit")
-                : I18n.T("WASD 驾驶 · Space 手刹 · 右键环视 · C 视角 · R 复位 · X 碰撞 · E 下车 · F6 车库 · F7 设置",
-                         "WASD Drive · Space Handbrake · RMB Look · C View · R Reset · X Collision · E Exit · F6 Garage · F7 Settings");
+                : string.Format(I18n.T("{0} 驾驶 · {1} 手刹 · 右键环视 · {2} 视角 · {3} 复位 · {4} 碰撞 · {5} 退出 · {6} 车库 · {7} 设置",
+                                       "{0} Drive · {1} Handbrake · RMB Look · {2} View · {3} Reset · {4} Collision · {5} Exit · {6} Garage · {7} Settings"),
+                    kDrive,
+                    GameKeys.Display(GameKeys.Get(s, GameAction.Handbrake)),
+                    GameKeys.Display(GameKeys.Get(s, GameAction.CycleCamera)),
+                    GameKeys.Display(GameKeys.Get(s, GameAction.ResetVehicle)),
+                    GameKeys.Display(GameKeys.Get(s, GameAction.ToggleCollision)),
+                    GameKeys.Display(GameKeys.Get(s, GameAction.ExitVehicle)),
+                    GameKeys.Display(GameKeys.Get(s, GameAction.Garage)),
+                    GameKeys.Display(GameKeys.Get(s, GameAction.Settings)));
             // Bottom hint bar: keep it inside the free area left of the HUD panel so the two never overlap.
             float rightLimit = px - 12f;
             float avail = Mathf.Max(260f, rightLimit - 15f);
@@ -488,8 +536,9 @@ namespace CityHorizon
                 : string.Format(I18n.T("共 {0} 辆可用道路载具 · 显示 {1} 辆", "{0} road vehicles available · {1} shown"), m_entries.Count, m_filteredCount);
             GUI.Label(new Rect(px + 26f, py + 114f, pw - 52f, 20f), countText, m_lblSmall);
             GUI.Label(new Rect(px + 26f, py + 132f, pw - 52f, 18f),
-                I18n.T("车辆会出现在当前镜头中心的地面/道路上，按 E 下车后原版城市照常运行。",
-                       "The car spawns at the ground/road at the center of the camera. Press E to exit."),
+                string.Format(I18n.T("车辆会出现在当前镜头中心的地面/道路上，按 {0} 下车后原版城市照常运行。",
+                                     "The car spawns at the ground/road at the center of the camera. Press {0} to exit."),
+                    GameKeys.Display(GameKeys.Get(s, GameAction.ExitVehicle))),
                 m_lblTiny);
 
             // List
@@ -557,7 +606,7 @@ namespace CityHorizon
             // Footer
             float fy = py + ph - 40f;
             GUI.Label(new Rect(px + 26f, fy, pw - 220f, 28f),
-                I18n.T("提示：F6 / Esc 关闭车库", "Tip: F6 closes the garage"), m_lblTiny);
+                I18n.T("提示：F6 / Esc 关闭车库", "Tip: F6 or Esc closes the garage"), m_lblTiny);
             if (GUI.Button(new Rect(px + pw - 132f, fy, 106f, 30f), I18n.T("关闭 (F6)", "Close (F6)"), m_btn))
             {
                 CloseGarage();
@@ -578,22 +627,33 @@ namespace CityHorizon
             if (GUI.Button(new Rect(px + pw - 52f, py + 14f, 32f, 30f), "×", m_btn)) { CloseSettings(); SaveAndNotify(s); return; }
 
             // Tabs
-            string[] tabs = { I18n.T("驾驶手感", "Driving"), I18n.T("物理与抓地", "Physics"), I18n.T("视角相机", "Camera"), I18n.T("通用与碰撞", "General") };
+            string[] tabs = { I18n.T("驾驶手感", "Driving"), I18n.T("物理与抓地", "Physics"), I18n.T("视角相机", "Camera"), I18n.T("键位", "Keys"), I18n.T("通用与碰撞", "General") };
             float tabW = 150f, tabX = px + 26f, tabY = py + 58f;
             for (int i = 0; i < tabs.Length; i++)
             {
                 if (GUI.Button(new Rect(tabX + i * (tabW + 6f), tabY, tabW, 34f), tabs[i], m_tabIndex == i ? m_tabActive : m_tab))
                 {
-                    m_tabIndex = i;
-                    m_settingsScroll = Vector2.zero;
+                    if (m_tabIndex != i)
+                    {
+                        m_tabIndex = i;
+                        m_settingsScroll = Vector2.zero;
+                        m_captureAction = -1;
+                        m_captureMsg = "";
+                        m_resetConfirmUntil = 0f;
+                        m_keyResetConfirmUntil = 0f;
+                    }
                 }
             }
+
+            // While waiting for a new key, intercept the key press BEFORE any control can react to it.
+            if (m_captureAction >= 0) HandleCaptureEvent(s);
 
             float areaX = px + 26f, areaY = py + 104f, areaW = pw - 52f;
             float areaH = ph - 104f - 54f;
 
             float contentH = 1500f;
-            if (m_tabIndex == 3) contentH = 760f;
+            if (m_tabIndex == 4) contentH = 760f;
+            else if (m_tabIndex == 3) contentH = 980f;
             contentH = Mathf.Max(areaH, contentH);
 
             m_settingsScroll = GUI.BeginScrollView(new Rect(areaX, areaY, areaW, areaH), m_settingsScroll,
@@ -633,18 +693,29 @@ namespace CityHorizon
             else if (m_tabIndex == 2)
             {
                 y = Section(y, I18n.T("视角", "Views"));
-                GUI.Label(new Rect(0f, y, 300f, 32f), I18n.T("默认视角（游戏中按 C 切换）", "Default view (press C in game)"), m_lbl);
-                string[] views = { I18n.T("座舱", "Cockpit"), I18n.T("引擎盖", "Hood"), I18n.T("保险杠", "Bumper"), I18n.T("追尾", "Chase") };
-                for (int i = 0; i < 4; i++)
+                GUI.Label(new Rect(0f, y, 300f, 32f),
+                    string.Format(I18n.T("默认视角（{0} 切换，直选见键位页）", "Default view ({0} cycles; direct keys: Keys tab)"),
+                        GameKeys.Display(GameKeys.Get(s, GameAction.CycleCamera))),
+                    m_lbl);
+                for (int i = 0; i < DriveCamera.ViewCount; i++)
                 {
-                    if (GUI.Button(new Rect(330f + i * 92f, y, 86f, 28f), views[i], s.DefaultView == i ? m_btnAccentSmall : m_btnSmall))
+                    int col = i % 5;
+                    int row = i / 5;
+                    if (GUI.Button(new Rect(330f + col * 114f, y + row * 32f, 108f, 28f), DriveCamera.ViewNameFor(i), s.DefaultView == i ? m_btnAccentSmall : m_btnSmall))
                     {
                         s.DefaultView = i;
                         s.Dirty = true;
                     }
                 }
-                y += 40f;
+                y += 74f;
                 Slider(rowW, ref y, I18n.T("座舱视场角 FOV", "Cockpit FOV"), I18n.T("座舱第一人称的纵向视野角度", "Vertical field of view in cockpit"), ref s.CockpitFov, 45f, 105f, "0", "°", s);
+                Slider(rowW, ref y, I18n.T("外部视角 FOV", "Exterior FOV"), I18n.T("引擎盖/保险杠/追尾/车顶等外部视角的基础纵向视野", "Base vertical FOV for hood, bumper, chase, roof and other exterior views"), ref s.ExternalFov, 45f, 100f, "0", "°", s);
+                Slider(rowW, ref y, I18n.T("追尾距离", "Chase distance"), I18n.T("追尾、航拍、侧拍、环绕的距离倍率", "Distance multiplier for chase, drone, side and orbit views"), ref s.ChaseDistance, 0.7f, 1.5f, "0.00", "x", s);
+                Slider(rowW, ref y, I18n.T("追尾高度", "Chase height"), I18n.T("追尾类视角的机位高度倍率", "Height multiplier for chase-family views"), ref s.ChaseHeight, 0.7f, 1.5f, "0.00", "x", s);
+                bool oldTurn = s.LookIntoTurn;
+                bool newTurn = CheckBox(new Rect(0f, y + 2f, rowW, 28f), s.LookIntoTurn, I18n.T("入弯视线：转向时追尾镜头自动看向弯内", "Look into turn: chase cameras lean toward the corner"));
+                if (newTurn != oldTurn) { s.LookIntoTurn = newTurn; s.Dirty = true; }
+                y += 34f;
                 Slider(rowW, ref y, I18n.T("速度感 FOV", "Speed FOV boost"), I18n.T("越快视野越广，增加速度感", "Wider FOV at high speed"), ref s.SpeedFov, 0f, 30f, "0.0", "°", s);
                 Slider(rowW, ref y, I18n.T("镜头颠簸", "Camera shake"), I18n.T("路面与高速震动强度", "Road/speed vibration"), ref s.CameraShake, 0f, 2.5f, "0.00", "", s);
                 Slider(rowW, ref y, I18n.T("加减速俯仰", "Accel pitch effect"), I18n.T("加速抬头/刹车点头幅度", "Nose lift/dive feel"), ref s.CameraPitchEffect, 0f, 2.5f, "0.00", "", s);
@@ -663,7 +734,7 @@ namespace CityHorizon
                 if (newHud != oldHud) { s.HideHud = newHud; s.Dirty = true; }
                 y += 34f;
             }
-            else
+            else if (m_tabIndex == 4)
             {
                 y = Section(y, I18n.T("碰撞（只挡玩家车，不改变原版模拟）", "Collision (blocks only your car; vanilla sim untouched)"));
                 bool col = CheckBox(new Rect(0f, y + 4f, rowW, 28f), s.CollisionEnabled, I18n.T("总开关：开启后建筑/车辆/行人会挡住座驾（默认开，游戏内 X 切换）", "Master switch: buildings/vehicles/pedestrians block your car (default ON, press X in game)"));
@@ -714,6 +785,10 @@ namespace CityHorizon
                     GUI.Label(new Rect(254f, y, rowW - 254f, 32f), string.Format(I18n.T("将在 {0:0.0}s 后取消", "Cancels in {0:0.0}s"), m_resetConfirmUntil - Time.unscaledTime), m_lblTiny);
                 y += 42f;
             }
+            else
+            {
+                DrawKeysTab(s, y, rowW);
+            }
             GUI.EndScrollView();
 
             // Footer
@@ -738,6 +813,151 @@ namespace CityHorizon
         {
             s.Dirty = true;
             s.Save();
+        }
+
+        // ------------------------------------------------------------ Key rebinding
+        private void HandleCaptureEvent(ModSettings s)
+        {
+            Event e = Event.current;
+            if (e == null || s == null) return;
+            if (e.type == EventType.KeyDown)
+            {
+                KeyCode k = e.keyCode;
+                if (k == KeyCode.None) return;
+                e.Use();
+                if (k == KeyCode.Escape)
+                {
+                    // Esc-cancel is handled centrally in ModRuntime.Update (Input.GetKeyDown) so the
+                    // same press can never both cancel the capture and close the panel / exit driving.
+                    return;
+                }
+                if (!GameKeys.IsBindable((int)k))
+                {
+                    m_captureMsg = I18n.T("不支持绑定该按键，请换一个键（Esc 取消）", "That key cannot be bound — press another (Esc cancels)");
+                    m_captureMsgColor = new Color(0.95f, 0.42f, 0.32f);
+                    return;
+                }
+                int owner = GameKeys.FindOwner(s, k, m_captureAction);
+                if (owner >= 0)
+                {
+                    m_captureMsg = string.Format(
+                        I18n.T("冲突：「{0}」已被「{1}」占用，请换一个键（Esc 取消）", "Conflict: \"{0}\" is already used by \"{1}\" — press another (Esc cancels)"),
+                        GameKeys.Display(k), GameKeys.ActionLabel((GameAction)owner));
+                    m_captureMsgColor = new Color(0.95f, 0.42f, 0.32f);
+                    return;
+                }
+                GameKeys.Set(s, (GameAction)m_captureAction, k);
+                s.Dirty = true;
+                m_captureAction = -1;
+                m_captureMsg = "";
+                m_swallowUntilFrame = Time.frameCount + 1;
+                return;
+            }
+            if (e.type == EventType.MouseDown)
+            {
+                // Click anywhere cancels capture; swallow the click so no control fires.
+                e.Use();
+                m_captureAction = -1;
+                m_captureMsg = "";
+            }
+        }
+
+        private void DrawKeysTab(ModSettings s, float startY, float rowW)
+        {
+            float y = startY;
+            y = Section(y, I18n.T("键盘键位（点击右侧按键后按下新键；Esc 或点击空白处取消）",
+                                   "Keyboard bindings (click a key, then press the new one; Esc or a click cancels)"));
+
+            if (m_captureAction >= 0)
+            {
+                GameAction ca = (GameAction)m_captureAction;
+                string banner = m_captureAction == (int)GameAction.ExitVehicle
+                    ? string.Format(I18n.T("正在为「{0}」设置新按键：请按下新键（Esc 取消；要恢复 Esc 退出请用下方「恢复默认键位」）",
+                                           "Setting \"{0}\": press a key (Esc cancels; use \"Restore default keys\" below to get Esc back)"),
+                                    GameKeys.ActionLabel(ca))
+                    : string.Format(I18n.T("正在为「{0}」设置新按键：请按下新键（Esc 取消）", "Setting \"{0}\": press a key (Esc cancels)"),
+                                    GameKeys.ActionLabel(ca));
+                GUI.DrawTexture(new Rect(0f, y, rowW, 26f), m_texRowSel);
+                Color oldB = GUI.contentColor;
+                GUI.contentColor = new Color(0.55f, 0.95f, 0.90f);
+                GUI.Label(new Rect(10f, y, rowW - 20f, 26f), banner, m_lblSmall);
+                GUI.contentColor = oldB;
+                y += 32f;
+            }
+
+            for (int i = 0; i < GameKeys.Count; i++)
+            {
+                GameAction act = (GameAction)i;
+                KeyCode k = GameKeys.Get(s, act);
+                bool cap = m_captureAction == i;
+                bool hasMsg = cap && !string.IsNullOrEmpty(m_captureMsg);
+                float rowH = hasMsg ? 58f : 38f;
+                if (cap && Event.current != null && Event.current.type == EventType.Repaint)
+                    GUI.DrawTexture(new Rect(0f, y - 2f, rowW, 36f), m_texRowSel);
+
+                GUI.Label(new Rect(8f, y, 250f, 32f), GameKeys.ActionLabel(act), m_lbl);
+                string btnLabel = cap ? I18n.T("按下新按键…", "Press a key…") : GameKeys.Display(k);
+                if (GUI.Button(new Rect(268f, y + 1f, 168f, 30f), btnLabel, cap ? m_btnAccentSmall : m_btnSmall))
+                {
+                    if (!cap)
+                    {
+                        m_captureAction = i;
+                        m_captureMsg = "";
+                        m_captureMsgColor = new Color(0.95f, 0.42f, 0.32f);
+                    }
+                }
+
+                Color oldC = GUI.contentColor;
+                string note = GameKeys.VanillaNote(k);
+                if (cap)
+                {
+                    GUI.contentColor = new Color(0.95f, 0.72f, 0.30f);
+                    GUI.Label(new Rect(448f, y, rowW - 452f, 32f), I18n.T("等待按键…（Esc 取消）", "Waiting for a key… (Esc cancels)"), m_lblTiny);
+                }
+                else if (!string.IsNullOrEmpty(note))
+                {
+                    GUI.contentColor = new Color(0.95f, 0.62f, 0.16f);
+                    GUI.Label(new Rect(448f, y, rowW - 452f, 32f), note, m_lblTiny);
+                }
+                if (hasMsg)
+                {
+                    GUI.contentColor = m_captureMsgColor;
+                    GUI.Label(new Rect(8f, y + 32f, rowW - 16f, 20f), m_captureMsg, m_lblTiny);
+                }
+                GUI.contentColor = oldC;
+                y += rowH;
+            }
+
+            y += 6f;
+            y = Section(y, I18n.T("键位管理", "Key management"));
+            bool confirming = Time.unscaledTime < m_keyResetConfirmUntil;
+            string resetLabel = confirming
+                ? I18n.T("再次点击确认恢复默认键位", "Click again to confirm")
+                : I18n.T("恢复默认键位", "Restore default keys");
+            if (GUI.Button(new Rect(0f, y, 240f, 32f), resetLabel, confirming ? m_btnDanger : m_btn))
+            {
+                if (confirming)
+                {
+                    s.Keys = GameKeys.Defaults();
+                    s.Dirty = true;
+                    m_captureAction = -1;
+                    m_captureMsg = "";
+                    m_keyResetConfirmUntil = 0f;
+                    SetToast(I18n.T("已恢复默认键位", "Default keys restored"), 1.6f);
+                }
+                else
+                {
+                    m_keyResetConfirmUntil = Time.unscaledTime + 3f;
+                }
+            }
+            if (confirming)
+                GUI.Label(new Rect(254f, y, rowW - 254f, 32f), string.Format(I18n.T("将在 {0:0.0}s 后取消", "Cancels in {0:0.0}s"), m_keyResetConfirmUntil - Time.unscaledTime), m_lblTiny);
+            y += 42f;
+
+            GUI.Label(new Rect(0f, y, rowW, 56f),
+                I18n.T("说明：改动立即生效并随设置一起保存；手柄按键和鼠标右键环视固定不可改。被原版占用的键（空格 / 1 2 3 / Esc）在驾驶时自动屏蔽原版功能，退出驾驶或打开面板后恢复原版行为。",
+                       "Changes apply live and are saved with the settings. Gamepad buttons and RMB look are fixed. Keys shared with the base game (Space / 1 2 3 / Esc) suppress the vanilla action while driving; exiting the vehicle or opening a panel restores vanilla behaviour."),
+                m_lblTiny);
         }
 
         private float Section(float y, string title)
@@ -766,13 +986,12 @@ namespace CityHorizon
             if (value)
             {
                 GUI.color = new Color(0.16f, 0.92f, 0.86f, 1f);
-                Matrix4x4 mat = GUI.matrix;
-                GUIUtility.RotateAroundPivot(45f, new Vector2(box.x + 5f, box.y + 10f));
-                GUI.DrawTexture(new Rect(box.x + 4f, box.y + 9f, 7.5f, 2.2f), Texture2D.whiteTexture);
-                GUI.matrix = mat;
-                GUIUtility.RotateAroundPivot(-45f, new Vector2(box.x + 8.5f, box.y + 11.5f));
-                GUI.DrawTexture(new Rect(box.x + 7.5f, box.y + 10.5f, 12f, 2.2f), Texture2D.whiteTexture);
-                GUI.matrix = mat;
+                // Tick drawn as a stepped stroke: rotating via GUI.matrix is ignored by
+                // GUI.DrawTexture in this IMGUI pipeline, so the old rotated bars never showed.
+                for (int i = 0; i < 4; i++)
+                    GUI.DrawTexture(new Rect(box.x + 4.1f + i * 1.05f, box.y + 9.3f + i * 1.05f, 2.2f, 2.2f), Texture2D.whiteTexture);
+                for (int i = 0; i < 6; i++)
+                    GUI.DrawTexture(new Rect(box.x + 8.4f + i * 1.15f, box.y + 13.8f - i * 1.15f, 2.2f, 2.2f), Texture2D.whiteTexture);
             }
             GUI.color = old;
             GUI.Label(new Rect(r.x + bs + 12f, r.y, r.width - bs - 12f, r.height), label, m_toggleLabel);

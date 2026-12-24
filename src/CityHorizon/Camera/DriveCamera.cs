@@ -8,10 +8,14 @@ using UnityStandardAssets.ImageEffects;
 namespace CityHorizon
 {
     /// <summary>
-    /// Takes over the game's main camera while driving. Supports four views:
-    /// 0 cockpit (procedural dashboard), 1 hood, 2 bumper, 3 chase.
-    /// The camera is positioned in LateUpdate directly from the freshest physics state
-    /// so there is no extra frame of latency.
+    /// Takes over the game's main camera while driving. Ten views:
+    /// 0 cockpit, 1 hood, 2 bumper, 3 chase, 4 roof, 5 close chase,
+    /// 6 drone, 7 side tracking, 8 wheel, 9 orbit showcase.
+    /// The camera is positioned from the freshest physics state in LateUpdate (submitted from
+    /// EarlyLateUpdate, before RenderManager) so there is no extra frame of latency.
+    /// Every view is kept above the rendered surface (road deck or terrain) and the boom of the
+    /// external views is swept against crests between the car and the lens, so the camera can
+    /// no longer sink through the ground when driving over hills, ramps, bridges or kerbs.
     /// </summary>
     public class DriveCamera
     {
@@ -19,7 +23,13 @@ namespace CityHorizon
         public const int ViewHood = 1;
         public const int ViewBumper = 2;
         public const int ViewChase = 3;
-        public const int ViewCount = 4;
+        public const int ViewRoof = 4;
+        public const int ViewCloseChase = 5;
+        public const int ViewDrone = 6;
+        public const int ViewSide = 7;
+        public const int ViewWheel = 8;
+        public const int ViewOrbit = 9;
+        public const int ViewCount = 10;
 
         public int ViewMode;
 
@@ -30,10 +40,16 @@ namespace CityHorizon
         /// street lamps, dark roads). Measured on the night test scene: near 0.04 -> ~35-42 %
         /// dark frames, 0.20 -> ~27 %, 0.30 -> ~1-8 %, 0.35-0.45 -> occasional single-frame
         /// dips, 0.50 -> rare single-frame dips (~0.1-0.2 % of frames; 1.0 shows the same,
-        /// so the residual is not a near-plane effect). All four camera views keep their
-        /// geometry outside 0.56 m.
+        /// so the residual is not a near-plane effect).
         /// </summary>
         public const float DriveNearClip = 0.5f;
+
+        // Camera height above the rendered ground. The near plane is 0.5 m and the view pitches
+        // down toward the car, so the lens needs a little more than the near distance of air
+        // below it: at 0.65 m even the bottom edge of the near plane stays clear of the surface.
+        private const float RigidClearance = 0.45f;   // cockpit / hood / bumper / roof / wheel
+        private const float BoomClearance = 0.68f;    // camera end of external boom views
+        private const float BoomLineClearance = 0.38f; // look-target -> camera line (crest sweep)
 
         public bool Active { get { return m_active; } }
         public Camera Cam { get { return m_cam; } }
@@ -67,28 +83,110 @@ namespace CityHorizon
         private float m_lookYaw;
         private float m_lookPitch;
         private float m_fovSmoothed = 60f;
-        private Vector3 m_chasePos;
-        private bool m_chaseInit;
+        private Vector3 m_smoothPos;
+        private bool m_smoothInit;
+        private float m_turnYaw;          // look-into-turn yaw offset (degrees)
+        private float m_orbitAngle;       // showcase orbit angle (degrees)
         private float m_prevForwardSpeed;
         private bool m_havePrevSpeed;
         private float m_pitchSmoothed;
         private float m_rollSmoothed;
 
-        public void ToggleView()
+        public static string ViewNameFor(int view)
         {
-            ViewMode = (ViewMode + 1) % ViewCount;
-        }
-
-        public string ViewName()
-        {
-            switch (ViewMode)
+            switch (view)
             {
                 case ViewCockpit: return I18n.T("座舱", "Cockpit");
                 case ViewHood: return I18n.T("引擎盖", "Hood");
                 case ViewBumper: return I18n.T("保险杠", "Bumper");
-                default: return I18n.T("追尾", "Chase");
+                case ViewChase: return I18n.T("追尾", "Chase");
+                case ViewRoof: return I18n.T("车顶", "Roof");
+                case ViewCloseChase: return I18n.T("贴近追尾", "Close Chase");
+                case ViewDrone: return I18n.T("航拍", "Drone");
+                case ViewSide: return I18n.T("侧拍", "Side");
+                case ViewWheel: return I18n.T("车轮", "Wheel");
+                default: return I18n.T("环绕", "Orbit");
             }
         }
+
+        public void SetView(int view)
+        {
+            int nv = ((view % ViewCount) + ViewCount) % ViewCount;
+            if (nv == ViewMode) return;
+            ViewMode = nv;
+            m_smoothInit = false;
+            m_turnYaw = 0f;
+        }
+
+        public void ToggleView()
+        {
+            SetView((ViewMode + 1) % ViewCount);
+        }
+
+        public string ViewName()
+        {
+            return ViewNameFor(ViewMode);
+        }
+
+        // ------------------------------------------------------------------------------------
+        // Ground clearance helpers
+        // ------------------------------------------------------------------------------------
+
+        /// <summary>
+        /// Height of the rendered surface under (x,z): the road deck (including kerbs/sidewalks,
+        /// bridges and elevated ramps) when there is one near the point, otherwise the terrain.
+        /// A road far above the point is an overpass and is ignored.
+        /// </summary>
+        private static float GroundSurfaceY(float x, float z, float pointY, float fallback)
+        {
+            float terrain = GameBridge.SampleTerrainY(x, z, fallback);
+            float roadY;
+            if (GameBridge.TrySampleRoadY(x, z, pointY + 1.25f, out roadY))
+            {
+                if (roadY > terrain && roadY <= pointY + 2.5f)
+                    return roadY;
+            }
+            return terrain;
+        }
+
+        private static Vector3 ClampAboveGround(Vector3 p, float fallbackY, float clearance)
+        {
+            float g = GroundSurfaceY(p.x, p.z, p.y, fallbackY) + clearance;
+            if (p.y < g) p.y = g;
+            return p;
+        }
+
+        /// <summary>
+        /// Raises the camera so it stays above the surface at its own position AND the straight
+        /// line from the look target to the camera stays above any crest in between (the boom
+        /// samples catch hills / ramp crests that would otherwise poke through the frame).
+        /// </summary>
+        private static Vector3 ClampBoom(Vector3 target, Vector3 camPos, float fallbackY,
+            float camClearance, float lineClearance)
+        {
+            float camY = camPos.y;
+            float gCam = GroundSurfaceY(camPos.x, camPos.z, camPos.y, fallbackY) + camClearance;
+            if (camY < gCam) camY = gCam;
+
+            for (int i = 1; i <= 4; i++)
+            {
+                float t = i * 0.22f; // 0.22, 0.44, 0.66, 0.88 of the way from target to camera
+                Vector3 p = Vector3.Lerp(target, camPos, t);
+                float g = GroundSurfaceY(p.x, p.z, p.y, fallbackY) + lineClearance;
+                if (p.y < g)
+                {
+                    // y(t) = target.y + (camY - target.y) * t >= g
+                    float need = target.y + (g - target.y) / t;
+                    if (need > camY) camY = need;
+                }
+            }
+            camPos.y = camY;
+            return camPos;
+        }
+
+        // ------------------------------------------------------------------------------------
+        // Lifecycle
+        // ------------------------------------------------------------------------------------
 
         public void Enter(PlayerVehicle v, ModSettings s)
         {
@@ -161,7 +259,9 @@ namespace CityHorizon
                 m_lookYaw = 0f;
                 m_lookPitch = 0f;
                 m_fovSmoothed = s.CockpitFov;
-                m_chaseInit = false;
+                m_smoothInit = false;
+                m_turnYaw = 0f;
+                m_orbitAngle = 0f;
                 m_havePrevSpeed = false;
                 m_pitchSmoothed = 0f;
                 m_rollSmoothed = 0f;
@@ -287,6 +387,10 @@ namespace CityHorizon
             }
         }
 
+        // ------------------------------------------------------------------------------------
+        // Per-frame camera update
+        // ------------------------------------------------------------------------------------
+
         /// <summary>Called from LateUpdate while driving. dt is unscaled frame delta.</summary>
         public void Apply(PlayerVehicle v, DriveInput input, ModSettings s, float dt, bool uiPanelOpen)
         {
@@ -301,16 +405,20 @@ namespace CityHorizon
 
                 UpdateLook(input, s, dt, uiPanelOpen);
 
+                VehicleSpec spec = v.Spec;
                 Vector3 rootPos = v.Position;
                 Quaternion rot = v.Rotation;
                 Vector3 fwd = rot * Vector3.forward;
                 Vector3 fwdH = fwd; fwdH.y = 0f;
                 if (fwdH.sqrMagnitude < 0.0001f) fwdH = Vector3.forward;
                 fwdH.Normalize();
+                Vector3 rightH = Vector3.Cross(Vector3.up, fwdH);
                 float yaw = Mathf.Atan2(fwdH.x, fwdH.z) * Mathf.Rad2Deg;
 
                 float maxSpeed = Mathf.Max(1f, v.MaxSpeedNow);
                 float speedRatio = Mathf.Clamp01(v.SpeedKmh / (maxSpeed * 3.6f));
+                float speedMs = Mathf.Abs(v.ForwardSpeed);
+                float vehL = spec.Length, vehH = spec.Height, vehW = spec.Width;
 
                 // Smoothed body motion feedback (values in m/s^2)
                 if (m_havePrevSpeed && dt > 0.0001f)
@@ -338,61 +446,33 @@ namespace CityHorizon
                 float shakeY = (Mathf.PerlinNoise(t * 31.1f, 8.3f) - 0.5f) * 2f * shakeAmp;
                 float shakeRoll = (Mathf.PerlinNoise(t * 23.7f, 4.1f) - 0.5f) * 2f * shakeAmp * 55f * s.CameraShake;
 
-                float baseFov;
-                switch (ViewMode)
-                {
-                    case ViewCockpit: baseFov = s.CockpitFov; break;
-                    case ViewHood: baseFov = 68f; break;
-                    case ViewBumper: baseFov = 74f; break;
-                    default: baseFov = 62f; break;
-                }
-                float fovTarget = baseFov + s.SpeedFov * Mathf.Pow(speedRatio, 1.35f) * (ViewMode == ViewChase ? 0.75f : 1f);
-                m_fovSmoothed = Mathf.Lerp(m_fovSmoothed, fovTarget, 1f - Mathf.Exp(-dt * 7f));
+                // Look-into-turn (mainstream racing-game chase camera behaviour): the chase-family
+                // cameras lean toward the corner the front wheels are pointing into.
+                float steerNorm = 0f;
+                if (spec != null && spec.BaseMaxSteerRad > 0.05f)
+                    steerNorm = Mathf.Clamp(v.SteerAngle / spec.BaseMaxSteerRad, -1f, 1f);
+                float turnTarget = s.LookIntoTurn ? steerNorm * 12f : 0f;
+                m_turnYaw = Mathf.Lerp(m_turnYaw, turnTarget, 1f - Mathf.Exp(-dt * 5f));
+
+                float extFov = Mathf.Clamp(s.ExternalFov, 40f, 105f);
+
+                // Aim point used by third-person views: slightly ahead of the car so fast driving
+                // looks down the road instead of at the boot, and shifted toward the corner.
+                Vector3 lookAt = rootPos + Vector3.up * (vehH * 0.55f + v.BodyOffsetY);
+                lookAt += fwdH * (0.25f + speedRatio * 1.15f);
+                lookAt += rightH * ((m_turnYaw / 12f) * 0.75f);
 
                 Vector3 camPos;
                 Quaternion camRot;
+                float baseFov;
+                float speedFovMul = 1f;
 
-                if (ViewMode == ViewChase)
+                switch (ViewMode)
                 {
-                    float dist = Mathf.Max(4.6f, v.Spec.Length * 0.85f + 4.4f);
-                    float height = Mathf.Max(1.8f, v.Spec.Height * 0.62f + 1.35f);
-                    float orbitYaw = yaw + m_lookYaw;
-                    float orbitPitch = Mathf.Clamp(m_lookPitch * 0.35f, -20f, 35f);
-                    Vector3 target = rootPos + Vector3.up * (v.Spec.Height * 0.55f + v.BodyOffsetY);
-                    Vector3 dir = Quaternion.Euler(-orbitPitch, orbitYaw, 0f) * Vector3.back;
-                    Vector3 desired = target + dir * dist + Vector3.up * (height * 0.35f);
-                    // Keep camera above the car's ground line
-                    desired.y = Mathf.Max(desired.y, rootPos.y + 0.9f);
-                    if (!m_chaseInit)
+                    case ViewCockpit:
                     {
-                        m_chasePos = desired;
-                        m_chaseInit = true;
-                    }
-                    else
-                    {
-                        m_chasePos = Vector3.Lerp(m_chasePos, desired, 1f - Mathf.Exp(-dt * 9f));
-                    }
-                    camPos = m_chasePos + rot * new Vector3(shakeX, shakeY, 0f);
-                    // Never let the chase camera sink into terrain/banks (the old code only
-                    // clamped against the car's ground line, so reversing onto a slope pushed
-                    // the lens underground).
-                    float chaseTerrain = GameBridge.SampleTerrainY(camPos.x, camPos.z, camPos.y);
-                    if (camPos.y < chaseTerrain + 0.45f)
-                    {
-                        camPos.y = chaseTerrain + 0.45f;
-                        m_chasePos.y = Mathf.Max(m_chasePos.y, camPos.y);
-                    }
-                    Vector3 lookDir = (target - camPos);
-                    if (lookDir.sqrMagnitude < 0.01f) lookDir = fwdH;
-                    camRot = Quaternion.LookRotation(lookDir.normalized, Vector3.up) * Quaternion.Euler(0f, 0f, effectRollDeg * 0.35f + shakeRoll);
-                }
-                else
-                {
-                    Vector3 local;
-                    if (ViewMode == ViewCockpit)
-                    {
-                        Vector3 eye = v.Spec.EyeLocal;
-                        local = new Vector3(
+                        Vector3 eye = spec.EyeLocal;
+                        Vector3 local = new Vector3(
                             eye.x + s.SeatOffsetX,
                             eye.y + v.BodyOffsetY + s.SeatOffsetY,
                             eye.z + s.SeatOffsetZ);
@@ -402,28 +482,232 @@ namespace CityHorizon
                             m_cockpit.MaxSpeedKmh = maxSpeed * 3.6f;
                             m_cockpit.UpdateGauges(v.SteerAngle, v.SpeedKmh, v.Rpm);
                         }
+                        camPos = rootPos + rot * local;
+                        camPos += rot * new Vector3(shakeX, shakeY, 0f);
+                        float pitchUp = -m_lookPitch + effectPitchDeg;
+                        camRot = rot * Quaternion.Euler(-pitchUp, m_lookYaw, effectRollDeg + shakeRoll);
+                        camPos = ClampAboveGround(camPos, rootPos.y, RigidClearance);
+                        baseFov = s.CockpitFov;
+                        speedFovMul = 1f;
+                        break;
                     }
-                    else if (ViewMode == ViewHood)
+                    case ViewHood:
                     {
-                        Vector3 hood = v.Spec.HoodLocal;
-                        local = new Vector3(hood.x, hood.y + v.BodyOffsetY, hood.z);
+                        Vector3 hood = spec.HoodLocal;
+                        Vector3 local = new Vector3(hood.x, hood.y + v.BodyOffsetY, hood.z);
+                        camPos = rootPos + rot * local;
+                        camPos += rot * new Vector3(shakeX, shakeY, 0f);
+                        float pitchUp = -m_lookPitch + effectPitchDeg;
+                        camRot = rot * Quaternion.Euler(-pitchUp, m_lookYaw, effectRollDeg + shakeRoll);
+                        camPos = ClampAboveGround(camPos, rootPos.y, RigidClearance);
+                        baseFov = extFov + 6f;
+                        speedFovMul = 0.85f;
+                        break;
                     }
-                    else
+                    case ViewBumper:
                     {
-                        Vector3 bumper = v.Spec.BumperLocal;
-                        local = new Vector3(bumper.x, bumper.y + v.BodyOffsetY * 0.4f, bumper.z);
+                        Vector3 bumper = spec.BumperLocal;
+                        Vector3 local = new Vector3(bumper.x, bumper.y + v.BodyOffsetY * 0.4f, bumper.z);
+                        camPos = rootPos + rot * local;
+                        camPos += rot * new Vector3(shakeX, shakeY, 0f);
+                        float pitchUp = -m_lookPitch + effectPitchDeg;
+                        camRot = rot * Quaternion.Euler(-pitchUp, m_lookYaw, effectRollDeg + shakeRoll);
+                        camPos = ClampAboveGround(camPos, rootPos.y, RigidClearance);
+                        baseFov = extFov + 12f;
+                        speedFovMul = 1f;
+                        break;
                     }
-                    camPos = rootPos + rot * local;
-                    camPos += rot * new Vector3(shakeX, shakeY, 0f);
-                    float pitchUp = -m_lookPitch + effectPitchDeg;
-                    camRot = rot * Quaternion.Euler(-pitchUp, m_lookYaw, effectRollDeg + shakeRoll);
+                    case ViewRoof:
+                    {
+                        // Roof / top-of-windshield camera (Gran Turismo style): rigid, slightly
+                        // above the roof skin, looking forward over the bonnet.
+                        Vector3 p = new Vector3(spec.BoundsCenter.x, spec.BoundsMax.y + 0.14f, spec.BoundsMax.z - vehL * 0.34f);
+                        camPos = rootPos + rot * new Vector3(p.x, p.y + v.BodyOffsetY, p.z);
+                        camPos += rot * new Vector3(shakeX, shakeY, 0f);
+                        float pitchUp = -m_lookPitch + effectPitchDeg;
+                        camRot = rot * Quaternion.Euler(-pitchUp, m_lookYaw, effectRollDeg + shakeRoll);
+                        camPos = ClampAboveGround(camPos, rootPos.y, RigidClearance);
+                        baseFov = extFov;
+                        speedFovMul = 0.9f;
+                        break;
+                    }
+                    case ViewChase:
+                    case ViewCloseChase:
+                    {
+                        float dist, height, followXZ, followY, fovAdd, fovMul;
+                        if (ViewMode == ViewChase)
+                        {
+                            // Classic chase: the original 0.1.x framing.
+                            dist = Mathf.Max(4.6f, vehL * 0.85f + 4.4f) * s.ChaseDistance;
+                            height = Mathf.Max(1.8f, vehH * 0.62f + 1.35f) * s.ChaseHeight;
+                            followXZ = 9f; followY = 15f; fovAdd = 0f; fovMul = 0.75f;
+                        }
+                        else
+                        {
+                            // Close chase (Forza "Chase Near"): tighter, lower, snappier —
+                            // more sense of speed and easier to place the car on the road.
+                            dist = Mathf.Max(3.2f, vehL * 0.55f + 2.6f) * s.ChaseDistance;
+                            height = Mathf.Max(1.25f, vehH * 0.45f + 0.85f) * s.ChaseHeight;
+                            followXZ = 14f; followY = 19f; fovAdd = 3f; fovMul = 0.9f;
+                        }
+                        float orbitYaw = yaw + m_lookYaw + m_turnYaw;
+                        float orbitPitch = Mathf.Clamp(m_lookPitch * 0.35f, -20f, 35f);
+                        Vector3 dir = Quaternion.Euler(-orbitPitch, orbitYaw, 0f) * Vector3.back;
+                        Vector3 desired = lookAt + dir * dist + Vector3.up * (height * 0.35f);
+
+                        if (!m_smoothInit)
+                        {
+                            m_smoothPos = desired;
+                            m_smoothInit = true;
+                        }
+                        else
+                        {
+                            float kxz = 1f - Mathf.Exp(-dt * followXZ);
+                            float ky = 1f - Mathf.Exp(-dt * followY);
+                            m_smoothPos.x = Mathf.Lerp(m_smoothPos.x, desired.x, kxz);
+                            m_smoothPos.z = Mathf.Lerp(m_smoothPos.z, desired.z, kxz);
+                            m_smoothPos.y = Mathf.Lerp(m_smoothPos.y, desired.y, ky);
+                        }
+                        camPos = ClampBoom(lookAt, m_smoothPos, rootPos.y, BoomClearance, BoomLineClearance);
+                        m_smoothPos = camPos; // keep the spring state above ground too
+
+                        Vector3 lookDir = lookAt - camPos;
+                        if (lookDir.sqrMagnitude < 0.01f) lookDir = fwdH;
+                        camRot = Quaternion.LookRotation(lookDir.normalized, Vector3.up)
+                            * Quaternion.Euler(0f, 0f, effectRollDeg * 0.35f + shakeRoll);
+                        camPos += rot * new Vector3(shakeX, shakeY, 0f);
+                        baseFov = extFov + fovAdd;
+                        speedFovMul = fovMul;
+                        break;
+                    }
+                    case ViewDrone:
+                    {
+                        // Aerial follow camera: high behind the car, horizon level, slow drift.
+                        float radius = Mathf.Max(10.5f, vehL * 1.9f + 5.0f) * s.ChaseDistance;
+                        float elev = Mathf.Clamp(34f - m_lookPitch * 0.35f, 12f, 68f);
+                        float orbitYaw = yaw + m_lookYaw * 0.6f + m_turnYaw * 0.5f;
+                        Vector3 dir = Quaternion.Euler(elev, orbitYaw, 0f) * Vector3.back;
+                        Vector3 desired = lookAt + dir * radius;
+
+                        if (!m_smoothInit)
+                        {
+                            m_smoothPos = desired;
+                            m_smoothInit = true;
+                        }
+                        else
+                        {
+                            float kxz = 1f - Mathf.Exp(-dt * 4.5f);
+                            float ky = 1f - Mathf.Exp(-dt * 6f);
+                            m_smoothPos.x = Mathf.Lerp(m_smoothPos.x, desired.x, kxz);
+                            m_smoothPos.z = Mathf.Lerp(m_smoothPos.z, desired.z, kxz);
+                            m_smoothPos.y = Mathf.Lerp(m_smoothPos.y, desired.y, ky);
+                        }
+                        camPos = ClampBoom(lookAt, m_smoothPos, rootPos.y, BoomClearance, BoomLineClearance);
+                        m_smoothPos = camPos;
+
+                        Vector3 lookDir = lookAt - camPos;
+                        if (lookDir.sqrMagnitude < 0.01f) lookDir = fwdH;
+                        camRot = Quaternion.LookRotation(lookDir.normalized, Vector3.up)
+                            * Quaternion.Euler(0f, 0f, effectRollDeg * 0.12f + shakeRoll * 0.4f);
+                        camPos += rot * new Vector3(shakeX, shakeY, 0f) * 0.5f;
+                        baseFov = extFov - 4f;
+                        speedFovMul = 0.5f;
+                        break;
+                    }
+                    case ViewSide:
+                    {
+                        // Tracking "camera car" alongside the vehicle (left side), like the
+                        // cinematic side shots in NFS / Forza Horizon.
+                        float sideDist = Mathf.Max(5.4f, vehL * 0.95f + 2.2f) * s.ChaseDistance;
+                        float ahead = vehL * 0.35f + 0.8f;
+                        float height = Mathf.Max(1.15f, vehH * 0.5f + 0.55f) * s.ChaseHeight;
+                        Vector3 baseTarget = rootPos + Vector3.up * (vehH * 0.45f + v.BodyOffsetY);
+                        Quaternion lr = Quaternion.Euler(0f, m_lookYaw, 0f);
+                        Vector3 offset = lr * (-rightH * sideDist + fwdH * ahead)
+                            + Vector3.up * (height - m_lookPitch * 0.03f);
+                        Vector3 desired = baseTarget + offset;
+
+                        if (!m_smoothInit)
+                        {
+                            m_smoothPos = desired;
+                            m_smoothInit = true;
+                        }
+                        else
+                        {
+                            float kxz = 1f - Mathf.Exp(-dt * 6.5f);
+                            float ky = 1f - Mathf.Exp(-dt * 10f);
+                            m_smoothPos.x = Mathf.Lerp(m_smoothPos.x, desired.x, kxz);
+                            m_smoothPos.z = Mathf.Lerp(m_smoothPos.z, desired.z, kxz);
+                            m_smoothPos.y = Mathf.Lerp(m_smoothPos.y, desired.y, ky);
+                        }
+                        camPos = ClampBoom(lookAt, m_smoothPos, rootPos.y, BoomClearance, BoomLineClearance);
+                        m_smoothPos = camPos;
+
+                        Vector3 aim = baseTarget + fwdH * (speedMs * 0.06f + 0.4f);
+                        Vector3 lookDir = aim - camPos;
+                        if (lookDir.sqrMagnitude < 0.01f) lookDir = fwdH;
+                        camRot = Quaternion.LookRotation(lookDir.normalized, Vector3.up)
+                            * Quaternion.Euler(0f, 0f, effectRollDeg * 0.2f + shakeRoll * 0.5f);
+                        camPos += rot * new Vector3(shakeX, shakeY, 0f) * 0.5f;
+                        baseFov = extFov - 2f;
+                        speedFovMul = 0.4f;
+                        break;
+                    }
+                    case ViewWheel:
+                    {
+                        // Close-up on the front-left wheel so tyre spin, steering and suspension
+                        // travel are all visible while driving.
+                        int wi = 0;
+                        Vector3 wl = spec.WheelLocal[wi];
+                        float wr = Mathf.Max(0.18f, spec.WheelRadius[wi]);
+                        float comp = v.WheelCompression(wi);
+                        Vector3 aimLocal = new Vector3(wl.x + 0.10f, wl.y + comp * 0.5f, wl.z + wr * 0.35f);
+                        Vector3 mountLocal = new Vector3(wl.x - 1.15f, wl.y + 0.62f, wl.z + wr * 2.2f + 0.85f);
+                        Vector3 aim = rootPos + rot * aimLocal;
+                        Quaternion lr = Quaternion.Euler(m_lookPitch * 0.5f, m_lookYaw, 0f);
+                        camPos = aim + rot * (lr * (mountLocal - aimLocal));
+                        camPos += rot * new Vector3(shakeX, shakeY, 0f);
+                        Vector3 lookDir = aim - camPos;
+                        if (lookDir.sqrMagnitude < 0.01f) lookDir = fwdH;
+                        camRot = Quaternion.LookRotation(lookDir.normalized, Vector3.up);
+                        camPos = ClampAboveGround(camPos, rootPos.y, RigidClearance);
+                        baseFov = Mathf.Max(42f, extFov - 8f);
+                        speedFovMul = 0f;
+                        break;
+                    }
+                    default: // ViewOrbit
+                    {
+                        // Showroom-style slow orbit around the car; starts behind the car so it
+                        // is a smooth continuation of the chase view.
+                        if (!m_smoothInit)
+                        {
+                            m_smoothInit = true;
+                            m_orbitAngle = yaw + 180f;
+                        }
+                        m_orbitAngle += dt * 20f;
+                        if (m_orbitAngle > 360f) m_orbitAngle -= 360f;
+                        float radius = Mathf.Max(5.6f, vehL * 1.15f + 2.2f) * s.ChaseDistance;
+                        float height = Mathf.Max(1.35f, vehH * 0.55f + 0.75f) * s.ChaseHeight;
+                        float a = m_orbitAngle + m_lookYaw;
+                        float ar = a * Mathf.Deg2Rad;
+                        float elev = Mathf.Clamp(-m_lookPitch * 0.3f, -25f, 40f);
+                        Vector3 baseTarget = rootPos + Vector3.up * (vehH * 0.45f + v.BodyOffsetY);
+                        Vector3 desired = baseTarget
+                            + new Vector3(Mathf.Sin(ar) * radius, height + Mathf.Tan(elev * Mathf.Deg2Rad) * radius, Mathf.Cos(ar) * radius);
+                        camPos = ClampBoom(baseTarget, desired, rootPos.y, BoomClearance, BoomLineClearance);
+
+                        Vector3 lookDir = baseTarget - camPos;
+                        if (lookDir.sqrMagnitude < 0.01f) lookDir = fwdH;
+                        camRot = Quaternion.LookRotation(lookDir.normalized, Vector3.up);
+                        baseFov = extFov - 2f;
+                        speedFovMul = 0.3f;
+                        break;
+                    }
                 }
 
-                if (ViewMode != ViewChase)
-                {
-                    float camTerrain = GameBridge.SampleTerrainY(camPos.x, camPos.z, camPos.y);
-                    if (camPos.y < camTerrain + 0.25f) camPos.y = camTerrain + 0.25f;
-                }
+                float fovTarget = baseFov + s.SpeedFov * Mathf.Pow(speedRatio, 1.35f) * speedFovMul;
+                fovTarget = Mathf.Clamp(fovTarget, 30f, 120f);
+                m_fovSmoothed = Mathf.Lerp(m_fovSmoothed, fovTarget, 1f - Mathf.Exp(-dt * 7f));
 
                 m_cam.transform.position = camPos;
                 m_cam.transform.rotation = camRot;
@@ -457,7 +741,7 @@ namespace CityHorizon
                     m_lookPitch -= input.LookStickY * s.GamepadLookSensitivity * dt;
                 }
             }
-            if (ViewMode == ViewCockpit || ViewMode == ViewHood)
+            if (ViewMode == ViewCockpit || ViewMode == ViewHood || ViewMode == ViewRoof || ViewMode == ViewWheel)
             {
                 m_lookYaw = Mathf.Clamp(m_lookYaw, -160f, 160f);
                 m_lookPitch = Mathf.Clamp(m_lookPitch, -65f, 55f);
@@ -480,7 +764,7 @@ namespace CityHorizon
         {
             m_lookYaw = 0f;
             m_lookPitch = 0f;
-            m_chaseInit = false;
+            m_smoothInit = false;
         }
     }
 }
