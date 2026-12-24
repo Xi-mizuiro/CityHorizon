@@ -22,6 +22,11 @@ namespace CityHorizon
         public int CompCount;
         public int Found;
         public int NodeCount;
+        // Measured geometric centre of each wheel's mesh geometry (mesh local space).
+        public Vector3[] WheelCenter = new Vector3[4];
+        public bool[] WheelCenterValid = new bool[4];
+        public float[] WheelFitRadius = new float[4];
+        public float[] WheelFitRms = new float[4];
     }
 
     /// <summary>
@@ -79,7 +84,7 @@ namespace CityHorizon
                     {
                         rig.Wheels[w] = wm;
                         rig.HasWheel[w] = true;
-                        rig.Pivot[w] = spec.WheelLocal[w];
+                        rig.Pivot[w] = plan.WheelCenterValid[w] ? plan.WheelCenter[w] : spec.WheelLocal[w];
                         wheelGroups++;
                     }
                 }
@@ -260,6 +265,80 @@ namespace CityHorizon
                 }
             }
 
+            // ---- measure each wheel's real geometric centre from its own vertices ----
+            // The game's tyre table (m_tyres) stores the mean of the tyre vertex group and the
+            // largest bounding extent, not the true hub centre: spinning a wheel around that
+            // point makes it wobble eccentrically. Fit the tyre shell's circle in the (y,z)
+            // plane (the axle runs along local X) and take x from the wheel's bounding box.
+            for (int w = 0; w < 4; w++)
+            {
+                Vector3 mn = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+                Vector3 mx = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+                int groupNodes = 0;
+                for (int n = 0; n < nn; n++)
+                {
+                    if (compWheel[nodeComp[n]] != w) continue;
+                    Vector3 p = nodePos[n];
+                    mn = Vector3.Min(mn, p);
+                    mx = Vector3.Max(mx, p);
+                    groupNodes++;
+                }
+                if (groupNodes < 6) continue;
+                Vector3 bboxCenter = (mn + mx) * 0.5f;
+
+                // Kasa algebraic circle fit over the primary tyre shell nodes: a*y + b*z + c = y^2 + z^2
+                double Sxx = 0.0, Sxy = 0.0, Syy = 0.0, Sx = 0.0, Sy = 0.0;
+                double Sxz = 0.0, Syz = 0.0, Sn = 0.0;
+                int fitN = 0;
+                for (int n = 0; n < nn; n++)
+                {
+                    int c = nodeComp[n];
+                    if (compWheel[c] != w || compRole[c] != 1) continue;
+                    double u = nodePos[n].y, v = nodePos[n].z;
+                    double q = u * u + v * v;
+                    Sxx += u * u; Sxy += u * v; Syy += v * v;
+                    Sx += u; Sy += v;
+                    Sxz += u * q; Syz += v * q; Sn += q;
+                    fitN++;
+                }
+                bool valid = false;
+                Vector3 center = bboxCenter;
+                float fitR = 0f, rms = 0f;
+                double det = Determinant3(Sxx, Sxy, Sx, Sxy, Syy, Sy, Sx, Sy, (double)fitN);
+                if (fitN >= 6 && Math.Abs(det) > 1e-9)
+                {
+                    double A = Determinant3(Sxz, Sxy, Sx, Syz, Syy, Sy, Sn, Sy, (double)fitN) / det;
+                    double B = Determinant3(Sxx, Sxz, Sx, Sxy, Syz, Sy, Sx, Sn, (double)fitN) / det;
+                    double C = Determinant3(Sxx, Sxy, Sxz, Sxy, Syy, Syz, Sx, Sy, Sn) / det;
+                    double cy = A * 0.5, cz = B * 0.5;
+                    double r2 = C + cy * cy + cz * cz;
+                    if (!double.IsNaN(cy) && !double.IsNaN(cz) && r2 > 1e-6)
+                    {
+                        fitR = (float)Math.Sqrt(r2);
+                        double err = 0.0;
+                        for (int n = 0; n < nn; n++)
+                        {
+                            int c = nodeComp[n];
+                            if (compWheel[c] != w || compRole[c] != 1) continue;
+                            double dy = nodePos[n].y - cy, dz = nodePos[n].z - cz;
+                            double d = Math.Sqrt(dy * dy + dz * dz) - fitR;
+                            err += d * d;
+                        }
+                        rms = (float)Math.Sqrt(err / fitN);
+                        float specR = Mathf.Max(0.10f, spec.WheelRadius[w]);
+                        if (fitR > specR * 0.45f && fitR < specR * 1.6f && rms < fitR * 0.05f)
+                        {
+                            center = new Vector3(bboxCenter.x, (float)cy, (float)cz);
+                            valid = true;
+                        }
+                    }
+                }
+                plan.WheelCenter[w] = center;
+                plan.WheelCenterValid[w] = valid;
+                plan.WheelFitRadius[w] = fitR;
+                plan.WheelFitRms[w] = rms;
+            }
+
             if (verbose)
             {
                 CHLog.Info(string.Format("Wheel rig scan: verts={0} tris={1} nodes={2} comps={3} found={4}",
@@ -297,6 +376,11 @@ namespace CityHorizon
             plan.CompCount = compCount;
             plan.Found = found;
             plan.NodeCount = nn;
+        }
+
+        private static double Determinant3(double a, double b, double c, double d, double e, double f, double g, double h, double i)
+        {
+            return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
         }
 
         private static int Find(int[] parent, int x)

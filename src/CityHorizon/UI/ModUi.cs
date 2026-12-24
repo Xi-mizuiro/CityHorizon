@@ -35,6 +35,7 @@ namespace CityHorizon
         private int m_classFilter = -1;
         private Vector2 m_garageScroll;
         private Vector2 m_settingsScroll;
+        private float m_settingsContentH;
         private int m_tabIndex;
         private List<VehicleEntry> m_entries;
         private bool m_catalogLoaded;
@@ -128,6 +129,7 @@ namespace CityHorizon
             GarageOpen = false;
             SettingsOpen = true;
             m_settingsScroll = Vector2.zero;
+            m_settingsContentH = 0f;
             m_resetConfirmUntil = 0f;
             m_captureAction = -1;
             m_captureMsg = "";
@@ -473,7 +475,9 @@ namespace CityHorizon
                 string q = m_search.Trim();
                 if (q.Length > 0)
                 {
-                    if (e.DisplayName == null || e.DisplayName.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) return false;
+                    bool hit = (e.DisplayName != null && e.DisplayName.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                        || (e.DisplayNameZh != null && e.DisplayNameZh.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (!hit) return false;
                 }
             }
             return true;
@@ -553,7 +557,8 @@ namespace CityHorizon
             {
                 float rowH = 44f, rowGap = 4f;
                 float contentH = Mathf.Max(listH, m_filteredCount * (rowH + rowGap) + 6f);
-                m_garageScroll = GUI.BeginScrollView(new Rect(listX, listY, listW, listH), m_garageScroll,
+                Rect listRect = new Rect(listX, listY, listW, listH);
+                m_garageScroll = GUI.BeginScrollView(listRect, m_garageScroll,
                     new Rect(0f, 0f, listW - 20f, contentH), false, true);
 
                 float y = 2f;
@@ -582,7 +587,7 @@ namespace CityHorizon
                     GUI.color = clsCol;
                     GUI.DrawTexture(new Rect(rr.x, rr.y + 8f, 4f, rowH - 16f), m_texWhite);
                     GUI.color = Color.white;
-                    GUI.Label(new Rect(rr.x + 16f, rr.y, listW - 330f, rowH), e.DisplayName ?? "?", m_lbl);
+                    GUI.Label(new Rect(rr.x + 16f, rr.y, listW - 330f, rowH), e.LocalName ?? "?", m_lbl);
                     GUI.Label(new Rect(rr.x + listW - 330f, rr.y, 130f, rowH), VehicleCatalog.ClassName(e.Class), m_lblDim);
                     if (last)
                         GUI.Label(new Rect(rr.x + listW - 210f, rr.y, 96f, rowH), I18n.T("上次驾驶", "Last used"), m_lblSmall);
@@ -638,6 +643,7 @@ namespace CityHorizon
                     {
                         m_tabIndex = i;
                         m_settingsScroll = Vector2.zero;
+                        m_settingsContentH = 0f;
                         m_captureAction = -1;
                         m_captureMsg = "";
                         m_resetConfirmUntil = 0f;
@@ -652,12 +658,13 @@ namespace CityHorizon
             float areaX = px + 26f, areaY = py + 104f, areaW = pw - 52f;
             float areaH = ph - 104f - 54f;
 
-            float contentH = 1500f;
-            if (m_tabIndex == 4) contentH = 760f;
-            else if (m_tabIndex == 3) contentH = 980f;
-            contentH = Mathf.Max(areaH, contentH);
+            // Content height is measured at the end of the previous tab draw (see below) so the
+            // scroll range ends exactly at the last control instead of a guessed constant.
+            float contentH = Mathf.Max(areaH, m_settingsContentH);
+            m_settingsScroll.y = Mathf.Clamp(m_settingsScroll.y, 0f, Mathf.Max(0f, contentH - areaH));
 
-            m_settingsScroll = GUI.BeginScrollView(new Rect(areaX, areaY, areaW, areaH), m_settingsScroll,
+            Rect settingsRect = new Rect(areaX, areaY, areaW, areaH);
+            m_settingsScroll = GUI.BeginScrollView(settingsRect, m_settingsScroll,
                 new Rect(0f, 0f, areaW - 22f, contentH), false, true);
             float y = 8f;
             float rowW = areaW - 28f;
@@ -788,8 +795,9 @@ namespace CityHorizon
             }
             else
             {
-                DrawKeysTab(s, y, rowW);
+                y = DrawKeysTab(s, y, rowW);
             }
+            m_settingsContentH = Mathf.Max(areaH, y + 10f);
             GUI.EndScrollView();
 
             // Footer
@@ -863,7 +871,7 @@ namespace CityHorizon
             }
         }
 
-        private void DrawKeysTab(ModSettings s, float startY, float rowW)
+        private float DrawKeysTab(ModSettings s, float startY, float rowW)
         {
             float y = startY;
             y = Section(y, I18n.T("键盘键位（点击右侧按键后按下新键；Esc 或点击空白处取消）",
@@ -959,6 +967,7 @@ namespace CityHorizon
                 I18n.T("说明：改动立即生效并随设置一起保存；手柄按键和鼠标右键环视固定不可改。被原版占用的键（空格 / 1 2 3 / Esc）在驾驶时自动屏蔽原版功能，退出驾驶或打开面板后恢复原版行为。",
                        "Changes apply live and are saved with the settings. Gamepad buttons and RMB look are fixed. Keys shared with the base game (Space / 1 2 3 / Esc) suppress the vanilla action while driving; exiting the vehicle or opening a panel restores vanilla behaviour."),
                 m_lblTiny);
+            return y + 64f;
         }
 
         private float Section(float y, string title)

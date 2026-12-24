@@ -127,6 +127,16 @@ namespace CityHorizon
             }
             finally
             {
+                // Update-phase write (execution order +20000 -> after ToolController.Update, before
+                // any LateUpdate): while one of our panels is open the base-game camera must not
+                // react to the mouse wheel. Written here (not only in DriveLate) so the guard does
+                // not depend on CameraController's LateUpdate execution order.
+                try
+                {
+                    UIPanelGuard.SuppressWorldScroll(ready && (m_ui.GarageOpen || m_ui.SettingsOpen));
+                }
+                catch { }
+
                 // ---- Base-game key shield (Space pause, Alpha1-3 sim speed, Escape pause menu) ----
                 // Kept installed for as long as the mod owns the keyboard: driving, one of our panels
                 // open, or waiting for a new key. It must be a persistent state rather than a
@@ -324,6 +334,9 @@ namespace CityHorizon
         {
             try
             {
+                // Runs after every Update but before CameraController.LateUpdate: while one of
+                // our panels is open the base-game camera must not react to the mouse wheel.
+                UIPanelGuard.SuppressWorldScroll(m_ui.GarageOpen || m_ui.SettingsOpen);
                 if (!m_driving || m_vehicle == null) return;
                 bool panel = m_ui.GarageOpen || m_ui.SettingsOpen;
                 m_camera.Apply(m_vehicle, m_lastInput, S, Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f), panel);
@@ -487,7 +500,7 @@ namespace CityHorizon
                 m_ui.CloseAll();
                 m_ui.SetToast(string.Format(
                     I18n.T("已召唤 {0} · {1} 退出 · {2} 切视角 · {3} 设置", "Driving {0} · {1} exit · {2} view · {3} settings"),
-                    spec.DisplayName,
+                    spec.LocalName,
                     GameKeys.Display(GameKeys.Get(S, GameAction.ExitVehicle)),
                     GameKeys.Display(GameKeys.Get(S, GameAction.CycleCamera)),
                     GameKeys.Display(GameKeys.Get(S, GameAction.Settings))), 2.8f);

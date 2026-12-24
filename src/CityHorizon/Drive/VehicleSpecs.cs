@@ -17,16 +17,28 @@ namespace CityHorizon
     {
         public int Index;
         public VehicleInfo Info;
-        public string DisplayName;
+        public string DisplayName;      // English prefab display name
+        public string DisplayNameZh;    // Chinese display name
         public string PrefabName;
         public VehicleClass Class;
+
+        public string LocalName
+        {
+            get { return I18n.IsChinese && !string.IsNullOrEmpty(DisplayNameZh) ? DisplayNameZh : DisplayName; }
+        }
     }
 
     public class VehicleSpec
     {
         public VehicleInfo Info;
         public string DisplayName;
+        public string DisplayNameZh;
         public VehicleClass Class;
+
+        public string LocalName
+        {
+            get { return I18n.IsChinese && !string.IsNullOrEmpty(DisplayNameZh) ? DisplayNameZh : DisplayName; }
+        }
 
         // Geometry (local space, +Z forward, +Y up, origin at ground center)
         public Vector3 BoundsMin;
@@ -123,6 +135,7 @@ namespace CityHorizon
 
             s.Class = Classify(info, s.Length, s.Height);
             s.DisplayName = PrettyName(info);
+            s.DisplayNameZh = VehicleNames.ToZh(s.DisplayName);
 
             BuildWheels(s, info);
 
@@ -435,6 +448,7 @@ namespace CityHorizon
                     e.Index = (int)i;
                     e.Info = info;
                     e.DisplayName = spec.DisplayName;
+                    e.DisplayNameZh = spec.DisplayNameZh;
                     e.PrefabName = spec.DisplayName;
                     e.Class = spec.Class;
                     list.Add(e);
