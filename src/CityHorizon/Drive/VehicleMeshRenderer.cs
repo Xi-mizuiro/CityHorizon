@@ -26,6 +26,10 @@ namespace CityHorizon
         private bool m_fading;
         private float m_fadeT;
         private float m_fadeDuration = 0.55f;
+        private Material m_fadeMaterial;
+        private Mesh m_fadeWhole;
+        private Mesh m_fadeBody;
+        private readonly Mesh[] m_fadeWheels = new Mesh[4];
 
         private WheelMeshRig m_rig;
         private readonly float[] m_wheelRestDy = new float[4];
@@ -108,30 +112,92 @@ namespace CityHorizon
         }
 
         /// <summary>
-        /// Switches the paint material to alpha-blended mode and starts a smooth fade-out.
+        /// Switches the vehicle to a dedicated alpha-blended material and starts a smooth fade-out.
+        /// The regular paint material is the built-in opaque Legacy Diffuse shader (no alpha
+        /// blending), so fade needs its own transparent-shader material sharing the same texture
+        /// and paint colour.
         /// While fading the owner must keep calling AdvanceFade + Draw every frame.
         /// </summary>
         public void BeginFadeOut(float duration)
         {
             if (!m_ready || m_material == null) return;
-            m_fading = true;
-            m_fadeT = 0f;
-            m_fadeDuration = Mathf.Max(0.05f, duration);
             try
             {
-                m_material.SetFloat("_Mode", 2f);
-                m_material.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-                m_material.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
-                m_material.SetInt("_ZWrite", 0);
-                m_material.DisableKeyword("_ALPHATEST_ON");
-                m_material.EnableKeyword("_ALPHABLEND_ON");
-                m_material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-                m_material.renderQueue = 3000;
-                Color c = m_baseColor; c.a = 1f;
-                if (m_material.HasProperty("_Color")) m_material.SetColor("_Color", c);
-                try { m_material.color = c; } catch { }
+                if (m_fadeMaterial == null)
+                {
+                    Shader sh = null;
+                    string[] candidates = new string[]
+                    {
+                        "Legacy Shaders/Transparent/Diffuse",
+                        "Transparent/Diffuse",
+                        "Legacy Shaders/Transparent/Specular",
+                        "Legacy Shaders/Particles/Alpha Blended",
+                        "Sprites/Default",
+                        "UI/Default"
+                    };
+                    for (int i = 0; i < candidates.Length && sh == null; i++)
+                        sh = Shader.Find(candidates[i]);
+                    if (sh == null)
+                    {
+                        CHLog.Warn("Vehicle fade skipped: no transparent shader available.");
+                        return;
+                    }
+                    m_fadeMaterial = new Material(sh);
+                    m_fadeMaterial.name = "CityHorizonVehicleFade";
+                    Texture tex = null;
+                    try { if (m_material.HasProperty("_MainTex")) tex = m_material.mainTexture; } catch { }
+                    if (tex != null && m_fadeMaterial.HasProperty("_MainTex")) m_fadeMaterial.mainTexture = tex;
+                    Color c = m_baseColor; c.a = 1f;
+                    if (m_fadeMaterial.HasProperty("_Color")) m_fadeMaterial.SetColor("_Color", c);
+                    try { m_fadeMaterial.color = c; } catch { }
+                    m_fadeMaterial.renderQueue = 3000;
+                    CHLog.Info("Vehicle fade material: " + sh.name);
+                }
+                EnsureFadeMeshes();
+                m_fading = true;
+                m_fadeT = 0f;
+                m_fadeDuration = Mathf.Max(0.05f, duration);
             }
             catch (Exception e) { CHLog.Warn("Vehicle fade setup failed: " + e.Message); }
+        }
+
+        /// <summary>
+        /// The fallback transparent shader (Sprites/Default) multiplies vertex colours, which on
+        /// CS vehicle meshes carry paint/tint data and turn the car dark blue. Build fade copies
+        /// with neutral white vertex colours so the fade matches the normal paint colour.
+        /// </summary>
+        private void EnsureFadeMeshes()
+        {
+            if (m_rig != null)
+            {
+                if (m_fadeBody == null && m_rig.Body != null) m_fadeBody = MakeFadeMesh(m_rig.Body);
+                for (int i = 0; i < 4; i++)
+                    if (m_fadeWheels[i] == null && m_rig.Wheels[i] != null) m_fadeWheels[i] = MakeFadeMesh(m_rig.Wheels[i]);
+            }
+            else if (m_fadeWhole == null && m_mesh != null)
+            {
+                m_fadeWhole = MakeFadeMesh(m_mesh);
+            }
+        }
+
+        private static Mesh MakeFadeMesh(Mesh src)
+        {
+            try
+            {
+                Mesh copy = Instantiate(src);
+                copy.name = src.name + "_fade";
+                Color[] cols = src.colors;
+                if (cols != null && cols.Length > 0)
+                {
+                    for (int i = 0; i < cols.Length; i++) cols[i] = Color.white;
+                    copy.colors = cols;
+                }
+                return copy;
+            }
+            catch
+            {
+                return src;
+            }
         }
 
         /// <summary>Advances the fade. Returns false once it has finished.</summary>
@@ -143,11 +209,12 @@ namespace CityHorizon
             float alpha = 1f - (t * t * (3f - 2f * t));
             try
             {
-                if (m_material != null)
+                Material mat = m_fadeMaterial != null ? m_fadeMaterial : m_material;
+                if (mat != null)
                 {
                     Color c = m_baseColor; c.a = alpha;
-                    if (m_material.HasProperty("_Color")) m_material.SetColor("_Color", c);
-                    try { m_material.color = c; } catch { }
+                    if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
+                    try { mat.color = c; } catch { }
                 }
             }
             catch { }
@@ -163,17 +230,20 @@ namespace CityHorizon
                 Quaternion rot = transform.rotation;
                 float bodyY = m_vehicle != null ? m_vehicle.BodyOffsetY : 0f;
                 Matrix4x4 rootM = Matrix4x4.TRS(pos, rot, Vector3.one);
+                Material mat = (m_fading && m_fadeMaterial != null) ? m_fadeMaterial : m_material;
 
                 if (m_rig == null)
                 {
                     Matrix4x4 whole = rootM * Matrix4x4.Translate(new Vector3(0f, bodyY, 0f));
-                    Graphics.DrawMesh(m_mesh, whole, m_material, 0);
+                    Mesh mesh = (m_fading && m_fadeWhole != null) ? m_fadeWhole : m_mesh;
+                    Graphics.DrawMesh(mesh, whole, mat, 0);
                     return;
                 }
 
                 // Chassis rides on the averaged suspension sag.
                 Matrix4x4 bodyM = rootM * Matrix4x4.Translate(new Vector3(0f, bodyY, 0f));
-                Graphics.DrawMesh(m_rig.Body, bodyM, m_material, 0);
+                Mesh bodyMesh = (m_fading && m_fadeBody != null) ? m_fadeBody : m_rig.Body;
+                Graphics.DrawMesh(bodyMesh, bodyM, mat, 0);
 
                 // Wheels: each wheel follows its own spring travel, rolls with road speed and the
                 // front axle follows the steering angle.
@@ -191,7 +261,8 @@ namespace CityHorizon
                     Matrix4x4 localM = Matrix4x4.Translate(new Vector3(0f, dy, 0f))
                         * Matrix4x4.TRS(pivot, localRot, Vector3.one)
                         * Matrix4x4.Translate(-pivot);
-                    Graphics.DrawMesh(m_rig.Wheels[i], rootM * localM, m_material, 0);
+                    Mesh wheelMesh = (m_fading && m_fadeWheels[i] != null) ? m_fadeWheels[i] : m_rig.Wheels[i];
+                    Graphics.DrawMesh(wheelMesh, rootM * localM, mat, 0);
                 }
             }
             catch (Exception e)
@@ -212,7 +283,12 @@ namespace CityHorizon
                         if (m_rig.Wheels[i] != null) Destroy(m_rig.Wheels[i]);
                     m_rig = null;
                 }
+                if (m_fadeWhole != null && m_fadeWhole != m_mesh) Destroy(m_fadeWhole);
+                if (m_fadeBody != null && (m_rig == null || m_fadeBody != m_mesh)) Destroy(m_fadeBody);
+                for (int i = 0; i < 4; i++)
+                    if (m_fadeWheels[i] != null) Destroy(m_fadeWheels[i]);
                 if (m_material != null) Destroy(m_material);
+                if (m_fadeMaterial != null) Destroy(m_fadeMaterial);
             }
             catch { }
         }

@@ -346,7 +346,9 @@ namespace CityHorizon
                 m_exitFromFov = m_cam.fieldOfView;
                 m_exitFromNear = m_cam.nearClipPlane;
                 m_exitFromFar = m_cam.farClipPlane;
-                m_exitToNear = m_savedNear;
+                // Mode 2 zooms the vanilla map camera in close to the car; the saved near plane
+                // belongs to the old (usually far) map view and would clip the road during the blend.
+                m_exitToNear = exitMode == 2 ? DriveNearClip : m_savedNear;
                 m_exitToFar = m_savedFar;
                 m_exitToFov = m_savedFov;
 

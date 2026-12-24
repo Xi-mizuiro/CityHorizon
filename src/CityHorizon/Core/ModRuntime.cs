@@ -625,6 +625,11 @@ namespace CityHorizon
                 bool onRoad;
                 Vector3 roadForward;
                 Vector3 ground = GameBridge.FindSpawnPoint(viewCam, camPos, fwdH, out onRoad, out roadForward);
+                if (!onRoad && GameBridge.IsWaterAt(ground.x, ground.z, ground.y))
+                {
+                    m_ui.SetToast(I18n.T("此处无法召唤：水面", "Cannot spawn here: water"), 2f);
+                    return false;
+                }
                 spawnPos = new Vector3(ground.x, ground.y + 0.12f, ground.z);
                 CHLog.Info(string.Format("Spawn: pos={0} onRoad={1} heading={2}", spawnPos, onRoad, roadForward));
                 spawnRot = Quaternion.LookRotation(roadForward, Vector3.up);

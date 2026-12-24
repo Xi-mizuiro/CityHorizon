@@ -1127,13 +1127,108 @@ namespace CityHorizon
         }
 
         /// <summary>
+        /// True when the world point lies in/on a body of water (any depth, at any elevation).
+        /// The game's WaterLevel/HasWater helpers ignore water shallower than 8/64 m (0.125 m)
+        /// and the global sea level misses lakes/rivers held above sea level, so we also inspect
+        /// the local water simulation cell directly.
+        /// </summary>
+        public static bool IsWaterAt(float x, float z, float terrainY)
+        {
+            try
+            {
+                TerrainManager tm = Singleton<TerrainManager>.instance;
+                if (tm == null) return false;
+                Vector2 v2 = new Vector2(x, z);
+
+                // Local water surface (works for elevated lakes / rivers and normal sea).
+                try
+                {
+                    if (tm.HasWater(v2))
+                    {
+                        float wl = tm.WaterLevel(v2);
+                        if (wl > 0.01f && terrainY < wl + 0.02f) return true;
+                    }
+                }
+                catch { }
+
+                // Direct water-cell read: catches shallow water below HasWater's 0.125 m cutoff.
+                try
+                {
+                    WaterSimulation ws = tm.WaterSimulation;
+                    if (ws != null)
+                    {
+                        int num = Mathf.FloorToInt((x + 8640f) * 16f);
+                        int num2 = Mathf.FloorToInt((z + 8640f) * 16f);
+                        int ix = Mathf.Clamp(num >> 8, 0, 1080);
+                        int iz = Mathf.Clamp(num2 >> 8, 0, 1080);
+                        int idx = iz * 1081 + ix;
+                        int h = 0;
+                        WaterSimulation.Cell[] cells = ws.BeginRead();
+                        try { h = cells[idx].m_height; }
+                        finally { ws.EndRead(); }
+                        if (h != 0)
+                        {
+                            ushort[] bh = tm.BlockHeights;
+                            if (bh != null && idx < bh.Length)
+                            {
+                                float surf = (bh[idx] + h) * (1f / 64f);
+                                if (terrainY < surf - 0.005f) return true;
+                            }
+                        }
+                    }
+                }
+                catch { }
+
+                // Global sea-level fallback (terrain below sea level is always submerged).
+                try
+                {
+                    if (tm.WaterSimulation != null && terrainY <= tm.WaterSimulation.m_currentSeaLevel + 0.05f)
+                        return true;
+                }
+                catch { }
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>Checks the vehicle's placement footprint (center + 8 perimeter samples) for water.</summary>
+        private static bool FootprintHasWater(float x, float z, float terrainY, Vector3 forward,
+            float halfLength, float halfWidth, float yawOffsetDeg)
+        {
+            if (IsWaterAt(x, z, terrainY)) return true;
+            if (halfLength <= 0.01f && halfWidth <= 0.01f) return false;
+
+            Vector3 f = forward; f.y = 0f;
+            if (f.sqrMagnitude < 0.0001f) f = Vector3.forward;
+            f.Normalize();
+            if (Mathf.Abs(yawOffsetDeg) > 0.01f)
+                f = Quaternion.AngleAxis(yawOffsetDeg, Vector3.up) * f;
+            Vector3 r = new Vector3(f.z, 0f, -f.x);
+            float lz = Mathf.Max(0.2f, halfLength * 0.88f);
+            float lx = Mathf.Max(0.15f, halfWidth * 0.88f);
+            for (int sz = -1; sz <= 1; sz++)
+            {
+                for (int sx = -1; sx <= 1; sx++)
+                {
+                    if (sx == 0 && sz == 0) continue;
+                    float px = x + f.x * (sz * lz) + r.x * (sx * lx);
+                    float pz = z + f.z * (sz * lz) + r.z * (sx * lx);
+                    float py = SampleTerrainY(px, pz, terrainY);
+                    if (IsWaterAt(px, pz, py)) return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
         /// Mouse-picked spawn query used by the placement mode:
         ///  * road surface under the cursor -> snapped to the nearest driving-lane centre, heading along the lane;
         ///  * terrain under the cursor -> exact terrain point (no nearby-road magnetic pull);
         ///  * closer building, or terrain under water -> invalid (red ghost, confirmation refused);
         ///  * nothing hit (sky / outside map) -> invalid.
         /// </summary>
-        public static SpawnSpot QuerySpawnSpot(Ray ray, Vector3 preferredForward)
+        public static SpawnSpot QuerySpawnSpot(Ray ray, Vector3 preferredForward,
+            float halfLength = 0f, float halfWidth = 0f, float yawOffsetDeg = 0f)
         {
             SpawnSpot spot = new SpawnSpot();
             spot.reason = 3;
@@ -1215,19 +1310,23 @@ namespace CityHorizon
                 // Terrain hit
                 Vector3 hp = output.m_hitPos;
                 float ty = SampleTerrainY(hp.x, hp.z, hp.y);
-                float water = float.NegativeInfinity;
-                try
-                {
-                    TerrainManager tm = Singleton<TerrainManager>.instance;
-                    if (tm != null && tm.WaterSimulation != null) water = tm.WaterSimulation.m_currentSeaLevel;
-                }
-                catch { }
-                if (ty <= water + 0.05f)
+                if (FootprintHasWater(hp.x, hp.z, ty, spot.dir, halfLength, halfWidth, yawOffsetDeg))
                 {
                     spot.valid = false;
                     spot.reason = 1;
                     spot.hasRaw = true;
-                    spot.pos = new Vector3(hp.x, Mathf.Max(ty, water), hp.z);
+                    float surfY = ty;
+                    try
+                    {
+                        TerrainManager twm = Singleton<TerrainManager>.instance;
+                        if (twm != null && twm.WaterSimulation != null)
+                        {
+                            float wl = twm.HasWater(new Vector2(hp.x, hp.z)) ? twm.WaterLevel(new Vector2(hp.x, hp.z)) : 0f;
+                            surfY = Mathf.Max(ty, Mathf.Max(wl, twm.WaterSimulation.m_currentSeaLevel));
+                        }
+                    }
+                    catch { }
+                    spot.pos = new Vector3(hp.x, surfY, hp.z);
                     spot.rawPos = spot.pos;
                     return spot;
                 }

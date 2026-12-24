@@ -189,7 +189,10 @@ namespace CityHorizon
 
                 Vector3 mp = Input.mousePosition;
                 Ray ray = cam.ScreenPointToRay(new Vector3(mp.x, mp.y, 0f));
-                GameBridge.SpawnSpot spot = GameBridge.QuerySpawnSpot(ray, pref);
+                GameBridge.SpawnSpot spot = GameBridge.QuerySpawnSpot(ray, pref,
+                    Spec != null ? Spec.HalfLength : 0f,
+                    Spec != null ? Spec.HalfWidth : 0f,
+                    YawOffsetDeg);
                 HasSpot = spot.hasRaw;
                 Valid = spot.valid;
                 OnRoad = spot.onRoad;
