@@ -17,6 +17,14 @@ namespace CityHorizon
         public float RedlineRpm;
         public string GearText = "D1";
         public string ViewName = "";
+
+        // Spawn placement mode
+        public bool Placing;
+        public bool PlaceHasSpot;
+        public bool PlaceValid;
+        public bool PlaceOnRoad;
+        public int PlaceReason;
+        public float PlaceYawOffset;
     }
 
     /// <summary>IMGUI front-end: garage panel (F9), settings panel (F10), driving HUD, toasts and idle hint.</summary>
@@ -340,6 +348,7 @@ namespace CityHorizon
                     if (GarageOpen) DrawGarage(s);
                     else if (SettingsOpen) DrawSettings(s);
                     else if (hud != null && hud.Driving) DrawHud(s, hud);
+                    else if (hud != null && hud.Placing) DrawPlacementHint(s, hud);
                     else DrawIdleHint(s);
                 }
                 finally
@@ -374,6 +383,49 @@ namespace CityHorizon
             GUI.DrawTexture(r, m_texPanel);
             GUI.DrawTexture(new Rect(r.x, r.y, 4f, r.height), m_texAccent);
             GUI.Label(new Rect(r.x + 16f, r.y, w - 20f, r.height), text, m_lblSmall);
+        }
+
+        // ------------------------------------------------------------ Spawn placement overlay
+        private void DrawPlacementHint(ModSettings s, HudData h)
+        {
+            string title = I18n.T("选点召唤：左键确认 · Esc / 右键取消 · Q / E 旋转车头",
+                                  "Place vehicle: LMB confirm · Esc / RMB cancel · Q / E rotate");
+            string status;
+            Color statusCol = new Color(0.55f, 0.95f, 0.90f);
+            if (!h.PlaceHasSpot)
+            {
+                status = I18n.T("把鼠标移到道路或地面上选择位置", "Move the mouse onto a road or the ground");
+                statusCol = new Color(0.82f, 0.87f, 0.88f);
+            }
+            else if (!h.PlaceValid)
+            {
+                if (h.PlaceReason == 1) status = I18n.T("此处无法召唤：水面", "Cannot spawn here: water");
+                else if (h.PlaceReason == 2) status = I18n.T("此处无法召唤：建筑物", "Cannot spawn here: building");
+                else status = I18n.T("此处无法召唤", "Cannot spawn here");
+                statusCol = new Color(0.96f, 0.45f, 0.38f);
+            }
+            else if (h.PlaceOnRoad)
+            {
+                status = I18n.T("道路 · 自动吸附车道中心", "Road · snapping to lane centre");
+            }
+            else
+            {
+                status = I18n.T("地面", "Ground");
+            }
+            string yaw = string.Format(I18n.T("车头偏移 {0:+0;-0;0}°", "Heading {0:+0;-0;0}°"), h.PlaceYawOffset);
+
+            float w = Mathf.Min(m_vw - 40f, 720f);
+            float ph = 62f;
+            Rect r = new Rect((m_vw - w) * 0.5f, m_vh - 132f, w, ph);
+            GUI.DrawTexture(r, m_texPanel);
+            GUI.DrawTexture(new Rect(r.x, r.y, 4f, ph), m_texAccent);
+            GUI.Label(new Rect(r.x + 18f, r.y + 6f, w - 30f, 24f), title, m_lblSmall);
+            Color old = GUI.contentColor;
+            GUI.contentColor = statusCol;
+            GUI.Label(new Rect(r.x + 18f, r.y + 30f, w - 180f, 24f), status, m_lbl);
+            GUI.contentColor = new Color(0.72f, 0.80f, 0.82f);
+            GUI.Label(new Rect(r.x + w - 154f, r.y + 30f, 140f, 24f), yaw, m_lblSmall);
+            GUI.contentColor = old;
         }
 
         // ------------------------------------------------------------ HUD
@@ -540,9 +592,8 @@ namespace CityHorizon
                 : string.Format(I18n.T("共 {0} 辆可用道路载具 · 显示 {1} 辆", "{0} road vehicles available · {1} shown"), m_entries.Count, m_filteredCount);
             GUI.Label(new Rect(px + 26f, py + 114f, pw - 52f, 20f), countText, m_lblSmall);
             GUI.Label(new Rect(px + 26f, py + 132f, pw - 52f, 18f),
-                string.Format(I18n.T("车辆会出现在当前镜头中心的地面/道路上，按 {0} 下车后原版城市照常运行。",
-                                     "The car spawns at the ground/road at the center of the camera. Press {0} to exit."),
-                    GameKeys.Display(GameKeys.Get(s, GameAction.ExitVehicle))),
+                I18n.T("点击「选择位置」后在地图上用鼠标指定召唤点：左键确认、Esc/右键取消、Q/E 转车头；道路会自动吸附车道。",
+                       "Click \"Place\", then pick the spot on the map with the mouse: LMB confirm, Esc/RMB cancel, Q/E rotate. Roads snap to lanes."),
                 m_lblTiny);
 
             // List
@@ -591,7 +642,7 @@ namespace CityHorizon
                     GUI.Label(new Rect(rr.x + listW - 330f, rr.y, 130f, rowH), VehicleCatalog.ClassName(e.Class), m_lblDim);
                     if (last)
                         GUI.Label(new Rect(rr.x + listW - 210f, rr.y, 96f, rowH), I18n.T("上次驾驶", "Last used"), m_lblSmall);
-                    if (GUI.Button(new Rect(rr.x + rr.width - 112f, rr.y + 7f, 100f, 30f), I18n.T("召唤并驾驶", "Drive"), m_btnAccentSmall))
+                    if (GUI.Button(new Rect(rr.x + rr.width - 112f, rr.y + 7f, 100f, 30f), I18n.T("选择位置", "Place"), m_btnAccentSmall))
                     {
                         VehicleEntry chosen = e;
                         GUI.EndScrollView();
@@ -716,6 +767,27 @@ namespace CityHorizon
                     }
                 }
                 y += 74f;
+                y = Section(y, I18n.T("退出驾驶后的视角", "Camera after exiting"));
+                GUI.Label(new Rect(0f, y, 300f, 32f), I18n.T("下车镜头", "On exit"), m_lbl);
+                string[] exitNames = {
+                    I18n.T("恢复原位", "Restore original"),
+                    I18n.T("原地 · 地图镜头", "Stay · Map camera"),
+                    I18n.T("原地 · 贴近驾驶", "Stay · Driving-like")
+                };
+                for (int i = 0; i < 3; i++)
+                {
+                    if (GUI.Button(new Rect(330f + i * 178f, y, 172f, 28f), exitNames[i], s.ExitViewMode == i ? m_btnAccentSmall : m_btnSmall))
+                    {
+                        s.ExitViewMode = i;
+                        s.Dirty = true;
+                    }
+                }
+                y += 32f;
+                GUI.Label(new Rect(0f, y, rowW, 20f),
+                    I18n.T("下车时镜头约 0.45 秒平滑过渡到所选视角；座驾会淡出消失。",
+                           "The camera blends for ~0.45 s to the chosen view; the car fades out."),
+                    m_lblTiny);
+                y += 26f;
                 Slider(rowW, ref y, I18n.T("座舱视场角 FOV", "Cockpit FOV"), I18n.T("座舱第一人称的纵向视野角度", "Vertical field of view in cockpit"), ref s.CockpitFov, 45f, 105f, "0", "°", s);
                 Slider(rowW, ref y, I18n.T("外部视角 FOV", "Exterior FOV"), I18n.T("引擎盖/保险杠/追尾/车顶等外部视角的基础纵向视野", "Base vertical FOV for hood, bumper, chase, roof and other exterior views"), ref s.ExternalFov, 45f, 100f, "0", "°", s);
                 Slider(rowW, ref y, I18n.T("追尾距离", "Chase distance"), I18n.T("追尾、航拍、侧拍、环绕的距离倍率", "Distance multiplier for chase, drone, side and orbit views"), ref s.ChaseDistance, 0.7f, 1.5f, "0.00", "x", s);

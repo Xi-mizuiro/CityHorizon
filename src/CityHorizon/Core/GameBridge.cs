@@ -17,6 +17,17 @@ namespace CityHorizon
             }
         }
 
+        public struct SpawnSpot
+        {
+            public bool valid;
+            public bool onRoad;
+            public int reason;      // 0 ok, 1 water, 2 building, 3 no hit
+            public Vector3 pos;     // valid spawn point (ground/lane height)
+            public Vector3 dir;     // horizontal vehicle forward
+            public bool hasRaw;     // a hit position exists even when invalid (for the red ghost)
+            public Vector3 rawPos;
+        }
+
         private struct SurfaceHit
         {
             public bool onRoad;
@@ -1113,6 +1124,126 @@ namespace CityHorizon
             // Looking at the sky or ray failed: fall back to terrain under the view center.
             Vector3 aim = GetViewGroundPoint(cam, camFallbackPos.y);
             return FindGroundRoadNear(aim, pref, out onRoad, out roadForward);
+        }
+
+        /// <summary>
+        /// Mouse-picked spawn query used by the placement mode:
+        ///  * road surface under the cursor -> snapped to the nearest driving-lane centre, heading along the lane;
+        ///  * terrain under the cursor -> exact terrain point (no nearby-road magnetic pull);
+        ///  * closer building, or terrain under water -> invalid (red ghost, confirmation refused);
+        ///  * nothing hit (sky / outside map) -> invalid.
+        /// </summary>
+        public static SpawnSpot QuerySpawnSpot(Ray ray, Vector3 preferredForward)
+        {
+            SpawnSpot spot = new SpawnSpot();
+            spot.reason = 3;
+            spot.dir = preferredForward;
+            spot.dir.y = 0f;
+            if (spot.dir.sqrMagnitude < 0.0001f) spot.dir = Vector3.forward;
+            spot.dir.Normalize();
+
+            try
+            {
+                ToolBase.RaycastOutput output;
+                ToolBase.RaycastInput input = new ToolBase.RaycastInput(ray, 8000f);
+                input.m_ignoreTerrain = false;
+                input.m_netService = GroundRoadService();
+                input.m_netService2 = NoneService();
+                input.m_ignoreNodeFlags = NetNode.Flags.Deleted | NetNode.Flags.Collapsed;
+                input.m_ignoreSegmentFlags = NetSegment.Flags.Deleted | NetSegment.Flags.Collapsed | NetSegment.Flags.Flooded;
+
+                bool surfaceHit = RayHelper.Cast(input, out output);
+                float surfaceDist = surfaceHit ? Vector3.Distance(ray.origin, output.m_hitPos) : float.MaxValue;
+
+                // Buildings are cast separately: ToolBase biases terrain hits by +100 m, which
+                // would let a building behind a slope win over the ground the cursor is on.
+                try
+                {
+                    ToolBase.RaycastOutput bOut;
+                    ToolBase.RaycastInput bIn = new ToolBase.RaycastInput(ray, 8000f);
+                    bIn.m_ignoreTerrain = true;
+                    bIn.m_netService = NoneService();
+                    bIn.m_netService2 = NoneService();
+                    bIn.m_buildingService = AllLayersService();
+                    bIn.m_ignoreBuildingFlags = Building.Flags.Deleted;
+                    if (RayHelper.Cast(bIn, out bOut) && bOut.m_building != 0)
+                    {
+                        float bDist = Vector3.Distance(ray.origin, bOut.m_hitPos);
+                        if (!surfaceHit || bDist < surfaceDist - 0.05f)
+                        {
+                            spot.valid = false;
+                            spot.reason = 2;
+                            spot.hasRaw = true;
+                            spot.rawPos = bOut.m_hitPos;
+                            return spot;
+                        }
+                    }
+                }
+                catch { }
+
+                if (!surfaceHit)
+                {
+                    spot.reason = 3;
+                    return spot;
+                }
+
+                if (output.m_netSegment != 0 || output.m_netNode != 0)
+                {
+                    Vector3 pos, dir;
+                    if (TrySnapSpawnToLane(output.m_netSegment, output.m_netNode, output.m_hitPos, spot.dir, out pos, out dir))
+                    {
+                        spot.valid = true;
+                        spot.onRoad = true;
+                        spot.reason = 0;
+                        spot.pos = pos;
+                        spot.rawPos = pos;
+                        spot.hasRaw = true;
+                        dir.y = 0f;
+                        if (dir.sqrMagnitude > 0.01f) spot.dir = dir.normalized;
+                        return spot;
+                    }
+                    spot.valid = true;
+                    spot.onRoad = true;
+                    spot.reason = 0;
+                    spot.pos = output.m_hitPos;
+                    spot.rawPos = output.m_hitPos;
+                    spot.hasRaw = true;
+                    if (output.m_netSegment != 0) spot.dir = SegmentForward(output.m_netSegment, spot.dir);
+                    return spot;
+                }
+
+                // Terrain hit
+                Vector3 hp = output.m_hitPos;
+                float ty = SampleTerrainY(hp.x, hp.z, hp.y);
+                float water = float.NegativeInfinity;
+                try
+                {
+                    TerrainManager tm = Singleton<TerrainManager>.instance;
+                    if (tm != null && tm.WaterSimulation != null) water = tm.WaterSimulation.m_currentSeaLevel;
+                }
+                catch { }
+                if (ty <= water + 0.05f)
+                {
+                    spot.valid = false;
+                    spot.reason = 1;
+                    spot.hasRaw = true;
+                    spot.pos = new Vector3(hp.x, Mathf.Max(ty, water), hp.z);
+                    spot.rawPos = spot.pos;
+                    return spot;
+                }
+                spot.valid = true;
+                spot.onRoad = false;
+                spot.reason = 0;
+                spot.pos = new Vector3(hp.x, ty, hp.z);
+                spot.rawPos = spot.pos;
+                spot.hasRaw = true;
+                return spot;
+            }
+            catch (Exception e)
+            {
+                CHLog.WarnOnce("QuerySpawnSpot", "Spawn query failed: " + e.Message);
+                return spot;
+            }
         }
 
         private static Vector3 FindGroundRoadNear(Vector3 groundPoint, Vector3 pref, out bool onRoad, out Vector3 roadForward)

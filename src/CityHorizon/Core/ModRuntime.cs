@@ -80,10 +80,16 @@ namespace CityHorizon
         private readonly GroundInfo m_ground = new GroundInfo();
         private readonly ObstacleScan m_scan = new ObstacleScan();
         private readonly HudData m_hud = new HudData();
+        private readonly SpawnPlacer m_placer = new SpawnPlacer();
 
         private PlayerVehicle m_vehicle;
         private VehicleMeshRenderer m_vehicleRenderer;
+        private VehicleMeshRenderer m_fadeRenderer;
+        private GameObject m_fadeRoot;
         private bool m_driving;
+        private bool m_placeRmbDown;
+        private Vector3 m_placeRmbPos;
+        private float m_placeRmbTime;
         private float m_flipTimer;
         private float m_lastDt;
         private DriveInput m_lastInput = new DriveInput();
@@ -146,7 +152,7 @@ namespace CityHorizon
                 // grace frame so the closing key press itself cannot reach UIInput either.
                 try
                 {
-                    bool active = ready && (m_driving || m_ui.GarageOpen || m_ui.SettingsOpen || m_ui.CapturingKey);
+                    bool active = ready && (m_driving || m_ui.GarageOpen || m_ui.SettingsOpen || m_ui.CapturingKey || m_placer.Active);
                     if (active)
                     {
                         VanillaKeyGuard.SuppressFrame();
@@ -175,7 +181,7 @@ namespace CityHorizon
 
                 if (!ready)
                 {
-                    if (m_driving || m_ui.GarageOpen || m_ui.SettingsOpen)
+                    if (m_driving || m_ui.GarageOpen || m_ui.SettingsOpen || m_placer.Active || m_fadeRenderer != null)
                         CleanupAll();
                     return;
                 }
@@ -202,6 +208,11 @@ namespace CityHorizon
                         m_ui.CancelCapture();
                         return;
                     }
+                    if (m_placer.Active)
+                    {
+                        CancelPlacement();
+                        return;
+                    }
                     if (m_ui.GarageOpen)
                     {
                         m_ui.CloseGarage();
@@ -221,6 +232,13 @@ namespace CityHorizon
                         ApplyCursorState();
                         return;
                     }
+                }
+
+                // ---- Spawn placement mode: mouse picks the spot, LMB confirms, Esc / RMB-click cancels ----
+                if (m_placer.Active)
+                {
+                    UpdatePlacement(rawDt);
+                    return;
                 }
 
                 bool searchBlocked = m_ui.GarageOpen && m_ui.SearchFocused;
@@ -337,11 +355,39 @@ namespace CityHorizon
                 // Runs after every Update but before CameraController.LateUpdate: while one of
                 // our panels is open the base-game camera must not react to the mouse wheel.
                 UIPanelGuard.SuppressWorldScroll(m_ui.GarageOpen || m_ui.SettingsOpen);
-                if (!m_driving || m_vehicle == null) return;
-                bool panel = m_ui.GarageOpen || m_ui.SettingsOpen;
-                m_camera.Apply(m_vehicle, m_lastInput, S, Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f), panel);
-                if (m_vehicleRenderer != null && m_camera.Cam != null && m_camera.ViewMode != DriveCamera.ViewCockpit)
-                    m_vehicleRenderer.Draw(m_camera.Cam);
+                float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f);
+
+                // Smooth hand-back of the camera after leaving the vehicle (also runs while
+                // m_driving is already false).
+                m_camera.TickExitTransition(dt);
+
+                if (m_driving && m_vehicle != null)
+                {
+                    bool panel = m_ui.GarageOpen || m_ui.SettingsOpen;
+                    m_camera.Apply(m_vehicle, m_lastInput, S, dt, panel);
+                    if (m_vehicleRenderer != null && m_camera.Cam != null && m_camera.ViewMode != DriveCamera.ViewCockpit)
+                        m_vehicleRenderer.Draw(m_camera.Cam);
+                }
+
+                if (m_placer.Active)
+                {
+                    // Refresh against the newest map camera without advancing the Q/E timer twice.
+                    m_placer.Tick(0f);
+                    m_placer.Draw();
+                }
+
+                if (m_fadeRenderer != null)
+                {
+                    bool alive = m_fadeRenderer.AdvanceFade(dt);
+                    m_fadeRenderer.Draw(null);
+                    if (!alive)
+                    {
+                        GameObject dead = m_fadeRoot;
+                        m_fadeRoot = null;
+                        m_fadeRenderer = null;
+                        if (dead != null) UnityEngine.Object.Destroy(dead);
+                    }
+                }
             }
             catch (Exception e)
             {
@@ -356,6 +402,15 @@ namespace CityHorizon
                 if (!GameBridge.IsGameReady() && !m_driving) return;
                 if (!m_uiHooked) HookUi();
                 m_hud.Driving = m_driving && m_vehicle != null;
+                m_hud.Placing = m_placer.Active;
+                if (m_placer.Active)
+                {
+                    m_hud.PlaceHasSpot = m_placer.HasSpot;
+                    m_hud.PlaceValid = m_placer.Valid;
+                    m_hud.PlaceOnRoad = m_placer.OnRoad;
+                    m_hud.PlaceReason = m_placer.Reason;
+                    m_hud.PlaceYawOffset = m_placer.YawOffsetDeg;
+                }
                 if (m_hud.Driving)
                 {
                     PlayerVehicle v = m_vehicle;
@@ -403,13 +458,116 @@ namespace CityHorizon
                 m_ui.SetToast(I18n.T("无效的车型", "Invalid vehicle"));
                 return false;
             }
-            if (m_driving) ExitDrive(false);
-            bool ok = EnterDrive(entry);
-            if (ok) m_ui.CloseGarage();
-            return ok;
+            string err;
+            VehicleSpec spec = VehicleSpec.FromInfo(entry.Info, out err);
+            if (spec == null)
+            {
+                m_ui.SetToast(I18n.T("无法适配该车型：", "Cannot adapt vehicle: ") + err, 3.0f);
+                return false;
+            }
+            if (m_driving) ExitDrive(false, false);
+            if (m_placer.Active) m_placer.Dispose();
+            if (!m_placer.Begin(entry, out err))
+            {
+                m_ui.SetToast(I18n.T("无法开始选点：", "Cannot start placement: ") + err, 3.0f);
+                return false;
+            }
+            m_placeRmbDown = false;
+            m_ui.CloseGarage();
+            m_ui.SetToast(string.Format(
+                I18n.T("选点召唤 {0}：在地图上移动鼠标 · 左键确认 · Esc/右键取消 · Q/E 旋转车头",
+                       "Place {0}: move mouse on the map · LMB confirm · Esc/RMB cancel · Q/E rotate"),
+                spec.LocalName), 4.0f);
+            ApplyCursorState();
+            return true;
+        }
+
+        private static bool PointerOverVanillaUi()
+        {
+            try
+            {
+                ToolManager tm = Singleton<ToolManager>.instance;
+                if (tm != null && tm.m_properties != null && tm.m_properties.IsInsideUI) return true;
+            }
+            catch { }
+            return false;
+        }
+
+        private void UpdatePlacement(float dt)
+        {
+            m_placer.Tick(dt);
+            bool overUi = PointerOverVanillaUi();
+
+            // RMB click (no drag) cancels; RMB drag is left alone so the map camera can rotate.
+            if (Input.GetMouseButtonDown(1) && !overUi)
+            {
+                m_placeRmbDown = true;
+                m_placeRmbPos = Input.mousePosition;
+                m_placeRmbTime = Time.unscaledTime;
+            }
+            if (m_placeRmbDown)
+            {
+                if (Input.GetMouseButtonUp(1))
+                {
+                    m_placeRmbDown = false;
+                    Vector3 dp = Input.mousePosition - m_placeRmbPos;
+                    if (!overUi && dp.sqrMagnitude < 8f * 8f && Time.unscaledTime - m_placeRmbTime < 0.45f)
+                    {
+                        CancelPlacement();
+                        return;
+                    }
+                }
+                else if (!Input.GetMouseButton(1))
+                {
+                    m_placeRmbDown = false;
+                }
+            }
+
+            if (Input.GetMouseButtonDown(0) && !overUi)
+            {
+                if (m_placer.Valid) ConfirmPlacement();
+                else
+                {
+                    string msg = m_placer.Reason == 1 ? I18n.T("此处无法召唤：水面", "Cannot spawn here: water")
+                        : m_placer.Reason == 2 ? I18n.T("此处无法召唤：建筑物", "Cannot spawn here: building")
+                        : I18n.T("请把鼠标移到道路或地面上", "Point at a road or the ground");
+                    m_ui.SetToast(msg, 1.4f);
+                }
+                return;
+            }
+            ApplyCursorState();
+        }
+
+        private void ConfirmPlacement()
+        {
+            if (!m_placer.Active || !m_placer.Valid) return;
+            VehicleEntry entry = m_placer.Entry;
+            Vector3 ground = m_placer.Pos;
+            Quaternion rot = m_placer.Rot;
+            bool spotOnRoad = m_placer.OnRoad;
+            m_placer.Dispose();
+            m_placeRmbDown = false;
+            bool ok = EnterDrive(entry, true, ground, rot, spotOnRoad);
+            if (!ok) m_ui.OpenGarage();
+            ApplyCursorState();
+        }
+
+        private void CancelPlacement()
+        {
+            if (!m_placer.Active) return;
+            m_placer.Dispose();
+            m_placeRmbDown = false;
+            m_ui.OpenGarage();
+            m_ui.SetToast(I18n.T("已取消选点", "Placement cancelled"), 1.4f);
+            ApplyCursorState();
         }
 
         private bool EnterDrive(VehicleEntry entry)
+        {
+            return EnterDrive(entry, false, Vector3.zero, Quaternion.identity, false);
+        }
+
+        private bool EnterDrive(VehicleEntry entry, bool hasSpot, Vector3 spotGround, Quaternion spotRot, bool spotOnRoad)
         {
             string err;
             VehicleSpec spec = VehicleSpec.FromInfo(entry.Info, out err);
@@ -419,46 +577,58 @@ namespace CityHorizon
                 return false;
             }
 
-            Camera viewCam = null;
-            Vector3 camPos = Vector3.zero;
-            Vector3 camFwd = Vector3.forward;
-            try
+            Vector3 spawnPos;
+            Quaternion spawnRot;
+            if (hasSpot)
             {
-                CameraController cc = ToolsModifierControl.cameraController;
-                if (cc != null)
+                spawnPos = new Vector3(spotGround.x, spotGround.y + 0.12f, spotGround.z);
+                spawnRot = spotRot;
+                CHLog.Info(string.Format("Spawn(place): pos={0} onRoad={1} heading={2}",
+                    spawnPos, spotOnRoad, spotRot * Vector3.forward));
+            }
+            else
+            {
+                Camera viewCam = null;
+                Vector3 camPos = Vector3.zero;
+                Vector3 camFwd = Vector3.forward;
+                try
                 {
-                    camPos = cc.m_currentPosition;
-                    if (cc.m_camera != null)
+                    CameraController cc = ToolsModifierControl.cameraController;
+                    if (cc != null)
                     {
-                        viewCam = cc.m_camera;
+                        camPos = cc.m_currentPosition;
+                        if (cc.m_camera != null)
+                        {
+                            viewCam = cc.m_camera;
+                            camFwd = viewCam.transform.forward;
+                        }
+                    }
+                    if (viewCam == null && Camera.main != null)
+                    {
+                        viewCam = Camera.main;
+                        camPos = viewCam.transform.position;
                         camFwd = viewCam.transform.forward;
                     }
                 }
-                if (viewCam == null && Camera.main != null)
+                catch { }
+
+                // Aim at what the camera is looking at (works both at street level and in the zoomed-out map view).
+                Vector3 fwdH = camFwd; fwdH.y = 0f;
+                if (fwdH.sqrMagnitude < 0.0001f)
                 {
-                    viewCam = Camera.main;
-                    camPos = viewCam.transform.position;
-                    camFwd = viewCam.transform.forward;
+                    Vector3 aim = GameBridge.GetViewGroundPoint(viewCam, camPos.y);
+                    fwdH = aim - camPos; fwdH.y = 0f;
                 }
-            }
-            catch { }
+                if (fwdH.sqrMagnitude < 0.0001f) fwdH = Vector3.forward;
+                fwdH.Normalize();
 
-            // Aim at what the camera is looking at (works both at street level and in the zoomed-out map view).
-            Vector3 fwdH = camFwd; fwdH.y = 0f;
-            if (fwdH.sqrMagnitude < 0.0001f)
-            {
-                Vector3 aim = GameBridge.GetViewGroundPoint(viewCam, camPos.y);
-                fwdH = aim - camPos; fwdH.y = 0f;
+                bool onRoad;
+                Vector3 roadForward;
+                Vector3 ground = GameBridge.FindSpawnPoint(viewCam, camPos, fwdH, out onRoad, out roadForward);
+                spawnPos = new Vector3(ground.x, ground.y + 0.12f, ground.z);
+                CHLog.Info(string.Format("Spawn: pos={0} onRoad={1} heading={2}", spawnPos, onRoad, roadForward));
+                spawnRot = Quaternion.LookRotation(roadForward, Vector3.up);
             }
-            if (fwdH.sqrMagnitude < 0.0001f) fwdH = Vector3.forward;
-            fwdH.Normalize();
-
-            bool onRoad;
-            Vector3 roadForward;
-            Vector3 ground = GameBridge.FindSpawnPoint(viewCam, camPos, fwdH, out onRoad, out roadForward);
-            Vector3 spawnPos = new Vector3(ground.x, ground.y + 0.12f, ground.z);
-            CHLog.Info(string.Format("Spawn: pos={0} onRoad={1} heading={2}", spawnPos, onRoad, roadForward));
-            Quaternion spawnRot = Quaternion.LookRotation(roadForward, Vector3.up);
 
             GameObject root = null;
             try
@@ -542,17 +712,53 @@ namespace CityHorizon
             }
         }
 
-        private void ExitDrive(bool showToast)
+        private void ClearFade()
+        {
+            if (m_fadeRoot != null)
+            {
+                try { UnityEngine.Object.Destroy(m_fadeRoot); } catch { }
+            }
+            m_fadeRoot = null;
+            m_fadeRenderer = null;
+        }
+
+        private void ExitDrive(bool showToast, bool animated = true)
         {
             if (!m_driving) return;
             m_driving = false;
-            try { m_camera.Exit(); } catch (Exception e) { CHLog.Error("ExitDrive camera", e); }
+            try
+            {
+                if (animated)
+                {
+                    Vector3 carEnd = m_vehicle != null ? m_vehicle.Position : Vector3.zero;
+                    m_camera.BeginExit(S.ExitViewMode, carEnd, 0.45f);
+                }
+                else
+                {
+                    m_camera.Exit();
+                }
+            }
+            catch (Exception e) { CHLog.Error("ExitDrive camera", e); }
+
             try
             {
                 if (m_vehicle != null && m_vehicle.Root != null)
-                    UnityEngine.Object.Destroy(m_vehicle.Root.gameObject);
+                {
+                    if (animated && m_vehicleRenderer != null)
+                    {
+                        ClearFade();
+                        m_fadeRoot = m_vehicle.Root.gameObject;
+                        m_fadeRenderer = m_vehicleRenderer;
+                        m_fadeRenderer.BeginFadeOut(0.6f);
+                    }
+                    else
+                    {
+                        UnityEngine.Object.Destroy(m_vehicle.Root.gameObject);
+                    }
+                }
             }
-            catch { }
+            catch (Exception e) { CHLog.ErrorOnce("ExitDrive fade", e); }
+
             m_vehicle = null;
             m_vehicleRenderer = null;
             m_input.ResetDriving();
@@ -571,7 +777,10 @@ namespace CityHorizon
         {
             try
             {
-                if (m_driving) ExitDrive(false);
+                if (m_placer.Active) m_placer.Dispose();
+                if (m_driving) ExitDrive(false, false);
+                try { m_camera.Exit(); } catch { }
+                ClearFade();
                 m_ui.CloseAll();
                 try { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; } catch { }
             }
@@ -586,6 +795,7 @@ namespace CityHorizon
             try
             {
                 VanillaKeyGuard.Restore();
+                try { m_placer.Dispose(); } catch { }
                 if (m_driving)
                 {
                     try { m_camera.Exit(); } catch { }
@@ -595,6 +805,8 @@ namespace CityHorizon
                     m_vehicleRenderer = null;
                     m_driving = false;
                 }
+                try { m_camera.Exit(); } catch { }
+                ClearFade();
                 m_ui.CloseAll();
                 try { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; } catch { }
             }

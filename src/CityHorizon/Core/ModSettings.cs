@@ -56,6 +56,11 @@ namespace CityHorizon
         public float SeatOffsetZ = 0f;
         public float CockpitScale = 1.0f;
         public bool HideHud = false;
+        // What the map camera does when leaving the vehicle:
+        // 0 = restore the pre-drive map position (original behaviour)
+        // 1 = stay at the car's end position, keeping the pre-drive map angle/zoom
+        // 2 = stay at the car's end position, matching the last driving frame's heading/pitch as closely as the map camera allows
+        public int ExitViewMode = 0;
 
         // ---- Misc ----
         public int Language = 0; // 0 auto, 1 中文, 2 English
@@ -163,6 +168,7 @@ namespace CityHorizon
             SeatOffsetY = Clamp(SeatOffsetY, -0.35f, 0.35f, 0f);
             SeatOffsetZ = Clamp(SeatOffsetZ, -0.6f, 0.6f, 0f);
             CockpitScale = Clamp(CockpitScale, 0.65f, 1.4f, 1.0f);
+            if (ExitViewMode < 0 || ExitViewMode > 2) ExitViewMode = 0;
             if (Language < 0 || Language > 2) Language = 0;
         }
 
@@ -238,6 +244,7 @@ namespace CityHorizon
             SeatOffsetZ = d.SeatOffsetZ;
             CockpitScale = d.CockpitScale;
             HideHud = d.HideHud;
+            ExitViewMode = d.ExitViewMode;
             Dirty = true;
         }
     }

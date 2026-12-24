@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Reflection;
 using ColossalFramework;
 using ColossalFramework.UI;
 using UnityEngine;
@@ -73,6 +74,16 @@ namespace CityHorizon
         private float m_savedShadow = 200f;
         private Vector3 m_savedPos;
         private Quaternion m_savedRot;
+
+        // Smooth hand-back to the vanilla map camera (exit animation).
+        private bool m_transitioning;
+        private float m_exitT;
+        private float m_exitDuration = 0.45f;
+        private Vector3 m_exitFromPos, m_exitToPos;
+        private Quaternion m_exitFromRot, m_exitToRot;
+        private float m_exitFromFov, m_exitToFov;
+        private float m_exitFromNear, m_exitToNear;
+        private float m_exitFromFar, m_exitToFar;
 
         private bool m_savedNotif, m_savedBorders, m_savedDistrict, m_savedRoadNames;
         private bool m_savedTutorial, m_savedDisaster, m_savedProp;
@@ -227,6 +238,11 @@ namespace CityHorizon
 
         public void Enter(PlayerVehicle v, ModSettings s)
         {
+            if (m_transitioning)
+            {
+                // A new drive started while the exit blend was still running: finish it instantly.
+                try { Exit(); } catch { }
+            }
             if (m_active) Exit();
             if (v == null || v.Root == null) return;
             try
@@ -311,38 +327,130 @@ namespace CityHorizon
             }
         }
 
-        public void Exit()
+        /// <summary>
+        /// Starts the smooth hand-back to the vanilla map camera. The actual per-frame blend is
+        /// driven by <see cref="TickExitTransition"/> from EarlyLateUpdate until it finishes.
+        /// exitMode: 0 restore pre-drive map camera, 1 stay at car end (map angle/zoom),
+        /// 2 stay at car end (heading/pitch close to the last driving frame).
+        /// </summary>
+        public void BeginExit(int exitMode, Vector3 carEndPos, float duration)
         {
-            if (!m_active) return;
+            if (!m_active || m_cam == null) { Exit(); return; }
             m_active = false;
             try
             {
-                if (m_cockpit != null && m_cockpit.Root != null)
-                    UnityEngine.Object.Destroy(m_cockpit.Root);
-                m_cockpit = null;
+                DestroyCockpit();
 
-                try { if (m_tilt != null) m_tilt.enabled = m_savedTiltEnabled; } catch { }
-                try { if (m_dof != null) m_dof.enabled = m_savedDofEnabled; } catch { }
+                m_exitFromPos = m_cam.transform.position;
+                m_exitFromRot = m_cam.transform.rotation;
+                m_exitFromFov = m_cam.fieldOfView;
+                m_exitFromNear = m_cam.nearClipPlane;
+                m_exitFromFar = m_cam.farClipPlane;
+                m_exitToNear = m_savedNear;
+                m_exitToFar = m_savedFar;
+                m_exitToFov = m_savedFov;
 
-                if (m_cam != null)
+                if (exitMode == 1 || exitMode == 2)
+                    ConfigureGameCameraForEnd(exitMode, carEndPos, out m_exitToPos, out m_exitToRot);
+                else
                 {
-                    m_cam.fieldOfView = m_savedFov;
-                    m_cam.nearClipPlane = m_savedNear;
-                    m_cam.farClipPlane = m_savedFar;
-                    m_cam.transform.position = m_savedPos;
-                    m_cam.transform.rotation = m_savedRot;
-                    try { m_cam.rect = m_savedRect; } catch { }
+                    m_exitToPos = m_savedPos;
+                    m_exitToRot = m_savedRot;
                 }
-                try { if (Camera.main != null) Camera.main.rect = m_savedRect; } catch { }
-                try { QualitySettings.shadowDistance = m_savedShadow; } catch { }
-                HideGameUi(false);
-                try { if (m_gameCam != null) m_gameCam.enabled = true; } catch { }
-                try { FPSCameraCompat.ResumeIfSuspended(); } catch { }
 
-                if (m_savedCursorState)
+                // Freeze the vanilla controller while we blend the lens ourselves.
+                try { if (m_gameCam != null) m_gameCam.enabled = false; } catch { }
+
+                m_exitT = 0f;
+                m_exitDuration = Mathf.Max(0.05f, duration);
+                m_transitioning = true;
+            }
+            catch (Exception e)
+            {
+                CHLog.Error("DriveCamera.BeginExit failed", e);
+                m_transitioning = false;
+                Exit();
+            }
+        }
+
+        /// <summary>Advances the exit blend. Returns true while the transition is still running.</summary>
+        public bool TickExitTransition(float dt)
+        {
+            if (!m_transitioning) return false;
+            if (m_cam == null)
+            {
+                m_transitioning = false;
+                ClearExitRefs();
+                return false;
+            }
+            if (dt <= 0f) dt = 0.016f;
+            if (dt > 0.1f) dt = 0.1f;
+            try
+            {
+                m_exitT += dt / m_exitDuration;
+                float t = Mathf.Clamp01(m_exitT);
+                float e = t * t * (3f - 2f * t); // smoothstep ease-in-out
+                m_cam.transform.position = Vector3.Lerp(m_exitFromPos, m_exitToPos, e);
+                m_cam.transform.rotation = Quaternion.Slerp(m_exitFromRot, m_exitToRot, e);
+                m_cam.fieldOfView = Mathf.Lerp(m_exitFromFov, m_exitToFov, e);
+                m_cam.nearClipPlane = Mathf.Lerp(m_exitFromNear, m_exitToNear, e);
+                m_cam.farClipPlane = Mathf.Lerp(m_exitFromFar, m_exitToFar, e);
+
+                if (m_exitT >= 1f)
                 {
-                    Cursor.visible = m_savedCursorVisible;
-                    Cursor.lockState = m_savedCursorLock;
+                    m_cam.transform.position = m_exitToPos;
+                    m_cam.transform.rotation = m_exitToRot;
+                    m_cam.fieldOfView = m_exitToFov;
+                    m_cam.nearClipPlane = m_exitToNear;
+                    m_cam.farClipPlane = m_exitToFar;
+                    m_transitioning = false;
+                    FinishExitRestore();
+                    ClearExitRefs();
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception e)
+            {
+                CHLog.Error("DriveCamera.TickExitTransition failed", e);
+                m_transitioning = false;
+                try { FinishExitRestore(); } catch { }
+                ClearExitRefs();
+                return false;
+            }
+        }
+
+        public void Exit()
+        {
+            if (!m_active && !m_transitioning) return;
+            m_active = false;
+            try
+            {
+                DestroyCockpit();
+                if (m_transitioning)
+                {
+                    if (m_cam != null)
+                    {
+                        m_cam.fieldOfView = m_exitToFov;
+                        m_cam.nearClipPlane = m_exitToNear;
+                        m_cam.farClipPlane = m_exitToFar;
+                        m_cam.transform.position = m_exitToPos;
+                        m_cam.transform.rotation = m_exitToRot;
+                    }
+                    m_transitioning = false;
+                    FinishExitRestore();
+                }
+                else
+                {
+                    if (m_cam != null)
+                    {
+                        m_cam.fieldOfView = m_savedFov;
+                        m_cam.nearClipPlane = m_savedNear;
+                        m_cam.farClipPlane = m_savedFar;
+                        m_cam.transform.position = m_savedPos;
+                        m_cam.transform.rotation = m_savedRot;
+                    }
+                    FinishExitRestore();
                 }
             }
             catch (Exception e)
@@ -351,11 +459,175 @@ namespace CityHorizon
             }
             finally
             {
-                m_cam = null;
-                m_gameCam = null;
-                m_tilt = null;
-                m_dof = null;
+                ClearExitRefs();
             }
+        }
+
+        private void DestroyCockpit()
+        {
+            try
+            {
+                if (m_cockpit != null && m_cockpit.Root != null)
+                    UnityEngine.Object.Destroy(m_cockpit.Root);
+            }
+            catch { }
+            m_cockpit = null;
+        }
+
+        private void FinishExitRestore()
+        {
+            try { if (m_tilt != null) m_tilt.enabled = m_savedTiltEnabled; } catch { }
+            try { if (m_dof != null) m_dof.enabled = m_savedDofEnabled; } catch { }
+            try { if (m_cam != null) m_cam.rect = m_savedRect; } catch { }
+            try { if (Camera.main != null) Camera.main.rect = m_savedRect; } catch { }
+            try { QualitySettings.shadowDistance = m_savedShadow; } catch { }
+            HideGameUi(false);
+            try { if (m_gameCam != null) m_gameCam.enabled = true; } catch { }
+            try { FPSCameraCompat.ResumeIfSuspended(); } catch { }
+            if (m_savedCursorState)
+            {
+                try { Cursor.visible = m_savedCursorVisible; Cursor.lockState = m_savedCursorLock; } catch { }
+                m_savedCursorState = false;
+            }
+        }
+
+        private void ClearExitRefs()
+        {
+            m_cam = null;
+            m_gameCam = null;
+            m_tilt = null;
+            m_dof = null;
+        }
+
+        /// <summary>
+        /// Repositions / reorients the frozen vanilla CameraController state so that when it is
+        /// re-enabled it continues from the car's end position. Mode 1 keeps the pre-drive map
+        /// angle &amp; zoom; mode 2 uses the last driving camera heading and a close zoom.
+        /// </summary>
+        private void ConfigureGameCameraForEnd(int exitMode, Vector3 carPos, out Vector3 outPos, out Quaternion outRot)
+        {
+            outPos = m_savedPos;
+            outRot = m_savedRot;
+            CameraController cc = m_gameCam;
+            if (cc == null) return;
+            try
+            {
+                cc.ClearTarget();
+
+                Vector2 angle;
+                float size;
+                if (exitMode == 1)
+                {
+                    angle = cc.m_targetAngle;
+                    size = cc.m_targetSize;
+                }
+                else
+                {
+                    Vector3 f = m_exitFromRot * Vector3.forward;
+                    float yaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
+                    float pitch = -Mathf.Asin(Mathf.Clamp(f.y, -1f, 1f)) * Mathf.Rad2Deg;
+                    pitch = Mathf.Clamp(pitch, 12f, 72f);
+                    angle = new Vector2(yaw, pitch);
+                    float fovRad = Mathf.Clamp(m_savedFov, 20f, 110f) * Mathf.Deg2Rad;
+                    float dist = Vector3.Distance(m_exitFromPos, carPos + Vector3.up * 1.2f);
+                    // Vanilla projects the camera at distance = size / tan(fovDeg) (see UpdateTransform).
+                    size = Mathf.Clamp(dist * Mathf.Tan(fovRad), cc.m_minDistance, cc.m_maxDistance);
+                }
+                size = Mathf.Clamp(size, cc.m_minDistance, cc.m_maxDistance);
+
+                TerrainManager tm = null;
+                try { tm = Singleton<TerrainManager>.instance; } catch { }
+
+                Vector3 tp = new Vector3(carPos.x, 0f, carPos.z);
+                float th = carPos.y;
+                float fov = Mathf.Clamp(m_savedFov, 10f, 130f);
+
+                bool freeCam = false;
+                try
+                {
+                    FieldInfo ff = typeof(CameraController).GetField("m_cachedFreeCamera", BindingFlags.Instance | BindingFlags.NonPublic);
+                    if (ff != null) freeCam = (bool)ff.GetValue(cc);
+                }
+                catch { }
+                bool themeEditor = false;
+                try
+                {
+                    ToolManager tman = Singleton<ToolManager>.instance;
+                    if (tman != null && tman.m_properties != null)
+                        themeEditor = tman.m_properties.m_mode.IsFlagSet(ItemClass.Availability.ThemeEditor);
+                }
+                catch { }
+                float effAngleY = (!freeCam && !themeEditor)
+                    ? 90f - (90f - angle.y) * (cc.m_maxTiltDistance * 0.5f / (cc.m_maxTiltDistance * 0.5f + size))
+                    : angle.y;
+
+                // Reproduce CameraController.UpdateTargetPosition's iterative terrain height + clamp pass.
+                Vector3 clampedCam = Vector3.zero;
+                float num = 0f;
+                for (int i = 0; i < 3; i++)
+                {
+                    if (tm != null)
+                    {
+                        try { th = tm.SampleRawHeightSmoothWithWater(tp, true, 2f); } catch { }
+                    }
+                    if (float.IsNaN(th) || float.IsInfinity(th)) th = carPos.y;
+                    tp.y = th + size * 0.05f + cc.m_minDistance / 4f;
+                    num = size * Mathf.Max(0f, 1f - th / Mathf.Max(1f, cc.m_maxDistance)) / Mathf.Tan(fov * Mathf.Deg2Rad);
+                    Quaternion q = Quaternion.AngleAxis(angle.x, Vector3.up) * Quaternion.AngleAxis(effAngleY, Vector3.right);
+                    Vector3 rawCam = tp + q * new Vector3(0f, 0f, -num);
+                    clampedCam = CameraController.ClampCameraPosition(rawCam);
+                    Vector3 shift = clampedCam - rawCam;
+                    tp += shift;
+                    if (shift.sqrMagnitude < 0.0001f) break;
+                }
+                try { tp.y += CameraController.CalculateCameraHeightOffset(clampedCam, num); } catch { }
+                tp = CameraController.ClampCameraPosition(tp);
+
+                cc.m_targetAngle = angle;
+                cc.m_currentAngle = new Vector2(angle.x, effAngleY);
+                cc.m_targetSize = size;
+                cc.m_currentSize = size;
+                cc.m_targetHeight = th;
+                cc.m_currentHeight = th;
+                cc.m_targetPosition = tp;
+                cc.m_currentPosition = tp;
+                ZeroCameraVelocities(cc);
+
+                outPos = ComputeVanillaCameraPosition(cc, fov, tp, cc.m_currentAngle, size, th);
+                outRot = Quaternion.AngleAxis(cc.m_currentAngle.x, Vector3.up) * Quaternion.AngleAxis(cc.m_currentAngle.y, Vector3.right);
+            }
+            catch (Exception e)
+            {
+                CHLog.Warn("DriveCamera.ConfigureGameCameraForEnd failed: " + e.Message);
+            }
+        }
+
+        /// <summary>Same projection the vanilla CameraController.UpdateTransform performs.</summary>
+        private static Vector3 ComputeVanillaCameraPosition(CameraController cc, float fov, Vector3 pos, Vector2 angle, float size, float height)
+        {
+            float f = Mathf.Clamp(fov, 10f, 130f);
+            // Note: the vanilla controller uses tan(fov) (not tan(fov/2)); match it exactly.
+            float num = size * Mathf.Max(0f, 1f - height / Mathf.Max(1f, cc.m_maxDistance))
+                / Mathf.Tan(f * Mathf.Deg2Rad);
+            Quaternion q = Quaternion.AngleAxis(angle.x, Vector3.up) * Quaternion.AngleAxis(angle.y, Vector3.right);
+            Vector3 camPos = pos + q * new Vector3(0f, 0f, -num);
+            try { camPos.y += CameraController.CalculateCameraHeightOffset(camPos, num); } catch { }
+            return CameraController.ClampCameraPosition(camPos);
+        }
+
+        private static void ZeroCameraVelocities(CameraController cc)
+        {
+            try
+            {
+                BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                FieldInfo fv = typeof(CameraController).GetField("m_velocity", flags);
+                if (fv != null) fv.SetValue(cc, Vector3.zero);
+                FieldInfo fa = typeof(CameraController).GetField("m_angleVelocity", flags);
+                if (fa != null) fa.SetValue(cc, Vector2.zero);
+                FieldInfo fz = typeof(CameraController).GetField("m_zoomVelocity", flags);
+                if (fz != null) fz.SetValue(cc, 0f);
+            }
+            catch { }
         }
 
         public static void SetCursorLocked(bool locked)

@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace CityHorizon
 {
@@ -19,6 +20,12 @@ namespace CityHorizon
         private Material m_material;
         private Mesh m_mesh;
         private bool m_ready;
+        private Color m_baseColor = Color.white;
+
+        // Exit fade-out
+        private bool m_fading;
+        private float m_fadeT;
+        private float m_fadeDuration = 0.55f;
 
         private WheelMeshRig m_rig;
         private readonly float[] m_wheelRestDy = new float[4];
@@ -47,6 +54,7 @@ namespace CityHorizon
                 try { if (info.m_material != null) tex = info.m_material.mainTexture; } catch { }
                 if (m_material.HasProperty("_Color")) m_material.SetColor("_Color", c);
                 try { m_material.color = c; } catch { }
+                m_baseColor = c;
                 if (tex != null && m_material.HasProperty("_MainTex")) m_material.mainTexture = tex;
                 if (m_material.HasProperty("_Glossiness")) m_material.SetFloat("_Glossiness", 0.42f);
                 if (m_material.HasProperty("_Metallic")) m_material.SetFloat("_Metallic", 0.05f);
@@ -97,6 +105,53 @@ namespace CityHorizon
                 CHLog.Error("VehicleMeshRenderer.Setup failed", e);
                 m_ready = false;
             }
+        }
+
+        /// <summary>
+        /// Switches the paint material to alpha-blended mode and starts a smooth fade-out.
+        /// While fading the owner must keep calling AdvanceFade + Draw every frame.
+        /// </summary>
+        public void BeginFadeOut(float duration)
+        {
+            if (!m_ready || m_material == null) return;
+            m_fading = true;
+            m_fadeT = 0f;
+            m_fadeDuration = Mathf.Max(0.05f, duration);
+            try
+            {
+                m_material.SetFloat("_Mode", 2f);
+                m_material.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                m_material.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                m_material.SetInt("_ZWrite", 0);
+                m_material.DisableKeyword("_ALPHATEST_ON");
+                m_material.EnableKeyword("_ALPHABLEND_ON");
+                m_material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                m_material.renderQueue = 3000;
+                Color c = m_baseColor; c.a = 1f;
+                if (m_material.HasProperty("_Color")) m_material.SetColor("_Color", c);
+                try { m_material.color = c; } catch { }
+            }
+            catch (Exception e) { CHLog.Warn("Vehicle fade setup failed: " + e.Message); }
+        }
+
+        /// <summary>Advances the fade. Returns false once it has finished.</summary>
+        public bool AdvanceFade(float dt)
+        {
+            if (!m_fading) return false;
+            m_fadeT += Mathf.Clamp(dt, 0f, 0.1f) / m_fadeDuration;
+            float t = Mathf.Clamp01(m_fadeT);
+            float alpha = 1f - (t * t * (3f - 2f * t));
+            try
+            {
+                if (m_material != null)
+                {
+                    Color c = m_baseColor; c.a = alpha;
+                    if (m_material.HasProperty("_Color")) m_material.SetColor("_Color", c);
+                    try { m_material.color = c; } catch { }
+                }
+            }
+            catch { }
+            return m_fadeT < 1f;
         }
 
         public void Draw(Camera cam)
