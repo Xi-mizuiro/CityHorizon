@@ -1050,6 +1050,12 @@ namespace CityHorizon
                     m_lookYaw += input.LookStickX * s.GamepadLookSensitivity * dt;
                     m_lookPitch -= input.LookStickY * s.GamepadLookSensitivity * dt;
                 }
+                if (Mathf.Abs(input.LookKeyX) > 0.001f || Mathf.Abs(input.LookKeyY) > 0.001f)
+                {
+                    float keySpeed = s.ArrowLookSensitivity * dt;
+                    m_lookYaw += input.LookKeyX * keySpeed;
+                    m_lookPitch -= input.LookKeyY * keySpeed;
+                }
             }
             if (ViewMode == ViewCockpit || ViewMode == ViewHood || ViewMode == ViewRoof || ViewMode == ViewWheel)
             {

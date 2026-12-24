@@ -47,6 +47,7 @@ namespace CityHorizon
         public float SpeedFov = 10f;
         public float MouseSensitivity = 2.0f;
         public float GamepadLookSensitivity = 150f;
+        public float ArrowLookSensitivity = 120f;
         public float CameraShake = 1.0f;
         public float CameraPitchEffect = 1.0f;
         public float CameraRollEffect = 1.0f;
@@ -160,6 +161,7 @@ namespace CityHorizon
             SpeedFov = Clamp(SpeedFov, 0f, 30f, 10f);
             MouseSensitivity = Clamp(MouseSensitivity, 0.2f, 8f, 2.0f);
             GamepadLookSensitivity = Clamp(GamepadLookSensitivity, 30f, 360f, 150f);
+            ArrowLookSensitivity = Clamp(ArrowLookSensitivity, 30f, 360f, 120f);
             CameraShake = Clamp(CameraShake, 0f, 2.5f, 1.0f);
             CameraPitchEffect = Clamp(CameraPitchEffect, 0f, 2.5f, 1.0f);
             CameraRollEffect = Clamp(CameraRollEffect, 0f, 2.5f, 1.0f);
@@ -235,6 +237,7 @@ namespace CityHorizon
             SpeedFov = d.SpeedFov;
             MouseSensitivity = d.MouseSensitivity;
             GamepadLookSensitivity = d.GamepadLookSensitivity;
+            ArrowLookSensitivity = d.ArrowLookSensitivity;
             CameraShake = d.CameraShake;
             CameraPitchEffect = d.CameraPitchEffect;
             CameraRollEffect = d.CameraRollEffect;

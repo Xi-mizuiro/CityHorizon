@@ -803,6 +803,7 @@ namespace CityHorizon
                 y = Section(y, I18n.T("环视", "Look-around"));
                 Slider(rowW, ref y, I18n.T("鼠标环视灵敏度", "Mouse look sensitivity"), I18n.T("按住右键环视时的灵敏度", "While holding RMB"), ref s.MouseSensitivity, 0.2f, 8f, "0.00", "", s);
                 Slider(rowW, ref y, I18n.T("手柄环视灵敏度", "Gamepad look sensitivity"), I18n.T("右摇杆环视速度", "Right stick look speed"), ref s.GamepadLookSensitivity, 30f, 360f, "0", "°/s", s);
+                Slider(rowW, ref y, I18n.T("方向键环视速度", "Arrow-key look speed"), I18n.T("按住方向键 ←→↑↓ 转视角的速度", "Look speed while holding the arrow keys"), ref s.ArrowLookSensitivity, 30f, 360f, "0", "°/s", s);
                 Slider(rowW, ref y, I18n.T("回正时间", "Look recenter time"), I18n.T("松开环视后视线回正快慢", "Time to return to forward"), ref s.LookRecenterTime, 0.05f, 2f, "0.00", "s", s);
                 y = Section(y, I18n.T("座舱位置与大小", "Seat & Cockpit"));
                 Slider(rowW, ref y, I18n.T("座椅前后", "Seat fore/aft"), I18n.T("正值向后挪，看清仪表台", "Positive moves camera back"), ref s.SeatOffsetZ, -0.6f, 0.6f, "0.00", "m", s);

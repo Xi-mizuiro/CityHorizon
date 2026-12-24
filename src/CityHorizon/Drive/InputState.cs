@@ -13,6 +13,8 @@ namespace CityHorizon
         public float LookMouseY;
         public float LookStickX;
         public float LookStickY;
+        public float LookKeyX;
+        public float LookKeyY;
         public bool UsingGamepad;
 
         public bool ToggleGarage;
@@ -34,6 +36,8 @@ namespace CityHorizon
             LookMouseY = 0f;
             LookStickX = 0f;
             LookStickY = 0f;
+            LookKeyX = 0f;
+            LookKeyY = 0f;
         }
     }
 
@@ -216,7 +220,18 @@ namespace CityHorizon
             inp.LookMouseY = rmb ? Input.GetAxisRaw("Mouse Y") : 0f;
             inp.LookStickX = Mathf.Abs(rawRx) > 0.15f ? rawRx : 0f;
             inp.LookStickY = Mathf.Abs(rawRy) > 0.15f ? rawRy : 0f;
-            inp.FreeLook = rmb || inp.LookStickX != 0f || inp.LookStickY != 0f;
+
+            // Arrow keys: hold to turn the view direction (look around), release to recenter.
+            float keyLookX = 0f, keyLookY = 0f;
+            if (Input.GetKey(KeyCode.LeftArrow)) keyLookX -= 1f;
+            if (Input.GetKey(KeyCode.RightArrow)) keyLookX += 1f;
+            if (Input.GetKey(KeyCode.DownArrow)) keyLookY -= 1f;
+            if (Input.GetKey(KeyCode.UpArrow)) keyLookY += 1f;
+            inp.LookKeyX = keyLookX;
+            inp.LookKeyY = keyLookY;
+
+            inp.FreeLook = rmb || inp.LookStickX != 0f || inp.LookStickY != 0f
+                           || Mathf.Abs(keyLookX) > 0.01f || Mathf.Abs(keyLookY) > 0.01f;
             inp.UsingGamepad = m_usingGamepad;
 
             // Direct view selection: whichever view keys are bound (Numpad 1..9 / 0 by default).
