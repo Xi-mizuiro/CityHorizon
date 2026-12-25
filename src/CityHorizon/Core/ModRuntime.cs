@@ -82,6 +82,7 @@ namespace CityHorizon
         private readonly HudData m_hud = new HudData();
         private readonly SpawnPlacer m_placer = new SpawnPlacer();
         private readonly NavSystem m_nav = new NavSystem();
+        private readonly GuideRenderer m_guide = new GuideRenderer();
 
         private PlayerVehicle m_vehicle;
         private VehicleMeshRenderer m_vehicleRenderer;
@@ -458,6 +459,8 @@ namespace CityHorizon
                     m_camera.Apply(m_vehicle, m_lastInput, S, dt, panel);
                     if (m_vehicleRenderer != null && m_camera.Cam != null && m_camera.ViewMode != DriveCamera.ViewCockpit)
                         m_vehicleRenderer.Draw(m_camera.Cam);
+                    // 3D route guide (ribbon + chevrons + destination halo). Hidden while a panel/map is open.
+                    m_guide.Draw(!panel && m_camera.Cam != null, S, m_nav, m_vehicle.Position, dt);
                 }
 
                 if (m_placer.Active)
@@ -879,6 +882,7 @@ namespace CityHorizon
                 try { m_camera.Exit(); } catch { }
                 ClearFade();
                 m_ui.CloseAll();
+                m_guide.Dispose();
                 m_nav.ResetCity();
                 try { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; } catch { }
             }
@@ -906,6 +910,7 @@ namespace CityHorizon
                 try { m_camera.Exit(); } catch { }
                 ClearFade();
                 m_ui.CloseAll();
+                try { m_guide.Dispose(); } catch { }
                 m_nav.ResetCity();
                 try { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; } catch { }
             }

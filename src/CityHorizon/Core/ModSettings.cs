@@ -70,6 +70,13 @@ namespace CityHorizon
         public bool MapShowBuildings = true;   // subtle building footprints on the map texture
         public float MinimapScale = 1.0f;      // 0.8 .. 1.4
 
+        // ---- 3D route guide ----
+        public bool GuidelineEnabled = true;    // master switch for the in-world guide ribbon
+        public bool GuidelineChevrons = true;   // flowing chevrons on the ribbon
+        public bool GuidelineDestHalo = true;   // pulsing halo at the destination
+        public float GuidelineRange = 80f;      // visible guide length ahead, metres (45 .. 120)
+        public float GuidelineBrightness = 85f; // opacity percent (35 .. 100)
+
         // ---- Misc ----
         public int Language = 0; // 0 auto, 1 中文, 2 English
         public int LastVehicle = -1;
@@ -179,6 +186,8 @@ namespace CityHorizon
             CockpitScale = Clamp(CockpitScale, 0.65f, 1.4f, 1.0f);
             if (ExitViewMode < 0 || ExitViewMode > 2) ExitViewMode = 0;
             MinimapScale = Clamp(MinimapScale, 0.8f, 1.4f, 1.0f);
+            GuidelineRange = Clamp(GuidelineRange, 45f, 120f, 80f);
+            GuidelineBrightness = Clamp(GuidelineBrightness, 35f, 100f, 85f);
             if (Language < 0 || Language > 2) Language = 0;
         }
 
@@ -261,6 +270,11 @@ namespace CityHorizon
             MinimapAutoZoom = d.MinimapAutoZoom;
             MapShowBuildings = d.MapShowBuildings;
             MinimapScale = d.MinimapScale;
+            GuidelineEnabled = d.GuidelineEnabled;
+            GuidelineChevrons = d.GuidelineChevrons;
+            GuidelineDestHalo = d.GuidelineDestHalo;
+            GuidelineRange = d.GuidelineRange;
+            GuidelineBrightness = d.GuidelineBrightness;
             Dirty = true;
         }
     }

@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.5.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.5.1%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -24,6 +24,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 - 🚗 **Real first-person driving**: custom four-wheel physics at ~240 Hz sub-steps — independent suspension, tire grip and slip, automatic D/R gearbox, handbrake, ABS/TC/ESC. Drift if you like, or leave the lane whenever you want.
 - 🪄 **Summon your ride with the mouse**: pick one of 42 vanilla road vehicles in the `F9` garage; a translucent preview and heading arrow follow the cursor. Roads snap to lane centres, terrain drops exactly under the pointer, water and buildings turn red and refuse placement.
 - 🗺️ **City map & navigation**: press `M` for a live dark basemap of your city, click any road to set a destination, and let lane-aware A* routing guide you; auto-reroutes when you leave the route, with a rounded-square minimap along for the ride.
+- 🛣️ **3D road guide**: a soft sky-blue light ribbon runs down the centre of your driving lane with flowing chevrons pointing to the destination; it shifts to amber as a turn approaches, and a gentle pulsing halo marks the arrival point. Toggle it on its own and tune its length and brightness in `F10` → Navigation & Map.
 - 🎥 **Ten camera views**: Cockpit, Hood, Bumper, Chase, Roof, Close Chase, Drone, Side, Wheel and Orbit. Ground clamping and boom sweeps keep the camera out of terrain, driving under overpasses never lifts it by mistake, and street lights stay stable at night.
 - ⌨️ **Everything rebindable**: `WASD`, handbrake, views and `M` can all be rebound on `F10` → Keys, with conflict detection and one-click defaults. Keys shared with the base game (`Space`, `Esc`, …) are taken over while driving and handed back on exit.
 - 🎨 **Vanilla-flavoured interface**: the `F9` garage, six-page `F10` settings panel and driving HUD are all redesigned — charcoal-blue translucent panels with vanilla steel-blue accents, available in Chinese and English.
@@ -100,7 +101,8 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 - Map and minimap show the highlighted route, destination, turn arrow, remaining distance, ETA and an arrival notice; leaving the route by ~30 m reroutes automatically, and the already-driven part of the route is hidden.
 - Scroll to zoom, drag to pan, use "Center car" / "Whole city", or right-click to clear the destination. Opening the map while driving brakes the car to a stop and holds it there until the map is closed.
 - Rounded-square bottom-left minimap: heading-up by default (switchable to fixed north-up), auto-zooming with speed (can be turned off) with adjustable size.
-- Destination and route persist between drives; both `F10`'s sixth tab "Navigation & Map" and the map's side panel toggle minimap and building-footprint options.
+- 3D road guide: a soft sky-blue ribbon follows the 3D centre line of the active driving lane, hugging ramps, slopes and elevated decks; flowing chevrons pass about every 6.6 m; within ~30 m of the next turn the whole ribbon blends smoothly from sky blue to amber and returns to blue after the corner; a gentle pulsing halo with expanding ripples eases in about 100 m before the destination. The ribbon fades in from ~4 m ahead of the car and fades out at its far end, hiding while the map or a panel is open and fading out when off route.
+- Destination and route persist between drives; both `F10`'s sixth tab "Navigation & Map" and the map's side panel toggle minimap and building-footprint options; the guide has its own master switch plus separate toggles for flowing chevrons and the destination halo, a length slider (45–120 m) and a brightness slider (35–100%).
 
 </details>
 

@@ -1362,6 +1362,24 @@ namespace CityHorizon
                 if (newAuto != oldAuto) { s.MinimapAutoZoom = newAuto; s.Dirty = true; }
                 y += 36f;
                 Slider(rowW, ref y, I18n.T("小地图大小", "Minimap size"), I18n.T("0.80 小巧 · 1.00 标准 · 1.40 醒目", "0.80 compact · 1.00 standard · 1.40 large"), ref s.MinimapScale, 0.8f, 1.4f, "0.00", "x", s);
+                y = Section(y, I18n.T("3D 导航引导线", "3D Route Guide"));
+                bool oldG = s.GuidelineEnabled;
+                bool newG = CheckBox(new Rect(0f, y + 2f, rowW, 28f), s.GuidelineEnabled, I18n.T("驾驶时在路面显示 3D 导航引导线（光带 + 终点光环）", "Show the 3D navigation guide on the road while driving (ribbon + destination halo)"));
+                if (newG != oldG) { s.GuidelineEnabled = newG; s.Dirty = true; }
+                y += 34f;
+                if (s.GuidelineEnabled)
+                {
+                    bool oldCh = s.GuidelineChevrons;
+                    bool newCh = CheckBox(new Rect(0f, y + 2f, rowW, 28f), s.GuidelineChevrons, I18n.T("显示流动箭头（关闭后只保留柔光带）", "Flowing chevrons (off = soft light ribbon only)"));
+                    if (newCh != oldCh) { s.GuidelineChevrons = newCh; s.Dirty = true; }
+                    y += 32f;
+                    bool oldHalo = s.GuidelineDestHalo;
+                    bool newHalo = CheckBox(new Rect(0f, y + 2f, rowW, 28f), s.GuidelineDestHalo, I18n.T("终点脉冲光环（接近目的地时出现）", "Pulsing destination halo (appears as you approach)"));
+                    if (newHalo != oldHalo) { s.GuidelineDestHalo = newHalo; s.Dirty = true; }
+                    y += 36f;
+                    Slider(rowW, ref y, I18n.T("引导线长度", "Guide length"), I18n.T("45 精简 · 80 标准 · 120 远景", "45 compact · 80 standard · 120 long-range"), ref s.GuidelineRange, 45f, 120f, "0", " m", s);
+                    Slider(rowW, ref y, I18n.T("引导线亮度", "Guide brightness"), I18n.T("35% 低调 · 85% 标准 · 100% 醒目", "35% subtle · 85% standard · 100% bold"), ref s.GuidelineBrightness, 35f, 100f, "0", "%", s);
+                }
                 y = Section(y, I18n.T("城市地图", "City Map"));
                 bool oldB = s.MapShowBuildings;
                 bool newB = CheckBox(new Rect(0f, y + 2f, rowW, 28f), s.MapShowBuildings, I18n.T("显示建筑轮廓（关闭后地图更简洁）", "Show building footprints (cleaner map when off)"));

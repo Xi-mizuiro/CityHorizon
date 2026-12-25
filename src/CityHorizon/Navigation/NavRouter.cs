@@ -29,10 +29,12 @@ namespace CityHorizon
     public class NavRoute
     {
         public Vector2[] Points;
+        public Vector3[] Path3;   // driving-lane centreline in 3D (x, road height, z), aligned with Points
         public float[] Cum;
         public float Length;
         public NavTurnEvent[] Turns;
         public Vector2 DestPos;
+        public Vector3 DestPos3;  // destination on its driving lane in 3D
         public float EtaSeconds;
         public int MapVersion;
         public int DestEdge;
@@ -344,18 +346,20 @@ namespace CityHorizon
             chain.Reverse();
             chain.Insert(0, startArc);
 
-            // ---- build polyline + turn events ----
+            // ---- build polyline + 3D lane path + turn events ----
             List<Vector2> pts = new List<Vector2>(128);
+            List<Vector3> path3 = new List<Vector3>(128);
             List<NavTurnEvent> turns = new List<NavTurnEvent>(12);
             List<float> turnCumCheck = new List<float>();
             float cum = 0f;
-            AddPoint(pts, sh.Point, ref cum);
+            float startEdgeDist = startF ? fStart * sEdge.Length : sEdge.Length - fStart * sEdge.Length;
+            AddPoint(pts, path3, sh.Point, LanePointAtEdgeDistance(sEdge, startEdgeDist, startF), ref cum);
             float eta = 0f;
 
             // remainder of start arc
             float lenStart = sa.Length;
             float startMeters = fStart * lenStart;
-            AppendEdgeRange(pts, ref cum, sEdge, startF, startMeters, lenStart);
+            AppendEdgeRange(pts, path3, ref cum, sEdge, startF, startMeters, lenStart);
             eta += (1f - fStart) * sa.Time;
             float plannedLen = (1f - fStart) * lenStart;
 
@@ -383,13 +387,13 @@ namespace CityHorizon
                 if (last)
                 {
                     float endMeters = fGoal * a.Length;
-                    AppendEdgeRange(pts, ref cum, e, a.Forward, 0f, endMeters);
+                    AppendEdgeRange(pts, path3, ref cum, e, a.Forward, 0f, endMeters);
                     eta += fGoal * a.Time;
                     plannedLen += endMeters;
                 }
                 else
                 {
-                    AppendEdgeRange(pts, ref cum, e, a.Forward, 0f, a.Length);
+                    AppendEdgeRange(pts, path3, ref cum, e, a.Forward, 0f, a.Length);
                     eta += a.Time;
                     plannedLen += a.Length;
                 }
@@ -398,7 +402,9 @@ namespace CityHorizon
             }
 
             // arrival event
-            AddPoint(pts, dh.Point, ref cum);
+            NavEdge destEdge = map.Edges[dh.Edge];
+            Vector3 dest3 = LanePointAtEdgeDistance(destEdge, dh.U * destEdge.Length, prev.Forward);
+            AddPoint(pts, path3, dh.Point, dest3, ref cum);
             // recompute cum strictly from final points
             float[] cumArr = new float[pts.Count];
             float totalLen = 0f;
@@ -420,10 +426,12 @@ namespace CityHorizon
 
             NavRoute route = new NavRoute();
             route.Points = pts.ToArray();
+            route.Path3 = SanitizePath(path3, pts, dest3);
             route.Cum = cumArr;
             route.Length = totalLen;
             route.Turns = turns.ToArray();
             route.DestPos = dh.Point;
+            route.DestPos3 = dest3;
             route.EtaSeconds = Mathf.Max(1f, eta * (totalLen / Mathf.Max(0.1f, plannedLen)));
             route.MapVersion = mapVersion;
             route.DestEdge = dh.Edge;
@@ -434,11 +442,15 @@ namespace CityHorizon
         private NavRoute BuildEdgeSubRoute(NavEdge e, bool forward, float fStart, float fDest, Vector2 a, Vector2 b, int mapVersion, NavRoadHit dh)
         {
             List<Vector2> pts = new List<Vector2>(8);
+            List<Vector3> path3 = new List<Vector3>(8);
             float dummy = 0f;
             float len = e.Length;
-            AppendEdgeRange(pts, ref dummy, e, forward, fStart * len, fDest * len);
-            if (pts.Count == 0) pts.Add(a);
-            if (pts.Count == 1) pts.Add(b);
+            float startEdgeDist = forward ? fStart * len : len - fStart * len;
+            Vector3 a3 = LanePointAtEdgeDistance(e, startEdgeDist, forward);
+            Vector3 b3 = LanePointAtEdgeDistance(e, dh.U * len, forward);
+            AppendEdgeRange(pts, path3, ref dummy, e, forward, fStart * len, fDest * len);
+            if (pts.Count == 0) { pts.Add(a); path3.Add(a3); }
+            if (pts.Count == 1) { pts.Add(b); path3.Add(b3); }
             float[] cumArr = new float[pts.Count];
             float total = 0f;
             for (int i = 1; i < pts.Count; i++)
@@ -455,19 +467,22 @@ namespace CityHorizon
                 float m = Mathf.Sqrt(d.x * d.x + d.y * d.y);
                 Vector2 b2 = m > 0.0001f ? a + d * (0.2f / m) : a + new Vector2(0f, 0.2f);
                 pts.Clear();
-                pts.Add(a);
-                pts.Add(b2);
+                path3.Clear();
+                pts.Add(a); path3.Add(a3);
+                pts.Add(b2); path3.Add(b3);
                 cumArr = new float[] { 0f, 0.2f };
                 total = 0.2f;
             }
             NavRoute route = new NavRoute();
             route.Points = pts.ToArray();
+            route.Path3 = SanitizePath(path3, pts, b3);
             route.Cum = cumArr;
             route.Length = total;
             NavTurnEvent arrive = new NavTurnEvent();
             arrive.Cum = total; arrive.Kind = TurnKind.Arrive; arrive.Pos = b;
             route.Turns = new NavTurnEvent[] { arrive };
             route.DestPos = b;
+            route.DestPos3 = b3;
             route.EtaSeconds = total / Mathf.Max(1f, e.Speed);
             route.MapVersion = mapVersion;
             route.DestEdge = dh.Edge;
@@ -475,11 +490,26 @@ namespace CityHorizon
             return route;
         }
 
-        private static void AddPoint(List<Vector2> pts, Vector2 p, ref float cum)
+        /// <summary>Guarantees Path3 has one finite 3D point per 2D route point (falls back to destination height).</summary>
+        private static Vector3[] SanitizePath(List<Vector3> path3, List<Vector2> pts, Vector3 fallback)
+        {
+            int count = pts.Count;
+            Vector3[] arr = new Vector3[count];
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 p = i < path3.Count ? path3[i] : fallback;
+                if (float.IsNaN(p.x) || float.IsNaN(p.y) || float.IsNaN(p.z) || float.IsInfinity(p.y)) p = fallback;
+                arr[i] = p;
+            }
+            return arr;
+        }
+
+        private static void AddPoint(List<Vector2> pts, List<Vector3> path3, Vector2 p, Vector3 p3, ref float cum)
         {
             if (pts.Count == 0)
             {
                 pts.Add(p);
+                path3.Add(p3);
                 return;
             }
             Vector2 last = pts[pts.Count - 1];
@@ -488,10 +518,11 @@ namespace CityHorizon
             if (d2 < 0.0036f) return; // < 6 cm
             cum += Mathf.Sqrt(d2);
             pts.Add(p);
+            path3.Add(p3);
         }
 
         /// <summary>Append points of edge between two distances measured in TRAVEL direction.</summary>
-        private static void AppendEdgeRange(List<Vector2> pts, ref float cum, NavEdge e, bool forward, float fromM, float toM)
+        private static void AppendEdgeRange(List<Vector2> pts, List<Vector3> path3, ref float cum, NavEdge e, bool forward, float fromM, float toM)
         {
             if (toM < fromM) toM = fromM;
             Vector2[] p = e.Pts;
@@ -499,12 +530,13 @@ namespace CityHorizon
             int n = p.Length;
             float startEdge = forward ? fromM : e.Length - fromM;
             float endEdge = forward ? toM : e.Length - toM;
-            AddPoint(pts, PointAtDistance(e, startEdge), ref cum);
+            AddPoint(pts, path3, PointAtDistance(e, startEdge), LanePointAtEdgeDistance(e, startEdge, forward), ref cum);
             if (forward)
             {
                 for (int i = 0; i < n; i++)
                 {
-                    if (c[i] > fromM + 0.05f && c[i] < toM - 0.05f) AddPoint(pts, p[i], ref cum);
+                    if (c[i] > fromM + 0.05f && c[i] < toM - 0.05f)
+                        AddPoint(pts, path3, p[i], SampleLaneSample(e, forward, i), ref cum);
                 }
             }
             else
@@ -512,10 +544,76 @@ namespace CityHorizon
                 for (int i = n - 1; i >= 0; i--)
                 {
                     float d = e.Length - c[i];
-                    if (d > fromM + 0.05f && d < toM - 0.05f) AddPoint(pts, p[i], ref cum);
+                    if (d > fromM + 0.05f && d < toM - 0.05f)
+                        AddPoint(pts, path3, p[i], SampleLaneSample(e, forward, i), ref cum);
                 }
             }
-            AddPoint(pts, PointAtDistance(e, endEdge), ref cum);
+            AddPoint(pts, path3, PointAtDistance(e, endEdge), LanePointAtEdgeDistance(e, endEdge, forward), ref cum);
+        }
+
+        /// <summary>Lane 3D point aligned with centreline sample index i (edge order start -> end).</summary>
+        private static Vector3 SampleLaneSample(NavEdge e, bool forward, int edgeIndex)
+        {
+            int n = e.Pts.Length - 1;
+            Vector3[] lane = forward ? e.LaneF : e.LaneB;
+            if (lane != null && lane.Length == n + 1)
+            {
+                int idx = forward ? edgeIndex : n - edgeIndex;
+                return lane[Mathf.Clamp(idx, 0, n)];
+            }
+            Vector3[] center = e.Pts3;
+            if (center != null && center.Length == n + 1) return center[Mathf.Clamp(edgeIndex, 0, n)];
+            Vector2 p = e.Pts[Mathf.Clamp(edgeIndex, 0, n)];
+            return new Vector3(p.x, 0f, p.y);
+        }
+
+        /// <summary>3D driving-lane point at an edge distance (from StartNode), using the lane for the travel direction.</summary>
+        private static Vector3 LanePointAtEdgeDistance(NavEdge e, float d, bool forwardTravel)
+        {
+            int n = e.Pts.Length - 1;
+            if (n < 1) return new Vector3(e.Pts[0].x, 0f, e.Pts[0].y);
+            Vector3[] lane = forwardTravel ? e.LaneF : e.LaneB;
+            bool useLane = lane != null && lane.Length == n + 1;
+            if (!useLane)
+            {
+                Vector3[] center = e.Pts3;
+                if (center != null && center.Length == n + 1)
+                {
+                    return InterpEdgeAligned(center, e, n, d, false);
+                }
+                return new Vector3(PointAtDistance(e, d).x, 0f, PointAtDistance(e, d).y);
+            }
+            return InterpEdgeAligned(lane, e, n, d, !forwardTravel);
+        }
+
+        /// <summary>
+        /// Interpolates a 3D array aligned with the centreline samples at edge distance d.
+        /// reversedTravel=true means the array is stored in travel order (end -> start), as LaneB is.
+        /// </summary>
+        private static Vector3 InterpEdgeAligned(Vector3[] arr, NavEdge e, int n, float d, bool reversedTravel)
+        {
+            if (d <= 0f)
+            {
+                Vector3 a = reversedTravel ? arr[n] : arr[0];
+                return a;
+            }
+            if (d >= e.Length)
+            {
+                Vector3 b = reversedTravel ? arr[0] : arr[n];
+                return b;
+            }
+            for (int k = 1; k <= n; k++)
+            {
+                if (e.Cum[k] >= d || k == n)
+                {
+                    float seg = e.Cum[k] - e.Cum[k - 1];
+                    float t = seg > 0.00001f ? Mathf.Clamp01((d - e.Cum[k - 1]) / seg) : 0f;
+                    Vector3 A = reversedTravel ? arr[n - (k - 1)] : arr[k - 1];
+                    Vector3 B = reversedTravel ? arr[n - k] : arr[k];
+                    return Vector3.Lerp(A, B, t);
+                }
+            }
+            return reversedTravel ? arr[0] : arr[n];
         }
 
         private static Vector2 PointAtDistance(NavEdge e, float d)

@@ -22,6 +22,9 @@ namespace CityHorizon
         public int Index;
         public ushort StartNode, EndNode;
         public Vector2[] Pts;      // oriented start node -> end node, world XZ
+        public Vector3[] Pts3;     // centreline in 3D (x, road height, z), aligned with Pts
+        public Vector3[] LaneF;    // rightmost forward-driving lane centreline (start -> end), aligned with Pts
+        public Vector3[] LaneB;    // rightmost backward-driving lane centreline in travel order (end -> start), aligned with Pts
         public float[] Cum;        // cumulative polyline length per point
         public float Length;
         public Vector2 Min, Max;   // world XZ bounding box
@@ -142,18 +145,59 @@ namespace CityHorizon
                     if ((netNodes[seg.m_startNode].m_flags & NetNode.Flags.Created) == 0) continue;
                     if ((netNodes[seg.m_endNode].m_flags & NetNode.Flags.Created) == 0) continue;
 
-                    // ---- lane analysis: drivable directions + speed ----
+                    // ---- centreline (3D: the Bezier carries the road deck height, including elevated roads) ----
+                    Vector2[] pts;
+                    Vector3[] pts3;
+                    Bezier3 bz = default(Bezier3);
+                    bool hasBz = false;
+                    int n = 2;
+                    try
+                    {
+                        bz = seg.GenerateBezier((ushort)id, seg.m_startNode);
+                        n = SampleCount(seg.m_averageLength > 0.1f ? seg.m_averageLength : 12f);
+                        pts = new Vector2[n + 1];
+                        pts3 = new Vector3[n + 1];
+                        for (int i = 0; i <= n; i++)
+                        {
+                            Vector3 p = bz.Position(i / (float)n);
+                            pts[i] = new Vector2(p.x, p.z);
+                            pts3[i] = p;
+                        }
+                        hasBz = true;
+                    }
+                    catch
+                    {
+                        Vector3 a = netNodes[seg.m_startNode].m_position;
+                        Vector3 b = netNodes[seg.m_endNode].m_position;
+                        n = 1;
+                        pts = new Vector2[] { new Vector2(a.x, a.z), new Vector2(b.x, b.z) };
+                        pts3 = new Vector3[] { a, b };
+                    }
+
+                    // ---- lane analysis: drivable directions, speed + rightmost driving lane geometry ----
                     NetInfo.Lane[] laneInfos = info.m_lanes;
                     int carLanes = 0;
                     bool allowF = false, allowB = false;
                     float maxSpeed = 0f;
                     bool inverted = (seg.m_flags & NetSegment.Flags.Invert) != 0;
+                    Bezier3 bestFBez = default(Bezier3), bestBBez = default(Bezier3);
+                    bool hasLaneF = false, hasLaneB = false;
+                    float bestFScore = float.NegativeInfinity, bestBScore = float.NegativeInfinity;
+
                     if (laneInfos != null && laneInfos.Length > 0)
                     {
+                        // Right-hand side of the travel direction, used to pick the rightmost car lane.
+                        Vector3 midC = hasBz ? bz.Position(0.5f) : pts3[n / 2];
+                        Vector2 tan = hasBz ? new Vector2(bz.Tangent(0.5f).x, bz.Tangent(0.5f).z)
+                                            : (pts[pts.Length - 1] - pts[0]);
+                        float tanLen = Mathf.Sqrt(tan.x * tan.x + tan.y * tan.y);
+                        Vector2 rightF = tanLen > 0.0001f ? new Vector2(tan.y / tanLen, -tan.x / tanLen) : new Vector2(1f, 0f);
+
                         uint laneId = seg.m_lanes;
                         int li = 0;
-                        while (laneId != 0 && li < laneInfos.Length)
+                        while (laneId != 0 && laneId < lanesBuf.Length && li < laneInfos.Length)
                         {
+                            uint nextLane = lanesBuf[laneId].m_nextLane;
                             NetInfo.Lane lane = laneInfos[li];
                             if (lane != null
                                 && (lane.m_laneType & (NetInfo.LaneType.Vehicle | NetInfo.LaneType.TransportVehicle)) != 0
@@ -161,43 +205,56 @@ namespace CityHorizon
                             {
                                 carLanes++;
                                 NetInfo.Direction dir = lane.m_finalDirection;
-                                if (dir == NetInfo.Direction.Both || dir == NetInfo.Direction.AvoidBoth)
-                                {
-                                    // shared / bidirectional lane: usable in both directions
-                                    allowF = true; allowB = true;
-                                }
-                                else
-                                {
-                                    bool backward = ((dir & NetInfo.Direction.Both) == NetInfo.Direction.Backward)
-                                                    || ((dir & NetInfo.Direction.AvoidBoth) == NetInfo.Direction.AvoidForward);
-                                    // Same XOR the game uses when laying out lane props (NetLane.RefreshInstance).
-                                    if (backward != inverted) allowB = true; else allowF = true;
-                                }
+                                bool both = dir == NetInfo.Direction.Both || dir == NetInfo.Direction.AvoidBoth;
+                                bool backward = ((dir & NetInfo.Direction.Both) == NetInfo.Direction.Backward)
+                                                || ((dir & NetInfo.Direction.AvoidBoth) == NetInfo.Direction.AvoidForward);
+                                // Same XOR the game uses when laying out lane props (NetLane.RefreshInstance).
+                                bool fwdOk = both || backward == inverted;
+                                bool backOk = both || backward != inverted;
+                                if (fwdOk) allowF = true;
+                                if (backOk) allowB = true;
                                 if (lane.m_speedLimit > maxSpeed) maxSpeed = lane.m_speedLimit;
+
+                                // Lane bezier = real 3D driving-lane centreline (start node -> end node).
+                                Bezier3 lz = lanesBuf[laneId].m_bezier;
+                                Vector3 lm = lz.Position(0.5f);
+                                if (!float.IsNaN(lm.x) && !float.IsNaN(lm.y) && !float.IsNaN(lm.z)
+                                    && Mathf.Abs(lm.y - midC.y) < 6f)
+                                {
+                                    float ox = lm.x - midC.x, oz = lm.z - midC.z;
+                                    if (ox * ox + oz * oz < 900f)
+                                    {
+                                        float scoreF = ox * rightF.x + oz * rightF.y;
+                                        if (fwdOk && scoreF > bestFScore) { bestFScore = scoreF; bestFBez = lz; hasLaneF = true; }
+                                        if (backOk && -scoreF > bestBScore) { bestBScore = -scoreF; bestBBez = lz; hasLaneB = true; }
+                                    }
+                                }
                             }
-                            laneId = lanesBuf[laneId].m_nextLane;
+                            laneId = nextLane;
                             li++;
                         }
                     }
 
-                    // ---- centreline ----
-                    Vector2[] pts;
+                    Vector3[] laneF = null, laneB = null;
                     try
                     {
-                        Bezier3 bz = seg.GenerateBezier((ushort)id, seg.m_startNode);
-                        int n = SampleCount(seg.m_averageLength > 0.1f ? seg.m_averageLength : 12f);
-                        pts = new Vector2[n + 1];
-                        for (int i = 0; i <= n; i++)
+                        if (hasLaneF)
                         {
-                            Vector3 p = bz.Position(i / (float)n);
-                            pts[i] = new Vector2(p.x, p.z);
+                            laneF = new Vector3[n + 1];
+                            for (int i = 0; i <= n; i++) laneF[i] = bestFBez.Position(i / (float)n);
+                        }
+                        if (hasLaneB)
+                        {
+                            Vector3[] raw = new Vector3[n + 1];
+                            for (int i = 0; i <= n; i++) raw[i] = bestBBez.Position(i / (float)n);
+                            // Store in travel order (end node -> start node) so index 0 is always "ahead".
+                            laneB = new Vector3[n + 1];
+                            for (int j = 0; j <= n; j++) laneB[j] = raw[n - j];
                         }
                     }
                     catch
                     {
-                        Vector3 a = netNodes[seg.m_startNode].m_position;
-                        Vector3 b = netNodes[seg.m_endNode].m_position;
-                        pts = new Vector2[] { new Vector2(a.x, a.z), new Vector2(b.x, b.z) };
+                        laneF = null; laneB = null;
                     }
 
                     NavEdge edge = new NavEdge();
@@ -205,6 +262,9 @@ namespace CityHorizon
                     edge.StartNode = seg.m_startNode;
                     edge.EndNode = seg.m_endNode;
                     edge.Pts = pts;
+                    edge.Pts3 = pts3;
+                    edge.LaneF = laneF;
+                    edge.LaneB = laneB;
                     BuildCum(edge);
                     edge.Drivable = carLanes > 0 && (allowF || allowB);
                     edge.AllowF = allowF && carLanes > 0;
