@@ -1,0 +1,150 @@
+<div align="center">
+
+<img src="docs/icon.png" width="108" alt="City Horizon icon">
+
+# City Horizon
+
+**Drive your own car in *Cities: Skylines* (1).**
+
+[![Version](https://img.shields.io/badge/version-0.5.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
+![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
+
+[中文 README](README.md) · [Latest release](https://github.com/Xi-mizuiro/CityHorizon/releases)
+
+</div>
+
+---
+
+City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). You drive a "simulation-external entity" that lives entirely outside the vanilla traffic system: custom four-wheel physics, automatic gearbox, mouse-picked vehicle summoning, a city map with navigation, and ten camera views — while vanilla AI, citizens, logistics and the city simulation keep running untouched.
+
+## ✨ The 30-second tour
+
+- 🚗 **Real first-person driving**: custom four-wheel physics at ~240 Hz sub-steps — independent suspension, tire grip and slip, automatic D/R gearbox, handbrake, ABS/TC/ESC. Drift if you like, or leave the lane whenever you want.
+- 🪄 **Summon your ride with the mouse**: pick one of 42 vanilla road vehicles in the `F9` garage; a translucent preview and heading arrow follow the cursor. Roads snap to lane centres, terrain drops exactly under the pointer, water and buildings turn red and refuse placement.
+- 🗺️ **City map & navigation**: press `M` for a live dark basemap of your city, click any road to set a destination, and let lane-aware A* routing guide you; auto-reroutes when you leave the route, with a rounded-square minimap along for the ride.
+- 🎥 **Ten camera views**: Cockpit, Hood, Bumper, Chase, Roof, Close Chase, Drone, Side, Wheel and Orbit. Ground clamping and boom sweeps keep the camera out of terrain, driving under overpasses never lifts it by mistake, and street lights stay stable at night.
+- ⌨️ **Everything rebindable**: `WASD`, handbrake, views and `M` can all be rebound on `F10` → Keys, with conflict detection and one-click defaults. Keys shared with the base game (`Space`, `Esc`, …) are taken over while driving and handed back on exit.
+- 🎨 **Vanilla-flavoured interface**: the `F9` garage, six-page `F10` settings panel and driving HUD are all redesigned — charcoal-blue translucent panels with vanilla steel-blue accents, available in Chinese and English.
+
+## 🚀 Quick start
+
+**Install in three steps**
+
+1. Download `CityHorizon.dll` from [Releases](https://github.com/Xi-mizuiro/CityHorizon/releases) (optionally `icon.png`).
+2. Copy it to `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\Addons\Mods\CityHorizon\`.
+3. Launch the game and enable **City Horizon** under Content Manager → Mods.
+
+**First drive in three steps**
+
+1. Press `F9`, choose a vehicle, click **Place**, then click a spot in the world (`Q`/`E` rotate, LMB confirms, RMB cancels).
+2. `W`/`S` throttle and brake, `A`/`D` steer; `C` or the numpad switches views; `Esc` gets out.
+3. Press `M` and click any road to set a destination — the turn card and minimap guide you there.
+
+> Not on Steam Workshop yet — install manually. Single-body vanilla road vehicles only. Coexists with FPSCamera; if you use IOperateIt or similar mods, turn off their driving feature first.
+
+## 🎮 Controls
+
+| Action | Keyboard (defaults; rebind on `F10` → Keys) | Gamepad (XInput) |
+| --- | --- | --- |
+| Throttle / brake & reverse | `W` / `S` | `RT` / `LT` |
+| Steering | `A` / `D` | Left stick |
+| Handbrake | `Space` (vanilla pause suppressed while driving) | `A` |
+| Free look | Hold RMB and drag, or arrow keys `←` `→` `↑` `↓` | Right stick |
+| Cycle / pick camera | `C` cycle / Numpad `1`–`9`, `0` direct | `B` |
+| Reset / toggle collision | `R` / `X` | `D-pad ↓` / `X` |
+| Exit vehicle | `Esc` (peels one layer at a time) | `Y` |
+| City map / navigation | `M` (rebindable) | — |
+| Garage / settings | `F9` / `F10` | `Back` / `Start` |
+
+> Numpad `1`–`0` map to Cockpit, Hood, Bumper, Chase, Roof, Close Chase, Drone, Side, Wheel and Orbit; main-row `1`/`2`/`3` stay as vanilla simulation speed. Default bindings avoid the vanilla F-row keys (`F1` quick save, `F5` refresh, `F7` debug output, `F12` screenshot).
+
+## 🧩 Feature details
+
+<details>
+<summary><b>🚗 Handling & physics</b></summary>
+
+- No Unity `Rigidbody` / `WheelCollider`: raw input is sampled in `Update` and a custom four-wheel model is sub-stepped at ~240 Hz — independent suspension on all four wheels, tire slip/side force, grip, drive distribution, automatic gearbox, handbrake and vehicle-scaled engine curves.
+- Realistic by default without being punishing: drift and leave the lanes freely; ABS / TC / ESC and downforce are tunable.
+- Wheel animation: the four wheels are split out of the vanilla mesh and drawn separately, spinning around their fitted hub centre (no off-centre wobble); front wheels follow steering and every wheel compresses and rebounds with its suspension while the body rises and settles.
+
+</details>
+
+<details>
+<summary><b>🪄 Summon your own ride (mouse-picked spawn)</b></summary>
+
+- The `F9` garage lists 42 vanilla road vehicles (sedans, sports cars, SUVs, vans, buses, trucks, ambulances, police cars and more) with Chinese names, class badges and filters.
+- Click **Place**: a translucent preview plus heading arrow follows the cursor. Pointing at a road snaps to the driving-lane centre and aligns with the lane; pointing at terrain drops exactly on that ground point; water at any depth (shallow water, lakes/rivers above sea level, sampled over the whole footprint) and buildings turn red and refuse confirmation.
+- `Q`/`E` rotate the heading (without rotating the vanilla camera), LMB confirms, `Esc` or right-click cancels; scroll/pan/rotate still work.
+- Your car is never registered in the vanilla `VehicleManager`, takes no AI traffic slot and is never dispatched by the game.
+
+</details>
+
+<details>
+<summary><b>🎥 Ten camera views & feedback</b></summary>
+
+- Cockpit / Hood / Bumper / Chase / Roof / Close Chase / Drone / Side / Wheel / Orbit, with a selectable default.
+- Every exterior view clamps against terrain, road deck, kerbs, elevated ramps and bridges (with a boom sweep for orbiting views). The clamp is anchored to the road level the car is on, so driving under an interchange, overpass or footbridge never treats the overhead deck as ground and lifts the camera.
+- Hold RMB or the arrow keys `←→↑↓` to look around (chase-family, drone, side and orbit shift position/height); release to recenter. Arrow-key look speed is adjustable.
+- Acceleration pitch, cornering roll, look-into-turn for chase cameras, road shake and speed-based FOV are included; street lights and other local lights stay stable at night.
+- Exiting blends the camera over ~0.45 s while the car smoothly fades out. `F10` → Camera offers three exit modes: Restore original / Stay · Map camera (keeps the pre-drive map angle and zoom) / Stay · Driving-like.
+
+</details>
+
+<details>
+<summary><b>🗺️ City map & navigation</b></summary>
+
+- Press `M` for the city map: a 4096×4096 dark basemap rendered from the live city — real road network, water, land, building footprints, pedestrian paths and city boundary — in time-sliced steps, refreshed automatically as the city grows or changes.
+- Click any road to pin a destination on the nearest lane. A* routing follows real lane directions — never down a one-way street the wrong way, and turns only where lanes actually connect. Unreachable destinations show a clear notice and retry automatically.
+- Map and minimap show the highlighted route, destination, turn arrow, remaining distance, ETA and an arrival notice; leaving the route by ~30 m reroutes automatically, and the already-driven part of the route is hidden.
+- Scroll to zoom, drag to pan, use "Center car" / "Whole city", or right-click to clear the destination. Opening the map while driving brakes the car to a stop and holds it there until the map is closed.
+- Rounded-square bottom-left minimap: heading-up by default (switchable to fixed north-up), auto-zooming with speed (can be turned off) with adjustable size.
+- Destination and route persist between drives; both `F10`'s sixth tab "Navigation & Map" and the map's side panel toggle minimap and building-footprint options.
+
+</details>
+
+<details>
+<summary><b>🎨 Interface, keys & settings</b></summary>
+
+- Every screen rebuilt: `F9` garage, `F10` settings, driving HUD, placement card, toasts and idle hint — charcoal-blue translucent panels with vanilla steel-blue / sky-blue accents and soft shadows; settings use a vertical icon rail plus a content card, the garage adds colour-coded class badges, and sliders, toggles, keycaps and value pills are custom rounded controls.
+- Every driving key is rebindable on `F10` → Keys with conflict detection (names the owner and rejects) and one-click defaults; XInput gamepad auto-detection works alongside keyboard and mouse.
+- `Esc` always peels one layer: cancel rebinding → close the open panel/map → exit driving — it never drags the vanilla pause menu along. `F7` still opens the vanilla Debug Output window.
+- `F10` has six pages: Driving, Physics & Grip, Camera, Keys, General & Collision, Navigation & Map. Changes apply live and auto-save to `CityHorizon.xml`; "Reset to defaults" asks for confirmation; while a panel is open the mouse wheel only scrolls its list and never zooms the camera behind it.
+- Top-speed scale defaults to 1.0× (about 160 km/h for sedans, 90 km/h for buses, 85 km/h for trucks) and is adjustable from 0.4× to 4×.
+
+</details>
+
+<details>
+<summary><b>💥 Collision & simulation isolation</b></summary>
+
+- Collision is ON by default (`X` in game): buildings, other vehicles and pedestrians block your car, with a separate pedestrian toggle; turned OFF, everything is pass-through.
+- Collision is purely geometric — it never pushes, damages or reroutes any AI vehicle or pedestrian, and never triggers complaints, deaths or logistics changes. Vanilla AI cannot see your car, so an AI vehicle approaching from behind passes through you.
+
+</details>
+
+## ❓ FAQ
+
+- **What does `F7` do?** It still opens the vanilla Debug Output window. Mod defaults avoid `F1` / `F5` / `F7` / `F12`.
+- **Can `Esc` close several layers at once?** No: cancel rebind → close the current panel or map → exit driving, one layer per press. While the map is open, `Esc` closes only the map.
+- **Does it conflict with FPSCamera / IOperateIt?** FPSCamera coexists; exiting fully restores the vanilla camera, FOV, shadows and UI. Disable the driving feature of IOperateIt and similar mods first.
+- **Why isn't it on Steam Workshop?** Not uploaded yet — install manually as above.
+- **Does the mouse wheel leak to the camera when a panel or the map is open?** No; it only scrolls the panel, and inside the map it only zooms the map.
+- **Known limitations**: the cockpit is a generic procedural interior auto-fitted to vehicle size; collision blocks but never pushes; steering-wheel peripherals are not supported; articulated trucks, trams, trains, metro, ships and planes are not supported yet.
+
+## 🛠 Building from source
+
+Requires the .NET SDK (the project targets `net35` using reference assemblies from NuGet).
+
+```powershell
+dotnet build src/CityHorizon/CityHorizon.csproj -c Release
+```
+
+The default game directory is `E:\SteamLibrary\steamapps\common\Cities_Skylines`; change `<GameDir>` in `CityHorizon.csproj` if yours differs. Build output goes to `artifacts/` and is also copied into your local Mods folder (remove the `DeployArtifacts` target in the csproj to turn that off).
+
+## 🙏 Credits & license
+
+- The camera takeover/restore approach was inspired by the MIT-licensed **FPSCamera** project and its contributors; City Horizon's driving camera, physics, cockpit, navigation and UI are original implementations.
+- Thanks to everyone who plays and gives feedback.
+
+MIT © 2026 Xi-mizuiro — see [LICENSE](LICENSE).
