@@ -21,6 +21,8 @@ FEATURES / 功能
   碰撞总开关默认开启（游戏内 X 切换），行人阻挡可单独关闭。碰撞只做几何阻挡，不推动、不损坏、不改变 AI。
 • Five-page tuning panel (F10: Driving, Physics & Grip, Camera, Keys, General & Collision) with live, auto-saved settings and bilingual UI (中文 / English). While a panel is open the mouse wheel only scrolls its list and never zooms the camera behind it.
   F10 五页调参面板（驾驶手感 / 物理与抓地 / 视角相机 / 键位 / 通用与碰撞），实时生效并自动保存，支持中英双语；面板打开时滚轮只滚面板列表，不再穿透缩放背后镜头。
+• Redesigned vanilla-style interface across the whole mod: charcoal-blue translucent panels with vanilla steel-blue accents, a vertical icon navigation rail plus content cards in F10, colour-coded vehicle-class badges and icon filters in the F9 garage, and custom rounded sliders, toggles, keycaps and HUD gauges.
+  全部界面按原版风格重做：炭灰蓝半透明面板搭配原版钢蓝强调色，F10 为左侧竖向图标导航 + 右侧内容卡片，F9 车库增加车型分类图标徽章与图标筛选，滑块、开关、键帽与驾驶 HUD 均为统一自绘圆角控件。
 
 CONTROLS / 键位
 W/S throttle & brake · A/D steer · Space handbrake · Hold RMB or arrow keys to look around · C cycle camera / Numpad 1–0 pick a view · R reset · X collision · Esc exit · F9 garage · F10 settings
@@ -31,7 +33,7 @@ NOTES / 注意
 • Disable driving features of IOperateIt or similar mods to avoid input/camera conflicts.
 • Numpad 1–0 map to the ten views; main-row 1/2/3 stay as the vanilla simulation speed keys.
 • The default bindings avoid the vanilla F-row keys (F1 quick save, F5 refresh, F7 debug output, F12 screenshot): garage is F9, settings is F10, and F7 opens the vanilla error log again.
-• Articulated trucks, trams, trains, metro, ships and planes are not supported in 0.3.2.
+• Articulated trucks, trams, trains, metro, ships and planes are not supported in 0.4.0.
 
 MIT License · Author: Xi-mizuiro
 Source: https://github.com/Xi-mizuiro/CityHorizon

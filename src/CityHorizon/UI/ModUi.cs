@@ -82,14 +82,26 @@ namespace CityHorizon
         private float m_scale = 1f;
         private float m_vw, m_vh;
 
-        // Textures
-        private Texture2D m_texDim, m_texPanel, m_texRow, m_texRowAlt, m_texRowSel, m_texBtn, m_texBtnHover, m_texBtnActive;
-        private Texture2D m_texAccent, m_texAccentDim, m_texDark, m_texBarBg, m_texWhite, m_texAmber, m_texRed, m_texChip, m_texThumb, m_texSliderTrack, m_texTabActive;
+        // Procedural textures -------------------------------------------------------------
+        private Texture2D m_texDim, m_texWhite, m_texHairline, m_texDot, m_texFill;
+        private Texture2D m_iconAll, m_iconCar, m_iconVan, m_iconBus, m_iconTruck, m_iconOther;
+        private Texture2D m_iconSearch, m_iconGauge, m_iconTire, m_iconCamera, m_iconKey, m_iconSliders, m_iconCheck;
 
-        // Styles
-        private GUIStyle m_lbl, m_lblDim, m_lblSmall, m_lblTiny, m_title, m_h1, m_btn, m_btnAccent, m_btnSmall, m_btnAccentSmall;
-        private GUIStyle m_btnDanger, m_tab, m_tabActive, m_box, m_row, m_rowAlt, m_rowSel, m_searchField, m_toggle, m_toggleLabel, m_slider, m_thumb, m_speed, m_gear, m_center;
-        private GUIStyle m_lblRight, m_toastStyle;
+        // Box / panel styles
+        private GUIStyle m_boxWindow, m_boxShadow, m_boxDeep, m_boxRowHover, m_boxRowSel, m_boxChip, m_boxChipAccent;
+        private GUIStyle m_boxBadge, m_boxTrack, m_boxValue, m_boxToggle, m_boxToggleOn, m_boxKeyChip;
+
+        // Controls
+        private GUIStyle m_btn, m_btnSmall, m_btnAccent, m_btnAccentSmall, m_btnOutlineSmall, m_btnClose, m_btnDanger;
+        private GUIStyle m_btnKey, m_btnKeyCapture, m_chip, m_chipActive, m_nav, m_navActive;
+        private GUIStyle m_searchField, m_toggleLabel, m_slider, m_thumb;
+
+        // Text
+        private GUIStyle m_lbl, m_lblDim, m_lblSmall, m_lblTiny, m_center, m_centerTiny;
+        private GUIStyle m_title, m_subtitle, m_section, m_status, m_rowName, m_rowSub, m_valueText, m_keyLabel;
+        private GUIStyle m_hintWrap, m_noteWrap, m_noteSmall;
+        private GUIStyle m_speed, m_gear, m_toastStyle;
+        private float m_contentW = 900f;
 
         public void SetToast(string msg, float seconds = 2.2f)
         {
@@ -174,118 +186,300 @@ namespace CityHorizon
             }
             catch { m_font = null; }
 
-            m_texDim = Tex(new Color(0.01f, 0.015f, 0.02f, 0.62f));
-            m_texPanel = Tex(new Color(0.045f, 0.058f, 0.070f, 0.96f));
-            m_texRow = Tex(new Color(0.085f, 0.102f, 0.120f, 0.92f));
-            m_texRowAlt = Tex(new Color(0.070f, 0.086f, 0.102f, 0.88f));
-            m_texRowSel = Tex(new Color(0.09f, 0.21f, 0.22f, 0.96f));
-            m_texBtn = Tex(new Color(0.12f, 0.15f, 0.17f, 0.96f));
-            m_texBtnHover = Tex(new Color(0.17f, 0.22f, 0.25f, 0.98f));
-            m_texBtnActive = Tex(new Color(0.09f, 0.13f, 0.15f, 1f));
-            m_texAccent = Tex(new Color(0.07f, 0.66f, 0.63f, 1f));
-            m_texAccentDim = Tex(new Color(0.07f, 0.66f, 0.63f, 0.28f));
-            m_texTabActive = Tex(new Color(0.07f, 0.45f, 0.44f, 1f));
-            m_texDark = Tex(new Color(0.025f, 0.033f, 0.040f, 0.96f));
-            m_texBarBg = Tex(new Color(0.12f, 0.15f, 0.17f, 0.95f));
-            m_texWhite = Tex(new Color(0.92f, 0.96f, 0.96f, 1f));
-            m_texAmber = Tex(new Color(0.95f, 0.62f, 0.16f, 1f));
-            m_texRed = Tex(new Color(0.92f, 0.26f, 0.22f, 1f));
-            m_texChip = Tex(new Color(0.16f, 0.20f, 0.23f, 1f));
-            m_texThumb = Tex(new Color(0.25f, 0.82f, 0.78f, 1f));
-            m_texSliderTrack = Tex(new Color(0.14f, 0.17f, 0.20f, 1f));
+            // ---------------------------------------------------------------- palette
+            Color textMain = new Color(0.87f, 0.91f, 0.94f, 1f);
+            Color textSoft = new Color(0.67f, 0.74f, 0.79f, 1f);
+            Color textMuted = new Color(0.50f, 0.58f, 0.63f, 1f);
+            Color accent = new Color(0.31f, 0.61f, 0.80f, 1f);          // vanilla steel blue
+            Color accentLight = new Color(0.61f, 0.84f, 0.95f, 1f);
 
-            m_lbl = BaseLabel(16, new Color(0.92f, 0.95f, 0.96f));
-            m_lblDim = BaseLabel(14, new Color(0.58f, 0.67f, 0.70f));
-            m_lblSmall = BaseLabel(13, new Color(0.68f, 0.76f, 0.78f));
-            m_lblTiny = BaseLabel(12, new Color(0.52f, 0.60f, 0.63f));
-            m_lblRight = BaseLabel(15, new Color(0.68f, 0.90f, 0.88f));
-            m_lblRight.alignment = TextAnchor.MiddleRight;
-            m_center = BaseLabel(15, Color.white);
-            m_center.alignment = TextAnchor.MiddleCenter;
-            m_title = BaseLabel(22, new Color(0.94f, 0.98f, 0.98f));
-            m_title.fontStyle = FontStyle.Bold;
-            m_h1 = BaseLabel(26, new Color(0.94f, 0.98f, 0.98f));
-            m_h1.fontStyle = FontStyle.Bold;
-            m_speed = BaseLabel(54, new Color(0.95f, 0.99f, 0.99f));
-            m_speed.fontStyle = FontStyle.Bold;
-            m_speed.alignment = TextAnchor.MiddleRight;
-            m_gear = BaseLabel(26, new Color(0.14f, 0.88f, 0.83f));
-            m_gear.fontStyle = FontStyle.Bold;
-            m_gear.alignment = TextAnchor.MiddleCenter;
-            m_toastStyle = BaseLabel(15, new Color(0.95f, 0.98f, 0.98f));
-            m_toastStyle.alignment = TextAnchor.MiddleLeft;
+            m_texWhite = Tex(Color.white);
+            m_texHairline = Tex(new Color(1f, 1f, 1f, 0.075f));
+            m_texDim = GradientTex(new Color(0.025f, 0.040f, 0.055f, 0.56f), new Color(0.010f, 0.020f, 0.030f, 0.72f));
 
-            m_box = new GUIStyle();
-            m_box.normal.background = m_texPanel;
-            m_box.border = new RectOffset(0, 0, 0, 0);
-            m_box.padding = new RectOffset(0, 0, 0, 0);
+            // Panel & container sprites
+            Color panelTop = new Color(0.143f, 0.186f, 0.220f, 0.975f);
+            Color panelBot = new Color(0.102f, 0.137f, 0.165f, 0.985f);
+            Color panelBorder = new Color(0.330f, 0.404f, 0.463f, 0.96f);
+            Color deepTop = new Color(0.078f, 0.110f, 0.135f, 0.90f);
+            Color deepBot = new Color(0.062f, 0.090f, 0.113f, 0.92f);
+            Color deepBorder = new Color(0.220f, 0.275f, 0.318f, 0.90f);
 
-            m_row = new GUIStyle();
-            m_row.normal.background = m_texRow;
-            m_rowRowAlt();
-            m_rowSel = new GUIStyle();
-            m_rowSel.normal.background = m_texRowSel;
+            m_boxWindow = BoxStyle(RoundTex(panelTop, panelBot, panelBorder, 1, 6), 8);
+            m_boxShadow = BoxStyle(ShadowTex(64), 22);
+            m_boxDeep = BoxStyle(RoundTex(deepTop, deepBot, deepBorder, 1, 5), 8);
+            m_boxRowHover = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.050f), new Color(1f, 1f, 1f, 0.035f), new Color(1f, 1f, 1f, 0f), 0, 5), 5);
+            m_boxRowSel = BoxStyle(RoundTex(new Color(accent.r, accent.g, accent.b, 0.19f), new Color(accent.r, accent.g, accent.b, 0.13f), new Color(accent.r, accent.g, accent.b, 0.55f), 1, 5), 5);
+            m_boxChip = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.075f), new Color(1f, 1f, 1f, 0.05f), new Color(1f, 1f, 1f, 0.10f), 1, 5), 5);
+            m_boxChipAccent = BoxStyle(RoundTex(new Color(accent.r, accent.g, accent.b, 0.24f), new Color(accent.r, accent.g, accent.b, 0.16f), new Color(accent.r, accent.g, accent.b, 0.65f), 1, 5), 5);
+            m_boxBadge = BoxStyle(RoundTex(Color.white, Color.white, new Color(1f, 1f, 1f, 0f), 0, 5), 8);
+            m_texDot = MakeIcon(16, delegate(float x, float y) { return SdCircle(x, y, 0f, 0f, 6.8f); });
+            m_texFill = GradientTex(accentLight, accent);
+            m_boxTrack = BoxStyle(RoundTex(new Color(0.065f, 0.090f, 0.110f, 0.95f), new Color(0.065f, 0.090f, 0.110f, 0.95f), new Color(0.205f, 0.260f, 0.305f, 0.95f), 1, 5), 5);
+            m_boxValue = BoxStyle(RoundTex(new Color(0.070f, 0.100f, 0.125f, 0.92f), new Color(0.060f, 0.085f, 0.108f, 0.92f), new Color(0.210f, 0.270f, 0.315f, 0.90f), 1, 4), 5);
+            m_boxToggle = BoxStyle(RoundTex(new Color(0.080f, 0.112f, 0.138f, 0.98f), new Color(0.072f, 0.102f, 0.126f, 0.98f), new Color(0.310f, 0.380f, 0.432f, 0.96f), 1, 4), 5);
+            m_boxToggleOn = BoxStyle(RoundTex(new Color(0.380f, 0.685f, 0.880f, 1f), new Color(0.255f, 0.535f, 0.730f, 1f), new Color(0.600f, 0.830f, 0.950f, 0.96f), 1, 4), 5);
+            m_boxKeyChip = BoxStyle(RoundTex(new Color(0.155f, 0.200f, 0.238f, 0.98f), new Color(0.118f, 0.158f, 0.192f, 0.98f), new Color(0.360f, 0.435f, 0.492f, 0.95f), 1, 4), 5);
 
-            m_btn = ButtonStyle(m_texBtn, 15, new Color(0.92f, 0.95f, 0.96f));
-            m_btnSmall = ButtonStyle(m_texBtn, 13, new Color(0.88f, 0.93f, 0.94f));
-            m_btnAccent = ButtonStyle(m_texAccent, 15, new Color(0.02f, 0.10f, 0.10f));
-            m_btnAccent.fontStyle = FontStyle.Bold;
-            m_btnAccentSmall = ButtonStyle(m_texAccent, 13, new Color(0.02f, 0.10f, 0.10f));
-            m_btnAccentSmall.fontStyle = FontStyle.Bold;
-            m_btnDanger = ButtonStyle(m_texRed, 14, new Color(0.98f, 0.96f, 0.95f));
-            m_tab = ButtonStyle(m_texBtn, 15, new Color(0.74f, 0.82f, 0.84f));
-            m_tabActive = ButtonStyle(m_texTabActive, 15, Color.white);
-            m_tabActive.fontStyle = FontStyle.Bold;
+            // Buttons
+            Texture2D btnN = RoundTex(new Color(0.176f, 0.226f, 0.267f, 0.98f), new Color(0.133f, 0.176f, 0.210f, 0.98f), new Color(0.320f, 0.394f, 0.450f, 0.96f), 1, 4);
+            Texture2D btnH = RoundTex(new Color(0.235f, 0.298f, 0.348f, 1f), new Color(0.184f, 0.238f, 0.282f, 1f), new Color(0.435f, 0.525f, 0.590f, 1f), 1, 4);
+            Texture2D btnA = RoundTex(new Color(0.135f, 0.176f, 0.208f, 1f), new Color(0.105f, 0.140f, 0.168f, 1f), new Color(0.280f, 0.350f, 0.405f, 1f), 1, 4);
+            Texture2D priN = RoundTex(new Color(0.365f, 0.665f, 0.855f, 1f), new Color(0.265f, 0.550f, 0.750f, 1f), new Color(0.560f, 0.805f, 0.940f, 1f), 1, 4);
+            Texture2D priH = RoundTex(new Color(0.430f, 0.725f, 0.905f, 1f), new Color(0.315f, 0.615f, 0.815f, 1f), new Color(0.660f, 0.865f, 0.970f, 1f), 1, 4);
+            Texture2D priA = RoundTex(new Color(0.255f, 0.495f, 0.660f, 1f), new Color(0.205f, 0.425f, 0.585f, 1f), new Color(0.460f, 0.680f, 0.810f, 1f), 1, 4);
+            Texture2D outN = RoundTex(new Color(1f, 1f, 1f, 0.025f), new Color(1f, 1f, 1f, 0.010f), new Color(0.360f, 0.435f, 0.492f, 0.85f), 1, 4);
+            Texture2D outH = RoundTex(new Color(0.365f, 0.665f, 0.855f, 1f), new Color(0.265f, 0.550f, 0.750f, 1f), new Color(0.560f, 0.805f, 0.940f, 1f), 1, 4);
+            Texture2D dangerN = RoundTex(new Color(0.56f, 0.255f, 0.235f, 1f), new Color(0.48f, 0.208f, 0.192f, 1f), new Color(0.72f, 0.38f, 0.34f, 1f), 1, 4);
+            Texture2D dangerH = RoundTex(new Color(0.67f, 0.29f, 0.27f, 1f), new Color(0.58f, 0.24f, 0.22f, 1f), new Color(0.82f, 0.46f, 0.41f, 1f), 1, 4);
+            Texture2D keyN = RoundTex(new Color(0.176f, 0.228f, 0.272f, 1f), new Color(0.129f, 0.170f, 0.205f, 1f), new Color(0.380f, 0.455f, 0.512f, 0.95f), 1, 4);
+            Texture2D keyH = RoundTex(new Color(0.245f, 0.310f, 0.360f, 1f), new Color(0.190f, 0.248f, 0.292f, 1f), new Color(0.500f, 0.640f, 0.730f, 1f), 1, 4);
+            Texture2D keyCap = RoundTex(new Color(0.44f, 0.33f, 0.20f, 1f), new Color(0.36f, 0.265f, 0.165f, 1f), new Color(0.88f, 0.68f, 0.34f, 1f), 1, 4);
+
+            m_btn = MakeButton(btnN, btnH, btnA, 14, textMain, TextAnchor.MiddleCenter, false);
+            m_btnSmall = MakeButton(btnN, btnH, btnA, 12, textSoft, TextAnchor.MiddleCenter, false);
+            m_btnAccent = MakeButton(priN, priH, priA, 14, Color.white, TextAnchor.MiddleCenter, true);
+            m_btnAccentSmall = MakeButton(priN, priH, priA, 12, Color.white, TextAnchor.MiddleCenter, true);
+            m_btnOutlineSmall = MakeButton(outN, outH, priA, 12, new Color(0.84f, 0.90f, 0.93f, 1f), TextAnchor.MiddleCenter, false);
+            m_btnDanger = MakeButton(dangerN, dangerH, dangerN, 13, new Color(0.98f, 0.94f, 0.92f, 1f), TextAnchor.MiddleCenter, true);
+            m_btnClose = MakeButton(null, outN, btnA, 20, textMain, TextAnchor.MiddleCenter, false);
+            m_btnClose.padding = new RectOffset(0, 0, 0, 2);
+            m_btnKey = MakeButton(keyN, keyH, priA, 12, textMain, TextAnchor.MiddleCenter, true);
+            m_btnKeyCapture = MakeButton(keyCap, keyCap, keyCap, 12, new Color(1f, 0.94f, 0.82f, 1f), TextAnchor.MiddleCenter, true);
+
+            m_chip = MakeButton(btnN, btnH, btnA, 12, textSoft, TextAnchor.MiddleLeft, false);
+            m_chip.padding = new RectOffset(27, 10, 4, 4);
+            m_chipActive = MakeButton(priA, priH, priA, 12, Color.white, TextAnchor.MiddleLeft, true);
+            m_chipActive.padding = new RectOffset(27, 10, 4, 4);
+
+            Texture2D navActiveTex = RoundTex(new Color(accent.r, accent.g, accent.b, 0.22f), new Color(accent.r, accent.g, accent.b, 0.14f), new Color(accent.r, accent.g, accent.b, 0.58f), 1, 4);
+            Texture2D navHoverTex = RoundTex(new Color(1f, 1f, 1f, 0.065f), new Color(1f, 1f, 1f, 0.040f), new Color(1f, 1f, 1f, 0f), 0, 4);
+            Texture2D navN = RoundTex(new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0f), 0, 4);
+            m_nav = MakeButton(navN, navHoverTex, navHoverTex, 13, textSoft, TextAnchor.MiddleLeft, false);
+            m_nav.padding = new RectOffset(42, 10, 4, 4);
+            m_navActive = MakeButton(navActiveTex, navActiveTex, navActiveTex, 13, Color.white, TextAnchor.MiddleLeft, true);
+            m_navActive.padding = new RectOffset(42, 10, 4, 4);
 
             m_searchField = new GUIStyle();
-            m_searchField.normal.background = m_texDark;
-            m_searchField.focused.background = m_texDark;
-            m_searchField.hover.background = m_texDark;
-            m_searchField.normal.textColor = new Color(0.93f, 0.97f, 0.97f);
-            m_searchField.focused.textColor = new Color(0.93f, 0.97f, 0.97f);
+            m_searchField.normal.background = RoundTex(new Color(0.065f, 0.092f, 0.115f, 0.98f), new Color(0.060f, 0.085f, 0.106f, 0.98f), new Color(0.245f, 0.305f, 0.350f, 0.95f), 1, 4);
+            m_searchField.focused.background = RoundTex(new Color(0.070f, 0.100f, 0.125f, 1f), new Color(0.064f, 0.092f, 0.115f, 1f), new Color(0.360f, 0.650f, 0.840f, 1f), 1, 4);
+            m_searchField.hover.background = m_searchField.normal.background;
+            m_searchField.border = new RectOffset(8, 8, 8, 8);
+            m_searchField.normal.textColor = textMain;
+            m_searchField.focused.textColor = textMain;
             m_searchField.font = m_font;
-            m_searchField.fontSize = 15;
+            m_searchField.fontSize = 13;
             m_searchField.alignment = TextAnchor.MiddleLeft;
-            m_searchField.padding = new RectOffset(8, 8, 4, 4);
+            m_searchField.padding = new RectOffset(32, 10, 5, 5);
+            m_searchField.clipping = TextClipping.Clip;
 
-            m_toggle = new GUIStyle(GUI.skin != null ? GUI.skin.toggle : new GUIStyle());
-            m_toggle.font = m_font;
-            m_toggle.fontSize = 15;
-            m_toggle.normal.textColor = new Color(0.92f, 0.95f, 0.96f);
-            m_toggle.onNormal.textColor = new Color(0.92f, 0.95f, 0.96f);
-            m_toggle.hover.textColor = Color.white;
-            m_toggle.onHover.textColor = Color.white;
-
-            m_toggleLabel = new GUIStyle(m_toggle);
-            m_toggleLabel.normal.background = null;
-            m_toggleLabel.onNormal.background = null;
-            m_toggleLabel.hover.background = null;
-            m_toggleLabel.onHover.background = null;
-            m_toggleLabel.active.background = null;
-            m_toggleLabel.onActive.background = null;
-            m_toggleLabel.focused.background = null;
-            m_toggleLabel.onFocused.background = null;
+            m_toggleLabel = new GUIStyle();
+            m_toggleLabel.font = m_font;
+            m_toggleLabel.fontSize = 13;
+            m_toggleLabel.alignment = TextAnchor.MiddleLeft;
+            m_toggleLabel.wordWrap = false;
+            m_toggleLabel.normal.textColor = textMain;
+            m_toggleLabel.hover.textColor = Color.white;
             m_toggleLabel.padding = new RectOffset(0, 0, 0, 0);
+            m_toggleLabel.clipping = TextClipping.Clip;
 
             m_slider = new GUIStyle();
-            m_slider.normal.background = m_texSliderTrack;
-            m_slider.hover.background = m_texSliderTrack;
-            m_slider.active.background = m_texSliderTrack;
-            m_slider.fixedHeight = 8f;
+            m_slider.normal.background = null;
+            m_slider.hover.background = null;
+            m_slider.active.background = null;
+            m_slider.fixedHeight = 18f;
             m_slider.margin = new RectOffset(0, 0, 0, 0);
 
+            Texture2D thumbN = RoundTex(new Color(0.70f, 0.885f, 0.975f, 1f), new Color(0.365f, 0.660f, 0.850f, 1f), new Color(0.82f, 0.930f, 0.985f, 1f), 1, 4);
+            Texture2D thumbH = RoundTex(new Color(0.80f, 0.930f, 0.990f, 1f), new Color(0.440f, 0.725f, 0.900f, 1f), new Color(0.90f, 0.965f, 1f), 1, 4);
             m_thumb = new GUIStyle();
-            m_thumb.normal.background = m_texThumb;
-            m_thumb.hover.background = m_texThumb;
-            m_thumb.active.background = m_texThumb;
-            m_thumb.fixedWidth = 12f;
+            m_thumb.normal.background = thumbN;
+            m_thumb.hover.background = thumbH;
+            m_thumb.active.background = thumbH;
+            m_thumb.border = new RectOffset(6, 6, 6, 6);
+            m_thumb.fixedWidth = 13f;
             m_thumb.fixedHeight = 18f;
+            m_thumb.margin = new RectOffset(0, 0, 0, 0);
+
+            // Typography
+            m_lbl = BaseLabel(14, textMain);
+            m_lblDim = BaseLabel(13, textSoft);
+            m_lblSmall = BaseLabel(12, new Color(0.65f, 0.72f, 0.77f, 1f));
+            m_lblTiny = BaseLabel(11, textMuted);
+            m_hintWrap = BaseLabel(11, textMuted);
+            m_hintWrap.wordWrap = true;
+            m_noteWrap = BaseLabel(11, textMuted);
+            m_noteWrap.wordWrap = true;
+            m_noteSmall = BaseLabel(12, new Color(0.65f, 0.72f, 0.77f, 1f));
+            m_noteSmall.wordWrap = true;
+            m_center = BaseLabel(14, textMain);
+            m_center.alignment = TextAnchor.MiddleCenter;
+            m_centerTiny = BaseLabel(10, textMuted);
+            m_centerTiny.alignment = TextAnchor.MiddleCenter;
+            m_title = BaseLabel(23, new Color(0.94f, 0.965f, 0.98f, 1f));
+            m_title.fontStyle = FontStyle.Bold;
+            m_subtitle = BaseLabel(12, textSoft);
+            m_section = BaseLabel(12, accentLight);
+            m_section.fontStyle = FontStyle.Bold;
+            m_status = BaseLabel(15, new Color(0.93f, 0.96f, 0.98f, 1f));
+            m_status.fontStyle = FontStyle.Bold;
+            m_rowName = BaseLabel(14, new Color(0.90f, 0.94f, 0.96f, 1f));
+            m_rowSub = BaseLabel(11, textMuted);
+            m_valueText = BaseLabel(12, new Color(0.72f, 0.885f, 0.965f, 1f));
+            m_valueText.alignment = TextAnchor.MiddleCenter;
+            m_keyLabel = BaseLabel(11, new Color(0.82f, 0.88f, 0.92f, 1f));
+            m_keyLabel.alignment = TextAnchor.MiddleCenter;
+            m_keyLabel.fontStyle = FontStyle.Bold;
+            m_speed = BaseLabel(48, new Color(0.95f, 0.975f, 0.985f, 1f));
+            m_speed.fontStyle = FontStyle.Bold;
+            m_speed.alignment = TextAnchor.MiddleRight;
+            m_gear = BaseLabel(25, accentLight);
+            m_gear.fontStyle = FontStyle.Bold;
+            m_gear.alignment = TextAnchor.MiddleCenter;
+            m_toastStyle = BaseLabel(13, new Color(0.92f, 0.955f, 0.97f, 1f));
+            m_toastStyle.alignment = TextAnchor.MiddleLeft;
+
+            // Icons
+            m_iconAll = MakeIcon(18, delegate(float x, float y)
+            {
+                float a = SdRoundBox(x, y, -4.1f, -4.1f, 2.9f, 2.9f, 1.0f);
+                float b = SdRoundBox(x, y, 4.1f, -4.1f, 2.9f, 2.9f, 1.0f);
+                float c = SdRoundBox(x, y, -4.1f, 4.1f, 2.9f, 2.9f, 1.0f);
+                float d = SdRoundBox(x, y, 4.1f, 4.1f, 2.9f, 2.9f, 1.0f);
+                return Mathf.Min(Mathf.Min(a, b), Mathf.Min(c, d));
+            });
+            m_iconCar = MakeIcon(18, delegate(float x, float y)
+            {
+                float body = SdRoundBox(x, y, 0f, 2.3f, 7.0f, 2.4f, 1.2f);
+                float cabin = SdRoundBox(x, y, -0.2f, -1.6f, 4.1f, 2.6f, 1.6f);
+                float wheels = Mathf.Min(SdCircle(x, y, -4.3f, 4.6f, 2.0f), SdCircle(x, y, 4.3f, 4.6f, 2.0f));
+                float win = SdRoundBox(x, y, 0f, -1.55f, 2.9f, 1.25f, 0.7f);
+                return Mathf.Max(Mathf.Min(Mathf.Min(body, cabin), wheels), -win);
+            });
+            m_iconVan = MakeIcon(18, delegate(float x, float y)
+            {
+                float body = SdRoundBox(x, y, 0f, 0.2f, 6.6f, 4.8f, 1.6f);
+                float wheels = Mathf.Min(SdCircle(x, y, -4.0f, 5.2f, 1.9f), SdCircle(x, y, 4.4f, 5.2f, 1.9f));
+                float win = SdRoundBox(x, y, 2.5f, -1.6f, 2.4f, 1.5f, 0.5f);
+                return Mathf.Max(Mathf.Min(body, wheels), -win);
+            });
+            m_iconBus = MakeIcon(18, delegate(float x, float y)
+            {
+                float body = SdRoundBox(x, y, 0f, 0.4f, 7.1f, 4.9f, 1.5f);
+                float w1 = SdRoundBox(x, y, -4.8f, -1.6f, 1.2f, 1.35f, 0.4f);
+                float w2 = SdRoundBox(x, y, -1.6f, -1.6f, 1.2f, 1.35f, 0.4f);
+                float w3 = SdRoundBox(x, y, 1.6f, -1.6f, 1.2f, 1.35f, 0.4f);
+                float w4 = SdRoundBox(x, y, 4.8f, -1.6f, 1.2f, 1.35f, 0.4f);
+                float wins = Mathf.Min(Mathf.Min(w1, w2), Mathf.Min(w3, w4));
+                float wheels = Mathf.Min(SdCircle(x, y, -4.4f, 5.3f, 1.9f), SdCircle(x, y, 4.4f, 5.3f, 1.9f));
+                return Mathf.Max(Mathf.Min(body, wheels), -wins);
+            });
+            m_iconTruck = MakeIcon(18, delegate(float x, float y)
+            {
+                float cargo = SdRoundBox(x, y, -2.4f, -0.3f, 4.6f, 4.0f, 1.0f);
+                float cab = SdRoundBox(x, y, 4.3f, 1.1f, 2.6f, 2.6f, 0.9f);
+                float wheels = Mathf.Min(SdCircle(x, y, -3.8f, 4.6f, 2.0f), SdCircle(x, y, 4.4f, 4.6f, 2.0f));
+                float win = SdRoundBox(x, y, 4.5f, 0.25f, 1.2f, 1.05f, 0.3f);
+                return Mathf.Max(Mathf.Min(Mathf.Min(cargo, cab), wheels), -win);
+            });
+            m_iconOther = MakeIcon(18, delegate(float x, float y)
+            {
+                float a = SdCircle(x, y, -5.2f, 0f, 1.8f);
+                float b = SdCircle(x, y, 0f, 0f, 1.8f);
+                float c = SdCircle(x, y, 5.2f, 0f, 1.8f);
+                return Mathf.Min(Mathf.Min(a, b), c);
+            });
+            m_iconSearch = MakeIcon(18, delegate(float x, float y)
+            {
+                float ring = Mathf.Max(SdCircle(x, y, -1.2f, -1.2f, 5.2f), -SdCircle(x, y, -1.2f, -1.2f, 3.5f));
+                float handle = SdSeg(x, y, 2.6f, 2.6f, 6.4f, 6.4f, 1.7f);
+                return Mathf.Min(ring, handle);
+            });
+            m_iconGauge = MakeIcon(18, delegate(float x, float y)
+            {
+                float ring = Mathf.Max(SdCircle(x, y, 0f, 0.9f, 7.0f), -SdCircle(x, y, 0f, 0.9f, 5.6f));
+                float needle = SdSeg(x, y, 0f, 0.9f, 3.4f, -3.5f, 1.5f);
+                float hub = SdCircle(x, y, 0f, 0.9f, 1.7f);
+                return Mathf.Min(Mathf.Min(ring, needle), hub);
+            });
+            m_iconTire = MakeIcon(18, delegate(float x, float y)
+            {
+                float ring = Mathf.Max(SdCircle(x, y, 0f, 0f, 7.0f), -SdCircle(x, y, 0f, 0f, 5.1f));
+                float hub = SdCircle(x, y, 0f, 0f, 2.2f);
+                float s1 = SdSeg(x, y, -6.0f, 0f, 6.0f, 0f, 1.5f);
+                float s2 = SdSeg(x, y, 0f, -6.0f, 0f, 6.0f, 1.5f);
+                return Mathf.Min(Mathf.Min(ring, hub), Mathf.Min(s1, s2));
+            });
+            m_iconCamera = MakeIcon(18, delegate(float x, float y)
+            {
+                float body = SdRoundBox(x, y, 0f, 1.0f, 6.5f, 4.2f, 1.2f);
+                float bump = SdRoundBox(x, y, -1.8f, -4.0f, 2.2f, 1.3f, 0.5f);
+                float lens = SdCircle(x, y, 0f, 1.0f, 2.4f);
+                float pupil = SdCircle(x, y, 0f, 1.0f, 1.15f);
+                return Mathf.Min(Mathf.Max(Mathf.Min(body, bump), -lens), pupil);
+            });
+            m_iconKey = MakeIcon(18, delegate(float x, float y)
+            {
+                float outer = SdRoundBox(x, y, 0f, 0f, 6.5f, 6.5f, 2.0f);
+                float inner = SdRoundBox(x, y, 0f, 0f, 5.0f, 5.0f, 1.3f);
+                float ring = Mathf.Max(outer, -inner);
+                float cap = SdRoundBox(x, y, 0f, 0.5f, 2.4f, 0.8f, 0.4f);
+                return Mathf.Min(ring, cap);
+            });
+            m_iconSliders = MakeIcon(18, delegate(float x, float y)
+            {
+                float l1 = SdSeg(x, y, -6f, -4.5f, 6f, -4.5f, 1.3f);
+                float l2 = SdSeg(x, y, -6f, 0f, 6f, 0f, 1.3f);
+                float l3 = SdSeg(x, y, -6f, 4.5f, 6f, 4.5f, 1.3f);
+                float k1 = SdCircle(x, y, -2.5f, -4.5f, 2.0f);
+                float k2 = SdCircle(x, y, 2.2f, 0f, 2.0f);
+                float k3 = SdCircle(x, y, -1.2f, 4.5f, 2.0f);
+                return Mathf.Min(Mathf.Min(l1, l2), Mathf.Min(l3, Mathf.Min(k1, Mathf.Min(k2, k3))));
+            });
+            m_iconCheck = MakeIcon(16, delegate(float x, float y)
+            {
+                float a = SdSeg(x, y, -4.2f, 0.3f, -1.0f, 3.5f, 2.0f);
+                float b = SdSeg(x, y, -1.0f, 3.5f, 4.5f, -3.4f, 2.0f);
+                return Mathf.Min(a, b);
+            });
         }
 
-        private void m_rowRowAlt()
+        private void DrawDot(float x, float y, float size, Color c)
         {
-            m_rowAlt = new GUIStyle();
-            m_rowAlt.normal.background = m_texRowAlt;
+            Color old = GUI.color;
+            GUI.color = c;
+            GUI.DrawTexture(new Rect(x, y, size, size), m_texDot, ScaleMode.StretchToFill, true);
+            GUI.color = old;
+        }
+
+        private GUIStyle BoxStyle(Texture2D bg, int border)
+        {
+            GUIStyle s = new GUIStyle();
+            s.normal.background = bg;
+            s.border = new RectOffset(border, border, border, border);
+            s.padding = new RectOffset(0, 0, 0, 0);
+            return s;
+        }
+
+        private GUIStyle MakeButton(Texture2D n, Texture2D h, Texture2D a, int fontSize, Color textColor, TextAnchor align, bool bold)
+        {
+            GUIStyle s = new GUIStyle();
+            s.font = m_font;
+            s.fontSize = fontSize;
+            s.alignment = align;
+            s.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+            s.border = new RectOffset(8, 8, 8, 8);
+            s.padding = new RectOffset(12, 12, 5, 5);
+            s.normal.background = n;
+            s.normal.textColor = textColor;
+            s.hover.background = h;
+            s.hover.textColor = textColor;
+            s.active.background = a;
+            s.active.textColor = textColor;
+            s.focused.background = n;
+            s.focused.textColor = textColor;
+            s.clipping = TextClipping.Clip;
+            return s;
         }
 
         private GUIStyle BaseLabel(int size, Color color)
@@ -302,30 +496,148 @@ namespace CityHorizon
             return s;
         }
 
-        private GUIStyle ButtonStyle(Texture2D bg, int fontSize, Color textColor)
-        {
-            GUIStyle s = new GUIStyle();
-            s.font = m_font;
-            s.fontSize = fontSize;
-            s.alignment = TextAnchor.MiddleCenter;
-            s.border = new RectOffset(0, 0, 0, 0);
-            s.padding = new RectOffset(6, 6, 4, 4);
-            s.normal.background = bg;
-            s.normal.textColor = textColor;
-            s.hover.background = bg == m_texAccent ? m_texThumb : m_texBtnHover;
-            s.hover.textColor = textColor;
-            s.active.background = bg == m_texAccent ? m_texAccentDim : m_texBtnActive;
-            s.active.textColor = textColor;
-            s.focused.background = bg;
-            s.focused.textColor = textColor;
-            return s;
-        }
-
+        // ------------------------------------------------------------ procedural textures
         private static Texture2D Tex(Color c)
         {
             Texture2D t = new Texture2D(1, 1, TextureFormat.RGBA32, false);
             t.hideFlags = HideFlags.HideAndDontSave;
             t.SetPixel(0, 0, c);
+            t.Apply();
+            return t;
+        }
+
+        private static Texture2D GradientTex(Color top, Color bottom)
+        {
+            Texture2D t = new Texture2D(1, 64, TextureFormat.RGBA32, false);
+            t.hideFlags = HideFlags.HideAndDontSave;
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.filterMode = FilterMode.Bilinear;
+            for (int y = 0; y < 64; y++)
+                t.SetPixel(0, y, Color.Lerp(bottom, top, y / 63f));
+            t.Apply();
+            return t;
+        }
+
+        private static float SdCircle(float x, float y, float cx, float cy, float r)
+        {
+            float dx = x - cx, dy = y - cy;
+            return Mathf.Sqrt(dx * dx + dy * dy) - r;
+        }
+
+        private static float SdRoundBox(float x, float y, float cx, float cy, float hx, float hy, float r)
+        {
+            float px = x - cx, py = y - cy;
+            r = Mathf.Min(r, Mathf.Min(hx, hy));
+            float qx = Mathf.Abs(px) - (hx - r);
+            float qy = Mathf.Abs(py) - (hy - r);
+            float ox = Mathf.Max(qx, 0f), oy = Mathf.Max(qy, 0f);
+            return Mathf.Min(Mathf.Max(qx, qy), 0f) + Mathf.Sqrt(ox * ox + oy * oy) - r;
+        }
+
+        private static float SdSeg(float x, float y, float ax, float ay, float bx, float by, float thickness)
+        {
+            float vx = bx - ax, vy = by - ay;
+            float wx = x - ax, wy = y - ay;
+            float len2 = vx * vx + vy * vy;
+            float t = len2 > 0.00001f ? Mathf.Clamp01((wx * vx + wy * vy) / len2) : 0f;
+            float px = wx - vx * t, py = wy - vy * t;
+            return Mathf.Sqrt(px * px + py * py) - thickness * 0.5f;
+        }
+
+        /// <summary>Anti-aliased rounded 9-slice texture with optional 1px border and vertical gradient.</summary>
+        private static Texture2D RoundTex(Color top, Color bottom, Color border, int borderWidth, int radius)
+        {
+            const int S = 32;
+            Texture2D t = new Texture2D(S, S, TextureFormat.RGBA32, false);
+            t.hideFlags = HideFlags.HideAndDontSave;
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.filterMode = FilterMode.Bilinear;
+            float half = S * 0.5f;
+            float bw = Mathf.Max(0, borderWidth);
+            float outerR = Mathf.Min(radius, S * 0.5f - 0.01f);
+            float innerHalf = half - bw;
+            float innerR = Mathf.Max(0.5f, radius - bw);
+            for (int y = 0; y < S; y++)
+            {
+                float py = y + 0.5f - half;
+                float gy = y / (S - 1f);
+                Color fill = Color.Lerp(bottom, top, gy);
+                for (int x = 0; x < S; x++)
+                {
+                    float px = x + 0.5f - half;
+                    float sdO = SdRoundBox(px, py, 0f, 0f, half, half, outerR);
+                    float covO = Mathf.Clamp01(0.5f - sdO);
+                    float covI = 0f;
+                    if (bw > 0f)
+                    {
+                        float sdI = SdRoundBox(px, py, 0f, 0f, innerHalf, innerHalf, innerR);
+                        covI = Mathf.Clamp01(0.5f - sdI);
+                    }
+                    else
+                    {
+                        covI = covO;
+                    }
+                    float covB = Mathf.Max(0f, covO - covI);
+                    float fa = fill.a * covI;
+                    float ba = border.a * covB;
+                    float outA = fa + ba;
+                    if (outA <= 0.0001f)
+                    {
+                        t.SetPixel(x, y, new Color(0f, 0f, 0f, 0f));
+                        continue;
+                    }
+                    float r = (fill.r * fa + border.r * ba) / outA;
+                    float g = (fill.g * fa + border.g * ba) / outA;
+                    float b = (fill.b * fa + border.b * ba) / outA;
+                    t.SetPixel(x, y, new Color(Mathf.Clamp01(r), Mathf.Clamp01(g), Mathf.Clamp01(b), Mathf.Clamp01(outA)));
+                }
+            }
+            t.Apply();
+            return t;
+        }
+
+        private static Texture2D ShadowTex(int size)
+        {
+            Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            t.hideFlags = HideFlags.HideAndDontSave;
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.filterMode = FilterMode.Bilinear;
+            float half = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                float py = y + 0.5f - half;
+                for (int x = 0; x < size; x++)
+                {
+                    float px = x + 0.5f - half;
+                    float sd = SdRoundBox(px, py, 0f, 0f, half - 14f, half - 14f, 9f);
+                    float a = Mathf.Clamp01(1f - (sd + 4f) / 16f);
+                    a = a * a * 0.50f;
+                    t.SetPixel(x, y, new Color(0f, 0f, 0f, a));
+                }
+            }
+            t.Apply();
+            return t;
+        }
+
+        /// <summary>Rasterises a signed-distance glyph into a white alpha texture whose SDF space is x-right / y-down, matching screen-space icon layout.</summary>
+        private static Texture2D MakeIcon(int size, Func<float, float, float> sdf)
+        {
+            Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            t.hideFlags = HideFlags.HideAndDontSave;
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.filterMode = FilterMode.Bilinear;
+            float half = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                float py = half - (y + 0.5f); // texture row 0 is the bottom pixel, so flip to keep +y pointing down
+                for (int x = 0; x < size; x++)
+                {
+                    float px = x + 0.5f - half;
+                    float d = sdf(px, py);
+                    float a = Mathf.Clamp01(0.5f - d);
+                    t.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            }
             t.Apply();
             return t;
         }
@@ -365,120 +677,184 @@ namespace CityHorizon
         private void DrawToast()
         {
             if (string.IsNullOrEmpty(m_toast) || Time.unscaledTime > m_toastUntil) return;
-            float w = Mathf.Min(m_vw - 40f, Mathf.Max(200f, m_toast.Length * 11f + 70f));
-            Rect r = new Rect((m_vw - w) * 0.5f, 26f, w, 38f);
-            GUI.DrawTexture(r, m_texPanel);
-            GUI.DrawTexture(new Rect(r.x, r.y, 4f, r.height), m_texAccent);
-            GUI.Label(new Rect(r.x + 18f, r.y, w - 30f, r.height), m_toast, m_toastStyle);
+            float alpha = Mathf.Clamp01((m_toastUntil - Time.unscaledTime) / 0.20f);
+            float w = Mathf.Min(m_vw - 40f, Mathf.Max(150f, m_toastStyle.CalcSize(new GUIContent(m_toast)).x + 54f));
+            Rect r = new Rect((m_vw - w) * 0.5f, 24f, w, 36f);
+            Color old = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            GUI.Box(new Rect(r.x - 8f, r.y - 6f, w + 16f, r.height + 14f), GUIContent.none, m_boxShadow);
+            GUI.Box(r, GUIContent.none, m_boxWindow);
+            DrawDot(r.x + 14f, r.y + 14f, 8f, new Color(0.366f, 0.722f, 0.930f, alpha));
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            GUI.Label(new Rect(r.x + 30f, r.y, w - 40f, r.height), m_toast, m_toastStyle);
+            GUI.color = old;
+        }
+
+        private void DrawKeycap(Rect r, string label)
+        {
+            GUI.Box(r, GUIContent.none, m_boxKeyChip);
+            GUI.Label(r, label, m_keyLabel);
         }
 
         private void DrawIdleHint(ModSettings s)
         {
-            string text = string.Format(
-                I18n.T("{0} 召唤座驾  ·  {1} 驾驶设置", "{0} Vehicle Garage  ·  {1} Driving Settings"),
-                GameKeys.Display(GameKeys.Get(s, GameAction.Garage)),
-                GameKeys.Display(GameKeys.Get(s, GameAction.Settings)));
-            float w = 380f;
-            Rect r = new Rect((m_vw - w) * 0.5f, m_vh - 54f, w, 32f);
-            GUI.DrawTexture(r, m_texPanel);
-            GUI.DrawTexture(new Rect(r.x, r.y, 4f, r.height), m_texAccent);
-            GUI.Label(new Rect(r.x + 16f, r.y, w - 20f, r.height), text, m_lblSmall);
+            string k1 = GameKeys.Display(GameKeys.Get(s, GameAction.Garage));
+            string k2 = GameKeys.Display(GameKeys.Get(s, GameAction.Settings));
+            string t1 = I18n.T("召唤座驾", "Vehicle Garage");
+            string t2 = I18n.T("驾驶设置", "Driving Settings");
+            float kw1 = Mathf.Max(30f, m_keyLabel.CalcSize(new GUIContent(k1)).x + 16f);
+            float kw2 = Mathf.Max(30f, m_keyLabel.CalcSize(new GUIContent(k2)).x + 16f);
+            float tw1 = m_lblSmall.CalcSize(new GUIContent(t1)).x;
+            float tw2 = m_lblSmall.CalcSize(new GUIContent(t2)).x;
+            float w = 14f + kw1 + 8f + tw1 + 16f + 1f + 16f + kw2 + 8f + tw2 + 14f;
+            Rect r = new Rect(Mathf.Max(10f, (m_vw - w) * 0.5f), m_vh - 50f, w, 34f);
+            GUI.Box(new Rect(r.x - 8f, r.y - 6f, w + 16f, r.height + 14f), GUIContent.none, m_boxShadow);
+            GUI.Box(r, GUIContent.none, m_boxWindow);
+            float x = r.x + 14f;
+            DrawKeycap(new Rect(x, r.y + 6f, kw1, 22f), k1);
+            x += kw1 + 8f;
+            GUI.Label(new Rect(x, r.y, tw1, r.height), t1, m_lblSmall);
+            x += tw1 + 16f;
+            GUI.DrawTexture(new Rect(x, r.y + 8f, 1f, r.height - 16f), m_texHairline);
+            x += 1f + 16f;
+            DrawKeycap(new Rect(x, r.y + 6f, kw2, 22f), k2);
+            x += kw2 + 8f;
+            GUI.Label(new Rect(x, r.y, tw2, r.height), t2, m_lblSmall);
         }
 
         // ------------------------------------------------------------ Spawn placement overlay
         private void DrawPlacementHint(ModSettings s, HudData h)
         {
-            string title = I18n.T("选点召唤：左键确认 · Esc / 右键取消 · Q / E 旋转车头",
-                                  "Place vehicle: LMB confirm · Esc / RMB cancel · Q / E rotate");
+            string title = I18n.T("选点召唤 · 左键确认 · Esc / 右键取消 · Q / E 旋转车头",
+                                  "Place vehicle · LMB confirm · Esc / RMB cancel · Q / E rotate");
             string status;
-            Color statusCol = new Color(0.55f, 0.95f, 0.90f);
+            Color statusCol = new Color(0.55f, 0.82f, 0.94f);
             if (!h.PlaceHasSpot)
             {
                 status = I18n.T("把鼠标移到道路或地面上选择位置", "Move the mouse onto a road or the ground");
-                statusCol = new Color(0.82f, 0.87f, 0.88f);
+                statusCol = new Color(0.80f, 0.85f, 0.88f);
             }
             else if (!h.PlaceValid)
             {
                 if (h.PlaceReason == 1) status = I18n.T("此处无法召唤：水面", "Cannot spawn here: water");
                 else if (h.PlaceReason == 2) status = I18n.T("此处无法召唤：建筑物", "Cannot spawn here: building");
                 else status = I18n.T("此处无法召唤", "Cannot spawn here");
-                statusCol = new Color(0.96f, 0.45f, 0.38f);
+                statusCol = new Color(0.93f, 0.52f, 0.45f);
             }
             else if (h.PlaceOnRoad)
             {
                 status = I18n.T("道路 · 自动吸附车道中心", "Road · snapping to lane centre");
+                statusCol = new Color(0.55f, 0.82f, 0.94f);
             }
             else
             {
                 status = I18n.T("地面", "Ground");
+                statusCol = new Color(0.84f, 0.89f, 0.92f);
             }
-            string yaw = string.Format(I18n.T("车头偏移 {0:+0;-0;0}°", "Heading {0:+0;-0;0}°"), h.PlaceYawOffset);
+            string yaw = string.Format(I18n.T("车头 {0:+0;-0;0}°", "Heading {0:+0;-0;0}°"), h.PlaceYawOffset);
 
-            float w = Mathf.Min(m_vw - 40f, 720f);
-            float ph = 62f;
-            Rect r = new Rect((m_vw - w) * 0.5f, m_vh - 132f, w, ph);
-            GUI.DrawTexture(r, m_texPanel);
-            GUI.DrawTexture(new Rect(r.x, r.y, 4f, ph), m_texAccent);
-            GUI.Label(new Rect(r.x + 18f, r.y + 6f, w - 30f, 24f), title, m_lblSmall);
-            Color old = GUI.contentColor;
+            float w = Mathf.Min(m_vw - 40f, 700f);
+            float ph = 70f;
+            float rx = (m_vw - w) * 0.5f, ry = m_vh - 146f;
+            GUI.Box(new Rect(rx - 10f, ry - 8f, w + 20f, ph + 22f), GUIContent.none, m_boxShadow);
+            GUI.Box(new Rect(rx, ry, w, ph), GUIContent.none, m_boxWindow);
+            GUI.Label(new Rect(rx + 22f, ry + 8f, w - 44f, 20f), title, m_lblSmall);
+
+            Color oldCol = GUI.color;
+            DrawDot(rx + 22f, ry + 41f, 8f, statusCol);
+            GUI.color = oldCol;
+            Color oldContent = GUI.contentColor;
             GUI.contentColor = statusCol;
-            GUI.Label(new Rect(r.x + 18f, r.y + 30f, w - 180f, 24f), status, m_lbl);
-            GUI.contentColor = new Color(0.72f, 0.80f, 0.82f);
-            GUI.Label(new Rect(r.x + w - 154f, r.y + 30f, 140f, 24f), yaw, m_lblSmall);
-            GUI.contentColor = old;
+            GUI.Label(new Rect(rx + 38f, ry + 30f, w - 190f, 30f), status, m_status);
+            GUI.contentColor = oldContent;
+
+            Rect yr = new Rect(rx + w - 138f, ry + 33f, 116f, 24f);
+            GUI.Box(yr, GUIContent.none, m_boxChip);
+            GUI.Label(yr, yaw, m_keyLabel);
         }
 
         // ------------------------------------------------------------ HUD
         private void DrawHud(ModSettings s, HudData h)
         {
-            float pw = 326f, ph = 132f;
+            float pw = 342f, ph = 146f;
             float px = m_vw - pw - 22f, py = m_vh - ph - 22f;
-            GUI.DrawTexture(new Rect(px, py, pw, ph), m_texPanel);
-            GUI.DrawTexture(new Rect(px, py, 5f, ph), m_texAccent);
+            GUI.Box(new Rect(px - 10f, py - 8f, pw + 20f, ph + 22f), GUIContent.none, m_boxShadow);
+            GUI.Box(new Rect(px, py, pw, ph), GUIContent.none, m_boxWindow);
 
             float speedVal = Mathf.Abs(h.SpeedKmh);
-            GUI.Label(new Rect(px + 22f, py + 4f, 170f, 66f), Mathf.RoundToInt(speedVal).ToString(), m_speed);
-            GUI.Label(new Rect(px + 192f, py + 38f, 70f, 24f), "km/h", m_lblDim);
+            GUI.Label(new Rect(px + 14f, py + 4f, 150f, 66f), Mathf.RoundToInt(speedVal).ToString(), m_speed);
+            GUI.Label(new Rect(px + 170f, py + 47f, 56f, 20f), "km/h", m_lblDim);
 
-            // Gear badge
-            Rect gr = new Rect(px + pw - 86f, py + 14f, 66f, 54f);
-            GUI.DrawTexture(gr, m_texDark);
-            GUI.DrawTexture(new Rect(gr.x, gr.y, gr.width, 3f), m_texAccent);
-            GUI.Label(new Rect(gr.x, gr.y + 5f, gr.width, gr.height - 8f), h.GearText ?? "D1", m_gear);
-            GUI.Label(new Rect(gr.x, gr.y + gr.height - 3f, gr.width, 16f), I18n.T("当前挡位", "GEAR"), m_lblTiny);
+            // Gear tile
+            Rect gr = new Rect(px + pw - 86f, py + 16f, 66f, 62f);
+            GUI.Box(gr, GUIContent.none, m_boxDeep);
+            GUI.Label(new Rect(gr.x, gr.y + 3f, gr.width, 36f), h.GearText ?? "D1", m_gear);
+            GUI.Label(new Rect(gr.x, gr.y + 39f, gr.width, 17f), I18n.T("当前挡位", "GEAR"), m_centerTiny);
 
-            // RPM segmented bar
-            float rx = px + 22f, ry = py + 82f, rw = pw - 44f, rh = 9f;
-            GUI.DrawTexture(new Rect(rx, ry, rw, rh), m_texBarBg);
+            // RPM track
+            float rx = px + 24f, ry = py + 84f, rw = pw - 48f;
+            GUI.Box(new Rect(rx, ry, rw, 10f), GUIContent.none, m_boxTrack);
             float rpmMax = Mathf.Max(1f, h.RedlineRpm);
             float rt = Mathf.Clamp01((h.Rpm - h.IdleRpm * 0.5f) / Mathf.Max(1f, rpmMax - h.IdleRpm * 0.5f));
-            int segs = 28;
+            int segs = 30;
             float gap = 2f;
-            float sw = (rw - gap * (segs - 1)) / segs;
+            float sw = (rw - 12f - gap * (segs - 1)) / segs;
+            Color old = GUI.color;
             for (int i = 0; i < segs; i++)
             {
                 float segT = (i + 1f) / segs;
                 if (segT <= rt + 0.0001f)
                 {
-                    Texture2D col = segT > 0.90f ? m_texRed : (segT > 0.74f ? m_texAmber : m_texAccent);
-                    GUI.DrawTexture(new Rect(rx + i * (sw + gap), ry, sw, rh), col);
+                    GUI.color = segT > 0.90f ? new Color(0.88f, 0.44f, 0.38f, 1f)
+                        : (segT > 0.74f ? new Color(0.90f, 0.68f, 0.31f, 1f) : new Color(0.56f, 0.83f, 0.95f, 1f));
+                    GUI.DrawTexture(new Rect(rx + 6f + i * (sw + gap), ry + 3f, sw, 4f), m_texWhite);
                 }
             }
-            GUI.Label(new Rect(rx, ry + rh + 1f, 120f, 14f), "RPM", m_lblTiny);
-            GUI.Label(new Rect(rx + rw - 120f, ry + rh + 1f, 120f, 14f), Mathf.RoundToInt(h.Rpm) + " rpm", m_lblTiny);
+            GUI.color = old;
+            GUI.Label(new Rect(rx, ry + 11f, 80f, 15f), "RPM", m_lblTiny);
+            string rpmTxt = Mathf.RoundToInt(h.Rpm) + " rpm";
+            float rpmW = m_lblTiny.CalcSize(new GUIContent(rpmTxt)).x;
+            GUI.Label(new Rect(rx + rw - rpmW, ry + 11f, rpmW + 2f, 15f), rpmTxt, m_lblTiny);
 
-            // status strip (inside bottom of panel)
-            float sy = py + ph - 24f;
-            GUI.Label(new Rect(px + 22f, sy, 120f, 18f), h.ViewName, m_lblSmall);
+            // Status chips
+            float cx = px + 20f, cy = py + ph - 30f, ch = 22f;
+            string viewTxt = string.IsNullOrEmpty(h.ViewName) ? I18n.T("视角", "View") : h.ViewName;
+            float cw = m_lblSmall.CalcSize(new GUIContent(viewTxt)).x + 18f;
+            GUI.Box(new Rect(cx, cy, cw, ch), GUIContent.none, m_boxChip);
+            GUI.Label(new Rect(cx + 9f, cy, cw - 12f, ch), viewTxt, m_lblSmall);
+            cx += cw + 6f;
+
             string colText = h.CollisionEnabled ? I18n.T("碰撞 开", "Collision ON") : I18n.T("碰撞 关", "Collision OFF");
-            GUIStyle colStyle = h.CollisionEnabled ? m_lblSmall : m_lblTiny;
-            GUI.Label(new Rect(px + 120f, sy, 120f, 18f), colText, colStyle);
-            if (h.Handbrake)
-                GUI.Label(new Rect(px + 218f, sy, 90f, 18f), I18n.T("手刹", "HANDBRAKE"), m_lblSmall);
-            else if (!h.OnRoad)
-                GUI.Label(new Rect(px + 218f, sy, 90f, 18f), I18n.T("越野", "Off-road"), m_lblSmall);
+            float colW = m_lblSmall.CalcSize(new GUIContent(colText)).x + 27f;
+            if (cx + colW <= px + pw - 18f)
+            {
+                GUI.Box(new Rect(cx, cy, colW, ch), GUIContent.none, m_boxChip);
+                old = GUI.color;
+                GUI.color = h.CollisionEnabled ? new Color(0.50f, 0.78f, 0.62f, 1f) : new Color(0.44f, 0.50f, 0.55f, 1f);
+                GUI.DrawTexture(new Rect(cx + 9f, cy + 8f, 6f, 6f), m_texDot, ScaleMode.StretchToFill, true);
+                GUI.color = old;
+                GUI.Label(new Rect(cx + 19f, cy, colW - 22f, ch), colText, m_lblSmall);
+                cx += colW + 6f;
+            }
+            if (h.Handbrake || !h.OnRoad)
+            {
+                string tag = h.Handbrake ? I18n.T("手刹", "HANDBRAKE") : I18n.T("越野", "Off-road");
+                float tagW = m_lblSmall.CalcSize(new GUIContent(tag)).x + 27f;
+                if (cx + tagW <= px + pw - 18f)
+                {
+                    GUI.Box(new Rect(cx, cy, tagW, ch), GUIContent.none, m_boxChip);
+                    old = GUI.color;
+                    GUI.color = new Color(0.90f, 0.68f, 0.31f, 1f);
+                    GUI.DrawTexture(new Rect(cx + 9f, cy + 8f, 6f, 6f), m_texDot, ScaleMode.StretchToFill, true);
+                    GUI.color = old;
+                    Color o2 = GUI.contentColor;
+                    GUI.contentColor = new Color(0.95f, 0.78f, 0.48f, 1f);
+                    GUI.Label(new Rect(cx + 19f, cy, tagW - 22f, ch), tag, m_lblSmall);
+                    GUI.contentColor = o2;
+                }
+            }
 
-            // bottom hint line (built from the current bindings so rebinding is reflected live)
+            // Bottom control hints
             string kDrive = string.Format("{0}/{1}/{2}/{3}",
                 GameKeys.Display(GameKeys.Get(s, GameAction.Throttle)),
                 GameKeys.Display(GameKeys.Get(s, GameAction.SteerLeft)),
@@ -497,12 +873,12 @@ namespace CityHorizon
                     GameKeys.Display(GameKeys.Get(s, GameAction.ExitVehicle)),
                     GameKeys.Display(GameKeys.Get(s, GameAction.Garage)),
                     GameKeys.Display(GameKeys.Get(s, GameAction.Settings)));
-            // Bottom hint bar: keep it inside the free area left of the HUD panel so the two never overlap.
-            float rightLimit = px - 12f;
-            float avail = Mathf.Max(260f, rightLimit - 15f);
-            float hw = Mathf.Min(avail, 860f);
-            Rect hr = new Rect(Mathf.Max(15f, rightLimit - hw - 10f), m_vh - 34f, hw, 24f);
-            GUI.DrawTexture(hr, m_texPanel);
+            float rightLimit = px - 14f;
+            float avail = Mathf.Max(260f, rightLimit - 16f);
+            float hintW = m_lblTiny.CalcSize(new GUIContent(hints)).x + 28f;
+            float hw = Mathf.Min(avail, Mathf.Max(320f, hintW));
+            Rect hr = new Rect(Mathf.Max(16f, rightLimit - hw - 8f), m_vh - 36f, hw, 26f);
+            GUI.Box(hr, GUIContent.none, m_boxWindow);
             GUI.Label(new Rect(hr.x + 12f, hr.y, hw - 24f, hr.height), hints, m_lblTiny);
         }
 
@@ -535,52 +911,102 @@ namespace CityHorizon
             return true;
         }
 
+        private static Color ClassColor(VehicleClass c)
+        {
+            switch (c)
+            {
+                case VehicleClass.Car: return new Color(0.40f, 0.70f, 0.89f, 1f);
+                case VehicleClass.Van: return new Color(0.47f, 0.75f, 0.62f, 1f);
+                case VehicleClass.Bus: return new Color(0.88f, 0.67f, 0.34f, 1f);
+                case VehicleClass.Truck: return new Color(0.80f, 0.52f, 0.42f, 1f);
+                default: return new Color(0.61f, 0.67f, 0.72f, 1f);
+            }
+        }
+
+        private Texture2D ClassIcon(VehicleClass c)
+        {
+            switch (c)
+            {
+                case VehicleClass.Car: return m_iconCar;
+                case VehicleClass.Van: return m_iconVan;
+                case VehicleClass.Bus: return m_iconBus;
+                case VehicleClass.Truck: return m_iconTruck;
+                default: return m_iconOther;
+            }
+        }
+
+        private void DrawClassBadge(Rect r, Texture2D icon, Color col)
+        {
+            Color old = GUI.color;
+            GUI.color = new Color(col.r, col.g, col.b, 0.14f);
+            GUI.Box(r, GUIContent.none, m_boxBadge);
+            GUI.color = col;
+            float isz = Mathf.Min(19f, r.width - 6f);
+            GUI.DrawTexture(new Rect(r.x + (r.width - isz) * 0.5f, r.y + (r.height - isz) * 0.5f, isz, isz), icon, ScaleMode.ScaleToFit, true);
+            GUI.color = old;
+        }
+
         private void DrawGarage(ModSettings s)
         {
-            GUI.DrawTexture(new Rect(0, 0, m_vw, m_vh), m_texDim);
-            float pw = Mathf.Min(960f, m_vw - 50f);
-            float ph = Mathf.Min(790f, m_vh - 40f);
+            GUI.DrawTexture(new Rect(0, 0, m_vw, m_vh), m_texDim, ScaleMode.StretchToFill, true);
+            float pw = Mathf.Min(1000f, m_vw - 48f);
+            float ph = Mathf.Min(760f, m_vh - 40f);
             float px = (m_vw - pw) * 0.5f, py = (m_vh - ph) * 0.5f;
-            GUI.DrawTexture(new Rect(px, py, pw, ph), m_texPanel);
-            GUI.DrawTexture(new Rect(px, py, pw, 4f), m_texAccent);
+            GUI.Box(new Rect(px - 10f, py - 8f, pw + 20f, ph + 22f), GUIContent.none, m_boxShadow);
+            GUI.Box(new Rect(px, py, pw, ph), GUIContent.none, m_boxWindow);
 
-            GUI.Label(new Rect(px + 26f, py + 16f, 400f, 34f), I18n.T("座驾车库", "Vehicle Garage"), m_title);
-            string sub = I18n.T("City Horizon · 召唤专属座驾（不影响原版交通与模拟）", "City Horizon · Summon a personal vehicle (never touches vanilla traffic)");
-            GUI.Label(new Rect(px + 26f, py + 48f, pw - 100f, 20f), sub, m_lblSmall);
-            if (GUI.Button(new Rect(px + pw - 52f, py + 16f, 32f, 30f), "×", m_btn)) { CloseGarage(); return; }
+            GUI.Label(new Rect(px + 28f, py + 12f, 460f, 34f), I18n.T("座驾车库", "Vehicle Garage"), m_title);
+            GUI.Label(new Rect(px + 30f, py + 46f, pw - 120f, 20f),
+                I18n.T("召唤专属座驾 · 不影响原版交通与城市模拟", "Summon a personal vehicle · vanilla traffic and simulation stay untouched"),
+                m_subtitle);
+            if (GUI.Button(new Rect(px + pw - 58f, py + 18f, 32f, 32f), "×", m_btnClose)) { CloseGarage(); return; }
+            GUI.DrawTexture(new Rect(px + 28f, py + 76f, pw - 56f, 1f), m_texHairline);
 
-            float ty = py + 78f;
+            float ty = py + 88f;
             // Search
             GUI.SetNextControlName("CH_Search");
-            m_searchField.normal.background = m_texDark;
-            string newSearch = GUI.TextField(new Rect(px + 26f, ty, 240f, 30f), m_search, 40, m_searchField);
+            string newSearch = GUI.TextField(new Rect(px + 28f, ty, 242f, 32f), m_search, 40, m_searchField);
             if (newSearch != m_search)
             {
                 m_search = newSearch;
                 RefreshFiltered();
             }
             SearchFocused = GUI.GetNameOfFocusedControl() == "CH_Search";
+            Color oldColor = GUI.color;
+            GUI.color = new Color(0.56f, 0.64f, 0.70f, 1f);
+            GUI.DrawTexture(new Rect(px + 39f, ty + 8f, 16f, 16f), m_iconSearch, ScaleMode.ScaleToFit, true);
+            GUI.color = oldColor;
             if (m_search.Length == 0 && !SearchFocused)
-                GUI.Label(new Rect(px + 34f, ty, 200f, 30f), I18n.T("搜索车型…", "Search…"), m_lblTiny);
+                GUI.Label(new Rect(px + 61f, ty, 200f, 32f), I18n.T("搜索车型…", "Search vehicles…"), m_lblTiny);
 
-            // Class filter buttons
+            // Class filter chips with icons
             string[] names = {
                 I18n.T("全部", "All"), I18n.T("轿车", "Car"), I18n.T("厢式", "Van"),
                 I18n.T("公交", "Bus"), I18n.T("货车", "Truck"), I18n.T("其他", "Other")
             };
-            float fx = px + 280f;
+            int[] classes = { -1, 0, 1, 2, 3, 4 };
+            Texture2D[] icons = { m_iconAll, m_iconCar, m_iconVan, m_iconBus, m_iconTruck, m_iconOther };
+            float fx = px + 286f;
             for (int i = 0; i < 6; i++)
             {
-                int cls = i - 1;
+                int cls = classes[i];
                 bool active = m_classFilter == cls;
-                if (GUI.Button(new Rect(fx + i * 70f, ty, 66f, 30f), names[i], active ? m_btnAccentSmall : m_btnSmall))
+                float fw = Mathf.Max(58f, m_lblSmall.CalcSize(new GUIContent(names[i])).x + 40f);
+                if (GUI.Button(new Rect(fx, ty, fw, 32f), names[i], active ? m_chipActive : m_chip))
                 {
                     m_classFilter = cls;
                     RefreshFiltered();
                     m_garageScroll = Vector2.zero;
                 }
+                Color ic = active ? new Color(0.82f, 0.93f, 0.99f, 1f)
+                    : (cls >= 0 ? ClassColor((VehicleClass)cls) : new Color(0.62f, 0.70f, 0.76f, 1f));
+                oldColor = GUI.color;
+                GUI.color = ic;
+                GUI.DrawTexture(new Rect(fx + 9f, ty + 8f, 16f, 16f), icons[i], ScaleMode.ScaleToFit, true);
+                GUI.color = oldColor;
+                fx += fw + 5f;
             }
-            if (GUI.Button(new Rect(px + pw - 112f, ty, 86f, 30f), I18n.T("重新扫描", "Rescan"), m_btnSmall))
+            if (GUI.Button(new Rect(px + pw - 28f - 86f, ty, 86f, 32f), I18n.T("重新扫描", "Rescan"), m_btnOutlineSmall))
             {
                 RefreshCatalog();
                 RefreshFiltered();
@@ -590,15 +1016,15 @@ namespace CityHorizon
             string countText = m_entries == null
                 ? I18n.T("正在扫描…", "Scanning…")
                 : string.Format(I18n.T("共 {0} 辆可用道路载具 · 显示 {1} 辆", "{0} road vehicles available · {1} shown"), m_entries.Count, m_filteredCount);
-            GUI.Label(new Rect(px + 26f, py + 114f, pw - 52f, 20f), countText, m_lblSmall);
-            GUI.Label(new Rect(px + 26f, py + 132f, pw - 52f, 18f),
-                I18n.T("点击「选择位置」后在地图上用鼠标指定召唤点：左键确认、Esc/右键取消、Q/E 转车头；道路会自动吸附车道。",
-                       "Click \"Place\", then pick the spot on the map with the mouse: LMB confirm, Esc/RMB cancel, Q/E rotate. Roads snap to lanes."),
-                m_lblTiny);
+            GUI.Label(new Rect(px + 30f, py + 129f, 360f, 18f), countText, m_lblSmall);
+            string help = I18n.T("左键确认 · Esc / 右键取消 · Q / E 转车头 · 道路自动吸附", "LMB confirm · Esc/RMB cancel · Q/E rotate · roads snap to lanes");
+            float helpW = m_lblTiny.CalcSize(new GUIContent(help)).x;
+            GUI.Label(new Rect(px + pw - 28f - helpW, py + 129f, helpW + 2f, 18f), help, m_lblTiny);
 
             // List
-            float listX = px + 26f, listY = py + 158f, listW = pw - 52f;
-            float listH = ph - 158f - 52f;
+            float listX = px + 28f, listY = py + 152f, listW = pw - 56f;
+            float listH = ph - 152f - 60f;
+            GUI.Box(new Rect(listX, listY, listW, listH), GUIContent.none, m_boxDeep);
             if (m_entries == null || m_entries.Count == 0)
             {
                 GUI.Label(new Rect(listX, listY + listH * 0.5f - 12f, listW, 24f),
@@ -606,43 +1032,41 @@ namespace CityHorizon
             }
             else
             {
-                float rowH = 44f, rowGap = 4f;
-                float contentH = Mathf.Max(listH, m_filteredCount * (rowH + rowGap) + 6f);
-                Rect listRect = new Rect(listX, listY, listW, listH);
-                m_garageScroll = GUI.BeginScrollView(listRect, m_garageScroll,
-                    new Rect(0f, 0f, listW - 20f, contentH), false, true);
+                Rect view = new Rect(listX + 8f, listY + 8f, listW - 16f, listH - 16f);
+                float rowW = view.width - 18f;
+                float rowH = 50f, rowGap = 2f;
+                float contentH = Mathf.Max(view.height, m_filteredCount * (rowH + rowGap) + 6f);
+                m_garageScroll = GUI.BeginScrollView(view, m_garageScroll,
+                    new Rect(0f, 0f, rowW, contentH), false, true);
 
                 float y = 2f;
-                int shown = 0;
                 for (int i = 0; i < m_entries.Count; i++)
                 {
                     VehicleEntry e = m_entries[i];
                     if (!PassesFilter(e)) continue;
                     bool last = e.Index == s.LastVehicle;
-                    Rect rr = new Rect(0f, y, listW - 22f, rowH);
-                    if (Event.current.type == EventType.Repaint)
-                    {
-                        if (last) GUI.DrawTexture(rr, m_texRowSel);
-                        else GUI.DrawTexture(rr, (shown % 2 == 0) ? m_texRow : m_texRowAlt);
-                    }
-                    // class chip
-                    Color clsCol;
-                    switch (e.Class)
-                    {
-                        case VehicleClass.Car: clsCol = new Color(0.10f, 0.66f, 0.63f); break;
-                        case VehicleClass.Van: clsCol = new Color(0.23f, 0.53f, 0.78f); break;
-                        case VehicleClass.Bus: clsCol = new Color(0.90f, 0.63f, 0.18f); break;
-                        case VehicleClass.Truck: clsCol = new Color(0.78f, 0.33f, 0.27f); break;
-                        default: clsCol = new Color(0.48f, 0.52f, 0.56f); break;
-                    }
-                    GUI.color = clsCol;
-                    GUI.DrawTexture(new Rect(rr.x, rr.y + 8f, 4f, rowH - 16f), m_texWhite);
-                    GUI.color = Color.white;
-                    GUI.Label(new Rect(rr.x + 16f, rr.y, listW - 330f, rowH), e.LocalName ?? "?", m_lbl);
-                    GUI.Label(new Rect(rr.x + listW - 330f, rr.y, 130f, rowH), VehicleCatalog.ClassName(e.Class), m_lblDim);
+                    Rect rr = new Rect(0f, y, rowW, rowH);
+                    bool hover = rr.Contains(Event.current.mousePosition);
+                    if (last) GUI.Box(rr, GUIContent.none, m_boxRowSel);
+                    else if (hover) GUI.Box(rr, GUIContent.none, m_boxRowHover);
+
+                    Color clsCol = ClassColor(e.Class);
+                    DrawClassBadge(new Rect(rr.x + 12f, rr.y + 9f, 32f, 32f), ClassIcon(e.Class), clsCol);
+
+                    float btnW = 104f, btnH = 30f;
+                    Rect br = new Rect(rr.x + rr.width - btnW - 12f, rr.y + 10f, btnW, btnH);
+                    float textW = Mathf.Max(120f, br.x - (rr.x + 56f) - 92f);
+                    GUI.Label(new Rect(rr.x + 56f, rr.y + 5f, textW, 22f), e.LocalName ?? "?", m_rowName);
+                    GUI.Label(new Rect(rr.x + 57f, rr.y + 26f, textW, 17f), VehicleCatalog.ClassName(e.Class), m_rowSub);
+
                     if (last)
-                        GUI.Label(new Rect(rr.x + listW - 210f, rr.y, 96f, rowH), I18n.T("上次驾驶", "Last used"), m_lblSmall);
-                    if (GUI.Button(new Rect(rr.x + rr.width - 112f, rr.y + 7f, 100f, 30f), I18n.T("选择位置", "Place"), m_btnAccentSmall))
+                    {
+                        Rect cr = new Rect(br.x - 70f, rr.y + 14f, 62f, 22f);
+                        GUI.Box(cr, GUIContent.none, m_boxChipAccent);
+                        GUI.Label(cr, I18n.T("上次驾驶", "Last used"), m_keyLabel);
+                    }
+
+                    if (GUI.Button(br, I18n.T("选择位置", "Place"), m_btnOutlineSmall))
                     {
                         VehicleEntry chosen = e;
                         GUI.EndScrollView();
@@ -653,18 +1077,20 @@ namespace CityHorizon
                         m_garageScroll = new Vector2(m_garageScroll.x, Mathf.Max(0f, y - 80f));
                         return;
                     }
+                    if (!last && !hover)
+                        GUI.DrawTexture(new Rect(rr.x + 56f, rr.y + rowH - 1f, rr.width - 68f, 1f), m_texHairline);
                     y += rowH + rowGap;
-                    shown++;
                 }
                 GUI.EndScrollView();
             }
 
             // Footer
-            float fy = py + ph - 40f;
+            float fy = py + ph - 44f;
+            GUI.DrawTexture(new Rect(px + 28f, fy - 6f, pw - 56f, 1f), m_texHairline);
             string gKey = GameKeys.Display(GameKeys.Get(s, GameAction.Garage));
-            GUI.Label(new Rect(px + 26f, fy, pw - 220f, 28f),
+            GUI.Label(new Rect(px + 30f, fy, pw - 220f, 30f),
                 I18n.T("提示：" + gKey + " / Esc 关闭车库", gKey + " or Esc closes the garage"), m_lblTiny);
-            if (GUI.Button(new Rect(px + pw - 132f, fy, 106f, 30f), I18n.T("关闭 (" + gKey + ")", "Close (" + gKey + ")"), m_btn))
+            if (GUI.Button(new Rect(px + pw - 28f - 118f, fy - 1f, 118f, 32f), I18n.T("关闭 (" + gKey + ")", "Close (" + gKey + ")"), m_btn))
             {
                 CloseGarage();
             }
@@ -673,22 +1099,33 @@ namespace CityHorizon
         // ------------------------------------------------------------ Settings
         private void DrawSettings(ModSettings s)
         {
-            GUI.DrawTexture(new Rect(0, 0, m_vw, m_vh), m_texDim);
-            float pw = Mathf.Min(980f, m_vw - 50f);
-            float ph = Mathf.Min(800f, m_vh - 40f);
+            GUI.DrawTexture(new Rect(0, 0, m_vw, m_vh), m_texDim, ScaleMode.StretchToFill, true);
+            float pw = Mathf.Min(1020f, m_vw - 48f);
+            float ph = Mathf.Min(760f, m_vh - 40f);
             float px = (m_vw - pw) * 0.5f, py = (m_vh - ph) * 0.5f;
-            GUI.DrawTexture(new Rect(px, py, pw, ph), m_texPanel);
-            GUI.DrawTexture(new Rect(px, py, pw, 4f), m_texAccent);
+            GUI.Box(new Rect(px - 10f, py - 8f, pw + 20f, ph + 22f), GUIContent.none, m_boxShadow);
+            GUI.Box(new Rect(px, py, pw, ph), GUIContent.none, m_boxWindow);
 
-            GUI.Label(new Rect(px + 26f, py + 14f, 500f, 34f), I18n.T("城市地平线 · 驾驶设置", "City Horizon · Driving Settings"), m_title);
-            if (GUI.Button(new Rect(px + pw - 52f, py + 14f, 32f, 30f), "×", m_btn)) { CloseSettings(); SaveAndNotify(s); return; }
+            GUI.Label(new Rect(px + 28f, py + 12f, 560f, 34f), I18n.T("城市地平线 · 驾驶设置", "City Horizon · Driving Settings"), m_title);
+            GUI.Label(new Rect(px + 30f, py + 46f, 620f, 20f),
+                I18n.T("调校你的专属座驾 · 所有改动实时生效并自动保存", "Tune your ride · changes apply live and save automatically"), m_subtitle);
+            if (GUI.Button(new Rect(px + pw - 58f, py + 18f, 32f, 32f), "×", m_btnClose)) { CloseSettings(); SaveAndNotify(s); return; }
+            GUI.DrawTexture(new Rect(px + 28f, py + 76f, pw - 56f, 1f), m_texHairline);
 
-            // Tabs
+            // Left navigation + right content card
+            float sideX = px + 16f, sideY = py + 88f, sideW = 190f, sideH = ph - 88f - 58f;
+            float cardX = px + 218f, cardY = sideY, cardW = pw - 218f - 16f, cardH = sideH;
+            GUI.Box(new Rect(sideX, sideY, sideW, sideH), GUIContent.none, m_boxDeep);
+            GUI.Box(new Rect(cardX, cardY, cardW, cardH), GUIContent.none, m_boxDeep);
+
             string[] tabs = { I18n.T("驾驶手感", "Driving"), I18n.T("物理与抓地", "Physics"), I18n.T("视角相机", "Camera"), I18n.T("键位", "Keys"), I18n.T("通用与碰撞", "General") };
-            float tabW = 150f, tabX = px + 26f, tabY = py + 58f;
+            Texture2D[] navIcons = { m_iconGauge, m_iconTire, m_iconCamera, m_iconKey, m_iconSliders };
+            float navY = sideY + 10f;
             for (int i = 0; i < tabs.Length; i++)
             {
-                if (GUI.Button(new Rect(tabX + i * (tabW + 6f), tabY, tabW, 34f), tabs[i], m_tabIndex == i ? m_tabActive : m_tab))
+                bool active = m_tabIndex == i;
+                Rect nr = new Rect(sideX + 8f, navY + i * 48f, sideW - 16f, 44f);
+                if (GUI.Button(nr, tabs[i], active ? m_navActive : m_nav))
                 {
                     if (m_tabIndex != i)
                     {
@@ -701,13 +1138,24 @@ namespace CityHorizon
                         m_keyResetConfirmUntil = 0f;
                     }
                 }
+                Color oldC = GUI.color;
+                GUI.color = active ? new Color(0.74f, 0.90f, 0.98f, 1f) : new Color(0.56f, 0.65f, 0.71f, 1f);
+                GUI.DrawTexture(new Rect(nr.x + 13f, nr.y + 13f, 18f, 18f), navIcons[i], ScaleMode.ScaleToFit, true);
+                if (active)
+                {
+                    GUI.color = new Color(0.45f, 0.74f, 0.92f, 1f);
+                    GUI.DrawTexture(new Rect(nr.x + 1f, nr.y + 11f, 3f, 22f), m_texWhite);
+                }
+                GUI.color = oldC;
             }
+            string ver = "CITY HORIZON  " + CityHorizonMod.Version;
+            GUI.Label(new Rect(sideX, sideY + sideH - 28f, sideW, 18f), ver, m_centerTiny);
 
             // While waiting for a new key, intercept the key press BEFORE any control can react to it.
             if (m_captureAction >= 0) HandleCaptureEvent(s);
 
-            float areaX = px + 26f, areaY = py + 104f, areaW = pw - 52f;
-            float areaH = ph - 104f - 54f;
+            float areaX = cardX + 14f, areaY = cardY + 12f, areaW = cardW - 28f;
+            float areaH = cardH - 24f;
 
             // Content height is measured at the end of the previous tab draw (see below) so the
             // scroll range ends exactly at the last control instead of a guessed constant.
@@ -716,9 +1164,10 @@ namespace CityHorizon
 
             Rect settingsRect = new Rect(areaX, areaY, areaW, areaH);
             m_settingsScroll = GUI.BeginScrollView(settingsRect, m_settingsScroll,
-                new Rect(0f, 0f, areaW - 22f, contentH), false, true);
-            float y = 8f;
-            float rowW = areaW - 28f;
+                new Rect(0f, 0f, areaW - 18f, contentH), false, true);
+            float y = 10f;
+            float rowW = areaW - 24f;
+            m_contentW = rowW;
 
             if (m_tabIndex == 0)
             {
@@ -752,21 +1201,22 @@ namespace CityHorizon
             else if (m_tabIndex == 2)
             {
                 y = Section(y, I18n.T("视角", "Views"));
-                GUI.Label(new Rect(0f, y, 300f, 32f),
+                GUI.Label(new Rect(2f, y, 308f, 32f),
                     string.Format(I18n.T("默认视角（{0} 切换，直选见键位页）", "Default view ({0} cycles; direct keys: Keys tab)"),
                         GameKeys.Display(GameKeys.Get(s, GameAction.CycleCamera))),
                     m_lbl);
                 for (int i = 0; i < DriveCamera.ViewCount; i++)
                 {
-                    int col = i % 5;
-                    int row = i / 5;
-                    if (GUI.Button(new Rect(330f + col * 114f, y + row * 32f, 108f, 28f), DriveCamera.ViewNameFor(i), s.DefaultView == i ? m_btnAccentSmall : m_btnSmall))
+                    int col = i % 4;
+                    int row = i / 4;
+                    float bw = Mathf.Floor((rowW - 316f - 12f) / 4f);
+                    if (GUI.Button(new Rect(316f + col * (bw + 4f), y + row * 32f, bw, 28f), DriveCamera.ViewNameFor(i), s.DefaultView == i ? m_btnAccentSmall : m_btnSmall))
                     {
                         s.DefaultView = i;
                         s.Dirty = true;
                     }
                 }
-                y += 74f;
+                y += 106f;
                 y = Section(y, I18n.T("退出驾驶后的视角", "Camera after exiting"));
                 GUI.Label(new Rect(0f, y, 300f, 32f), I18n.T("下车镜头", "On exit"), m_lbl);
                 string[] exitNames = {
@@ -776,7 +1226,8 @@ namespace CityHorizon
                 };
                 for (int i = 0; i < 3; i++)
                 {
-                    if (GUI.Button(new Rect(330f + i * 178f, y, 172f, 28f), exitNames[i], s.ExitViewMode == i ? m_btnAccentSmall : m_btnSmall))
+                    float ew = Mathf.Floor((rowW - 316f - 8f) / 3f);
+                    if (GUI.Button(new Rect(316f + i * (ew + 4f), y, ew, 28f), exitNames[i], s.ExitViewMode == i ? m_btnAccentSmall : m_btnSmall))
                     {
                         s.ExitViewMode = i;
                         s.Dirty = true;
@@ -824,18 +1275,18 @@ namespace CityHorizon
                 bool ped = CheckBox(new Rect(20f, y + 4f, rowW - 20f, 28f), s.CollidePedestrians, I18n.T("行人也会阻挡座驾（关闭后可从行人身上穿过）", "Pedestrians block the car too"));
                 if (ped != s.CollidePedestrians) { s.CollidePedestrians = ped; s.Dirty = true; }
                 y += 34f;
-                GUI.Label(new Rect(0f, y, rowW, 40f),
-                    I18n.T("说明：碰撞只是几何阻挡，不会推动/损坏对方，也不会触发投诉、死亡或物流变化。座驾不会注册进原版交通。",
-                           "Note: collision is purely geometric. It never pushes or damages others and never triggers complaints, deaths or logistics changes."),
-                    m_lblSmall);
-                y += 44f;
+                string colNote = I18n.T("说明：碰撞只是几何阻挡，不会推动/损坏对方，也不会触发投诉、死亡或物流变化。座驾不会注册进原版交通。",
+                        "Note: collision is purely geometric. It never pushes or damages others and never triggers complaints, deaths or logistics changes.");
+                float colNoteH = Mathf.Max(20f, m_noteSmall.CalcHeight(new GUIContent(colNote), rowW - 4f));
+                GUI.Label(new Rect(2f, y, rowW - 4f, colNoteH + 2f), colNote, m_noteSmall);
+                y += colNoteH + 10f;
 
                 y = Section(y, I18n.T("语言", "Language"));
                 GUI.Label(new Rect(0f, y + 2f, 300f, 30f), I18n.T("界面语言", "Interface language"), m_lbl);
                 string[] langs = { I18n.T("自动", "Auto"), "中文", "English" };
                 for (int i = 0; i < 3; i++)
                 {
-                    if (GUI.Button(new Rect(330f + i * 96f, y, 88f, 28f), langs[i], s.Language == i ? m_btnAccentSmall : m_btnSmall))
+                    if (GUI.Button(new Rect(316f + i * 92f, y, 86f, 28f), langs[i], s.Language == i ? m_btnAccentSmall : m_btnSmall))
                     {
                         s.Language = i;
                         s.Dirty = true;
@@ -863,7 +1314,7 @@ namespace CityHorizon
                     }
                 }
                 if (confirming)
-                    GUI.Label(new Rect(254f, y, rowW - 254f, 32f), string.Format(I18n.T("将在 {0:0.0}s 后取消", "Cancels in {0:0.0}s"), m_resetConfirmUntil - Time.unscaledTime), m_lblTiny);
+                    GUI.Label(new Rect(258f, y, rowW - 258f, 32f), string.Format(I18n.T("将在 {0:0.0}s 后取消", "Cancels in {0:0.0}s"), m_resetConfirmUntil - Time.unscaledTime), m_lblTiny);
                 y += 42f;
             }
             else
@@ -874,20 +1325,24 @@ namespace CityHorizon
             GUI.EndScrollView();
 
             // Footer
-            float fy = py + ph - 42f;
-            GUI.Label(new Rect(px + 26f, fy, pw - 320f, 32f),
+            float fy = py + ph - 46f;
+            GUI.DrawTexture(new Rect(px + 28f, fy - 6f, pw - 56f, 1f), m_texHairline);
+            GUI.Label(new Rect(px + 30f, fy, pw - 400f, 32f),
                 I18n.T("修改即时生效，关闭面板时自动保存到 CityHorizon.xml", "Changes apply live and save to CityHorizon.xml when closed"), m_lblTiny);
-            if (GUI.Button(new Rect(px + pw - 262f, fy, 108f, 32f), I18n.T("保存", "Save"), m_btn))
-            {
-                s.Dirty = true;
-                s.Save();
-                SetToast(I18n.T("设置已保存", "Settings saved"), 1.6f);
-            }
-            if (GUI.Button(new Rect(px + pw - 146f, fy, 122f, 32f), I18n.T("保存并关闭 (" + GameKeys.Display(GameKeys.Get(s, GameAction.Settings)) + ")", "Save & Close (" + GameKeys.Display(GameKeys.Get(s, GameAction.Settings)) + ")"), m_btnAccent))
+            string closeLabel = I18n.T("保存并关闭 (" + GameKeys.Display(GameKeys.Get(s, GameAction.Settings)) + ")", "Save & Close (" + GameKeys.Display(GameKeys.Get(s, GameAction.Settings)) + ")");
+            float closeW = Mathf.Max(158f, m_btnAccent.CalcSize(new GUIContent(closeLabel)).x + 26f);
+            float closeX = px + pw - 28f - closeW;
+            if (GUI.Button(new Rect(closeX, fy - 1f, closeW, 32f), closeLabel, m_btnAccent))
             {
                 SaveAndNotify(s);
                 CloseSettings();
                 return;
+            }
+            if (GUI.Button(new Rect(closeX - 8f - 88f, fy - 1f, 88f, 32f), I18n.T("保存", "Save"), m_btn))
+            {
+                s.Dirty = true;
+                s.Save();
+                SetToast(I18n.T("设置已保存", "Settings saved"), 1.6f);
             }
         }
 
@@ -959,12 +1414,15 @@ namespace CityHorizon
                                     GameKeys.ActionLabel(ca))
                     : string.Format(I18n.T("正在为「{0}」设置新按键：请按下新键（Esc 取消）", "Setting \"{0}\": press a key (Esc cancels)"),
                                     GameKeys.ActionLabel(ca));
-                GUI.DrawTexture(new Rect(0f, y, rowW, 26f), m_texRowSel);
+                Color oldTint = GUI.color;
+                GUI.color = new Color(0.90f, 0.68f, 0.31f, 1f);
+                GUI.Box(new Rect(0f, y, rowW, 28f), GUIContent.none, m_boxChip);
+                GUI.color = oldTint;
                 Color oldB = GUI.contentColor;
-                GUI.contentColor = new Color(0.55f, 0.95f, 0.90f);
-                GUI.Label(new Rect(10f, y, rowW - 20f, 26f), banner, m_lblSmall);
+                GUI.contentColor = new Color(0.95f, 0.80f, 0.50f, 1f);
+                GUI.Label(new Rect(18f, y, rowW - 26f, 28f), banner, m_lblSmall);
                 GUI.contentColor = oldB;
-                y += 32f;
+                y += 34f;
             }
 
             for (int i = 0; i < GameKeys.Count; i++)
@@ -973,19 +1431,24 @@ namespace CityHorizon
                 KeyCode k = GameKeys.Get(s, act);
                 bool cap = m_captureAction == i;
                 bool hasMsg = cap && !string.IsNullOrEmpty(m_captureMsg);
-                float rowH = hasMsg ? 58f : 38f;
-                if (cap && Event.current != null && Event.current.type == EventType.Repaint)
-                    GUI.DrawTexture(new Rect(0f, y - 2f, rowW, 36f), m_texRowSel);
+                float rowH = hasMsg ? 60f : 40f;
+                if (cap)
+                {
+                    Color oldTint = GUI.color;
+                    GUI.color = new Color(0.90f, 0.68f, 0.31f, 1f);
+                    GUI.Box(new Rect(0f, y - 2f, rowW, 36f), GUIContent.none, m_boxChip);
+                    GUI.color = oldTint;
+                }
 
-                GUI.Label(new Rect(8f, y, 250f, 32f), GameKeys.ActionLabel(act), m_lbl);
+                GUI.Label(new Rect(8f, y, 240f, 32f), GameKeys.ActionLabel(act), m_lbl);
                 string btnLabel = cap ? I18n.T("按下新按键…", "Press a key…") : GameKeys.Display(k);
-                if (GUI.Button(new Rect(268f, y + 1f, 168f, 30f), btnLabel, cap ? m_btnAccentSmall : m_btnSmall))
+                if (GUI.Button(new Rect(252f, y + 1f, 164f, 30f), btnLabel, cap ? m_btnKeyCapture : m_btnKey))
                 {
                     if (!cap)
                     {
                         m_captureAction = i;
                         m_captureMsg = "";
-                        m_captureMsgColor = new Color(0.95f, 0.42f, 0.32f);
+                        m_captureMsgColor = new Color(0.95f, 0.50f, 0.40f, 1f);
                     }
                 }
 
@@ -993,18 +1456,18 @@ namespace CityHorizon
                 string note = GameKeys.VanillaNote(k);
                 if (cap)
                 {
-                    GUI.contentColor = new Color(0.95f, 0.72f, 0.30f);
-                    GUI.Label(new Rect(448f, y, rowW - 452f, 32f), I18n.T("等待按键…（Esc 取消）", "Waiting for a key… (Esc cancels)"), m_lblTiny);
+                    GUI.contentColor = new Color(0.95f, 0.76f, 0.40f, 1f);
+                    GUI.Label(new Rect(428f, y, rowW - 432f, 32f), I18n.T("等待按键…（Esc 取消）", "Waiting for a key… (Esc cancels)"), m_lblTiny);
                 }
                 else if (!string.IsNullOrEmpty(note))
                 {
-                    GUI.contentColor = new Color(0.95f, 0.62f, 0.16f);
-                    GUI.Label(new Rect(448f, y, rowW - 452f, 32f), note, m_lblTiny);
+                    GUI.contentColor = new Color(0.90f, 0.68f, 0.31f, 1f);
+                    GUI.Label(new Rect(428f, y, rowW - 432f, 32f), note, m_lblTiny);
                 }
                 if (hasMsg)
                 {
                     GUI.contentColor = m_captureMsgColor;
-                    GUI.Label(new Rect(8f, y + 32f, rowW - 16f, 20f), m_captureMsg, m_lblTiny);
+                    GUI.Label(new Rect(8f, y + 33f, rowW - 16f, 20f), m_captureMsg, m_lblTiny);
                 }
                 GUI.contentColor = oldC;
                 y += rowH;
@@ -1033,27 +1496,29 @@ namespace CityHorizon
                 }
             }
             if (confirming)
-                GUI.Label(new Rect(254f, y, rowW - 254f, 32f), string.Format(I18n.T("将在 {0:0.0}s 后取消", "Cancels in {0:0.0}s"), m_keyResetConfirmUntil - Time.unscaledTime), m_lblTiny);
+                GUI.Label(new Rect(258f, y, rowW - 258f, 32f), string.Format(I18n.T("将在 {0:0.0}s 后取消", "Cancels in {0:0.0}s"), m_keyResetConfirmUntil - Time.unscaledTime), m_lblTiny);
             y += 42f;
 
-            GUI.Label(new Rect(0f, y, rowW, 56f),
-                I18n.T("说明：改动立即生效并随设置一起保存；手柄按键和鼠标右键环视固定不可改。被原版占用的键（空格 / 1 2 3 / Esc）在驾驶时自动屏蔽原版功能，退出驾驶或打开面板后恢复原版行为。",
-                       "Changes apply live and are saved with the settings. Gamepad buttons and RMB look are fixed. Keys shared with the base game (Space / 1 2 3 / Esc) suppress the vanilla action while driving; exiting the vehicle or opening a panel restores vanilla behaviour."),
-                m_lblTiny);
-            return y + 64f;
+            string keyNote = I18n.T("说明：改动立即生效并随设置一起保存；手柄按键和鼠标右键环视固定不可改。被原版占用的键（空格 / 1 2 3 / Esc）在驾驶时自动屏蔽原版功能，退出驾驶或打开面板后恢复原版行为。",
+                                    "Changes apply live and are saved with the settings. Gamepad buttons and RMB look are fixed. Keys shared with the base game (Space / 1 2 3 / Esc) suppress the vanilla action while driving; exiting the vehicle or opening a panel restores vanilla behaviour.");
+            float keyNoteH = Mathf.Max(18f, m_noteWrap.CalcHeight(new GUIContent(keyNote), rowW - 6f));
+            GUI.Label(new Rect(2f, y, rowW - 6f, keyNoteH + 2f), keyNote, m_noteWrap);
+            return y + keyNoteH + 14f;
         }
 
         private float Section(float y, string title)
         {
-            GUI.DrawTexture(new Rect(0f, y + 6f, 4f, 18f), m_texAccent);
-            GUI.Label(new Rect(12f, y, 600f, 28f), title, m_lblSmall);
-            GUI.DrawTexture(new Rect(0f, y + 30f, 900f, 1f), m_texAccentDim);
-            return y + 38f;
+            float tw = m_section.CalcSize(new GUIContent(title)).x;
+            DrawDot(0f, y + 10f, 6f, new Color(0.45f, 0.74f, 0.92f, 1f));
+            GUI.Label(new Rect(12f, y, tw + 8f, 26f), title, m_section);
+            GUI.DrawTexture(new Rect(20f + tw, y + 13f, Mathf.Max(24f, m_contentW - 20f - tw), 1f), m_texHairline);
+            return y + 32f;
         }
 
         private bool CheckBox(Rect r, bool value, string label)
         {
             Event e = Event.current;
+            bool hover = e != null && r.Contains(e.mousePosition);
             if (e != null && e.type == EventType.MouseDown && e.button == 0 && r.Contains(e.mousePosition))
             {
                 value = !value;
@@ -1061,52 +1526,63 @@ namespace CityHorizon
             }
             float bs = 18f;
             Rect box = new Rect(r.x + 2f, r.y + (r.height - bs) * 0.5f, bs, bs);
-            Color old = GUI.color;
-            GUI.color = value ? new Color(0.10f, 0.72f, 0.68f, 1f) : new Color(0.30f, 0.34f, 0.37f, 1f);
-            GUI.DrawTexture(box, Texture2D.whiteTexture);
-            GUI.color = new Color(0.035f, 0.045f, 0.055f, 1f);
-            GUI.DrawTexture(new Rect(box.x + 2f, box.y + 2f, bs - 4f, bs - 4f), Texture2D.whiteTexture);
+            if (hover)
+                GUI.Box(new Rect(r.x, r.y + 2f, r.width, r.height - 4f), GUIContent.none, m_boxRowHover);
+            GUI.Box(box, GUIContent.none, value ? m_boxToggleOn : m_boxToggle);
             if (value)
             {
-                GUI.color = new Color(0.16f, 0.92f, 0.86f, 1f);
-                // Tick drawn as a stepped stroke: rotating via GUI.matrix is ignored by
-                // GUI.DrawTexture in this IMGUI pipeline, so the old rotated bars never showed.
-                for (int i = 0; i < 4; i++)
-                    GUI.DrawTexture(new Rect(box.x + 4.1f + i * 1.05f, box.y + 9.3f + i * 1.05f, 2.2f, 2.2f), Texture2D.whiteTexture);
-                for (int i = 0; i < 6; i++)
-                    GUI.DrawTexture(new Rect(box.x + 8.4f + i * 1.15f, box.y + 13.8f - i * 1.15f, 2.2f, 2.2f), Texture2D.whiteTexture);
+                Color old = GUI.color;
+                GUI.color = Color.white;
+                GUI.DrawTexture(new Rect(box.x + 3.5f, box.y + 3.5f, 11f, 11f), m_iconCheck, ScaleMode.ScaleToFit, true);
+                GUI.color = old;
             }
-            GUI.color = old;
+            Color oc = GUI.contentColor;
+            if (hover) GUI.contentColor = Color.white;
             GUI.Label(new Rect(r.x + bs + 12f, r.y, r.width - bs - 12f, r.height), label, m_toggleLabel);
+            GUI.contentColor = oc;
             return value;
         }
 
         private void Slider(float rowW, ref float y, string label, string hint, ref float value, float min, float max, string fmt, string unit, ModSettings s)
         {
-            float h = string.IsNullOrEmpty(hint) ? 34f : 46f;
-            float x0 = 4f;
             bool hasHint = !string.IsNullOrEmpty(hint);
+            const float hintW = 296f;
+            float hintH = hasHint ? Mathf.Max(16f, m_hintWrap.CalcHeight(new GUIContent(hint), hintW)) : 0f;
+            float h = hasHint ? Mathf.Max(46f, 24f + hintH + 6f) : 34f;
+            float x0 = 4f;
+            Event ev = Event.current;
+            if (ev != null && new Rect(0f, y, rowW, h).Contains(ev.mousePosition))
+                GUI.Box(new Rect(0f, y - 1f, rowW, h), GUIContent.none, m_boxRowHover);
             if (hasHint)
             {
-                GUI.Label(new Rect(x0, y, 300f, 22f), label, m_lbl);
-                GUI.Label(new Rect(x0, y + 21f, 300f, 16f), hint, m_lblTiny);
+                GUI.Label(new Rect(x0, y + 2f, 294f, 21f), label, m_lbl);
+                GUI.Label(new Rect(x0, y + 21f, hintW, hintH + 2f), hint, m_hintWrap);
             }
             else
             {
-                GUI.Label(new Rect(x0, y, 300f, h), label, m_lbl);
+                GUI.Label(new Rect(x0, y, 294f, h), label, m_lbl);
             }
-            float sx = 310f;
-            float sw = Mathf.Max(80f, rowW - sx - 92f);
-            Rect sr = new Rect(sx, y + (h - 18f) * 0.5f + 3f, sw, 18f);
+            float sx = 306f;
+            float sw = Mathf.Max(80f, rowW - sx - 84f);
+            float cy = y + (h - 18f) * 0.5f + 2f;
+            GUI.Box(new Rect(sx, cy + 4f, sw, 10f), GUIContent.none, m_boxTrack);
+            float frac = Mathf.Clamp01((value - min) / Mathf.Max(0.0001f, max - min));
+            if (frac > 0.004f)
+            {
+                float thumbCenter = 6.5f + Mathf.Max(0f, sw - 13f) * frac;
+                GUI.DrawTexture(new Rect(sx + 2f, cy + 7f, Mathf.Max(4f, thumbCenter - 2f), 4f), m_texFill);
+            }
             float old = value;
-            float nv = GUI.HorizontalSlider(sr, value, min, max, m_slider, m_thumb);
+            float nv = GUI.HorizontalSlider(new Rect(sx, cy, sw, 18f), value, min, max, m_slider, m_thumb);
             if (Mathf.Abs(nv - old) > 0.00001f)
             {
                 value = nv;
                 s.Dirty = true;
             }
             string txt = value.ToString(fmt) + (unit ?? "");
-            GUI.Label(new Rect(rowW - 84f, y, 82f, h), txt, m_lblRight);
+            Rect vr = new Rect(rowW - 72f, y + (h - 24f) * 0.5f, 68f, 24f);
+            GUI.Box(vr, GUIContent.none, m_boxValue);
+            GUI.Label(vr, txt, m_valueText);
             y += h;
         }
     }
