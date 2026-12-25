@@ -57,6 +57,8 @@ namespace CityHorizon
         public float SeatOffsetZ = 0f;
         public float CockpitScale = 1.0f;
         public bool HideHud = false;
+        public bool SpeedNumberAnim = true;
+        public bool GearNumberAnim = true;
         // What the map camera does when leaving the vehicle:
         // 0 = restore the pre-drive map position (original behaviour)
         // 1 = stay at the car's end position, keeping the pre-drive map angle/zoom
@@ -264,6 +266,8 @@ namespace CityHorizon
             SeatOffsetZ = d.SeatOffsetZ;
             CockpitScale = d.CockpitScale;
             HideHud = d.HideHud;
+            SpeedNumberAnim = d.SpeedNumberAnim;
+            GearNumberAnim = d.GearNumberAnim;
             ExitViewMode = d.ExitViewMode;
             MinimapEnabled = d.MinimapEnabled;
             MinimapHeadingUp = d.MinimapHeadingUp;

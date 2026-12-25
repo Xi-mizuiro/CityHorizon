@@ -81,6 +81,15 @@ namespace CityHorizon
         private float m_toastUntil;
         private float m_toastDuration = 2.2f;
 
+        // HUD readouts — continuous vertical tickers between integer values.
+        private float m_speedVisual;
+        private float m_speedLastTime = -1f;
+        private float m_gearVisual = 1f;
+        private float m_gearLastTime = -1f;
+        private const float HudRollTau = 0.085f;
+        private const float SpeedSlidePx = 56f;
+        private const float GearSlidePx = 28f;
+
         private Font m_font;
         private Font m_fontNum;
         private bool m_init;
@@ -965,7 +974,10 @@ namespace CityHorizon
             GUI.Box(new Rect(px, py, pw, ph), GUIContent.none, m_boxHud);
 
             float speedVal = Mathf.Abs(h.SpeedKmh);
-            GUI.Label(new Rect(px + 18f, py + 6f, 150f, 66f), Mathf.RoundToInt(speedVal).ToString(), m_speed);
+            int speedTarget = Mathf.RoundToInt(speedVal);
+            float now = Time.unscaledTime;
+            StepHudRoll(ref m_speedVisual, ref m_speedLastTime, now, speedTarget, s.SpeedNumberAnim);
+            DrawSpeedNumber(new Rect(px + 18f, py + 6f, 150f, 66f), m_speedVisual);
             GUI.Label(new Rect(px + 136f, py + 43f, 58f, 18f), "km/h", m_unit);
 
             // vertical divider
@@ -974,7 +986,9 @@ namespace CityHorizon
             // Gear — plain type, no box
             float gcx = (px + 195f + px + pw - 14f) * 0.5f;
             GUI.Label(new Rect(gcx - 60f, py + 12f, 120f, 16f), I18n.T("挡位", "GEAR"), m_gearLabel);
-            GUI.Label(new Rect(gcx - 60f, py + 31f, 120f, 34f), h.GearText ?? "D1", m_gear);
+            int gearTarget = GearOrder(h.GearText);
+            StepHudRoll(ref m_gearVisual, ref m_gearLastTime, now, gearTarget, s.GearNumberAnim);
+            DrawGearNumber(new Rect(gcx - 60f, py + 31f, 120f, 34f), m_gearVisual);
 
             // RPM line
             float rx0 = px + 20f, rx1 = px + pw - 20f;
@@ -1043,6 +1057,122 @@ namespace CityHorizon
                     GameKeys.Display(GameKeys.Get(s, GameAction.ExitVehicle)),
                     GameKeys.Display(GameKeys.Get(s, GameAction.Map)));
             GUI.Label(new Rect(170f, sy0, Mathf.Max(100f, m_vw - 340f), stripH), hints, m_stripHint);
+        }
+
+        /// <summary>
+        /// Advances a HUD ticker toward its integer target. Exponential smoothing keeps rapid
+        /// 1 km/h (or shift) steps continuous instead of restarting a fixed-duration tween.
+        /// Disabling the animation snaps straight to the target and resets the clock so turning
+        /// it back on mid-drive starts settled.
+        /// </summary>
+        private static void StepHudRoll(ref float visual, ref float lastTime, float now, int target, bool animate)
+        {
+            if (!animate)
+            {
+                visual = target;
+                lastTime = -1f;
+                return;
+            }
+            float dt = now - lastTime;
+            if (lastTime < 0f || dt > 0.25f || dt < 0f)
+            {
+                // First HUD frame (or returning after a pause/panel): start settled, no stale roll.
+                visual = target;
+                lastTime = now;
+                return;
+            }
+            if (dt > 0f)
+            {
+                float k = 1f - Mathf.Exp(-dt / HudRollTau);
+                visual = Mathf.Lerp(visual, target, k);
+                if (Mathf.Abs(target - visual) < 0.002f) visual = target;
+            }
+            lastTime = now;
+        }
+
+        /// <summary>R = 0, D1 = 1, D2 = 2 ... so gear changes roll in a natural order.</summary>
+        private static int GearOrder(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return 1;
+            text = text.Trim();
+            if (text == "R") return 0;
+            if (text.Length > 1 && (text[0] == 'D' || text[0] == 'd'))
+            {
+                int n = 0;
+                for (int i = 1; i < text.Length; i++)
+                {
+                    char c = text[i];
+                    if (c < '0' || c > '9') return 1;
+                    n = n * 10 + (c - '0');
+                }
+                return n > 0 ? n : 1;
+            }
+            return 1;
+        }
+
+        private static string GearTextAt(int order)
+        {
+            return order <= 0 ? "R" : "D" + order;
+        }
+
+        /// <summary>
+        /// Draws the speed as a masked vertical ticker. As the value rises, the old integer slides
+        /// downward while fading out and the new one enters from above; when falling, the motion
+        /// reverses (old slides up, new rises from below).
+        /// </summary>
+        private void DrawSpeedNumber(Rect baseRect, float visual)
+        {
+            Rect clip = new Rect(baseRect.x - 6f, baseRect.y - 4f, baseRect.width + 6f, baseRect.height + 8f);
+            Color oldColor = GUI.color;
+            GUI.BeginClip(clip);
+            try
+            {
+                int lo = Mathf.FloorToInt(visual);
+                for (int i = 0; i < 2; i++)
+                {
+                    int n = lo + i;
+                    float dist = Mathf.Abs(visual - n);
+                    if (dist >= 0.999f) continue;
+                    float alpha = Mathf.SmoothStep(0f, 1f, 1f - dist);
+                    if (alpha <= 0.002f) continue;
+                    float dy = (visual - n) * SpeedSlidePx;
+                    GUI.color = new Color(1f, 1f, 1f, alpha);
+                    GUI.Label(new Rect(baseRect.x - clip.x, baseRect.y - clip.y + dy, baseRect.width, baseRect.height), n.ToString(), m_speed);
+                }
+            }
+            finally
+            {
+                GUI.EndClip();
+                GUI.color = oldColor;
+            }
+        }
+
+        /// <summary>Same masked ticker for the gear readout (D1→D2 rolls downward, D2→D1 upward).</summary>
+        private void DrawGearNumber(Rect baseRect, float visual)
+        {
+            Rect clip = new Rect(baseRect.x, baseRect.y - 2f, baseRect.width, baseRect.height + 2f);
+            Color oldColor = GUI.color;
+            GUI.BeginClip(clip);
+            try
+            {
+                int lo = Mathf.FloorToInt(visual);
+                for (int i = 0; i < 2; i++)
+                {
+                    int n = lo + i;
+                    float dist = Mathf.Abs(visual - n);
+                    if (dist >= 0.999f) continue;
+                    float alpha = Mathf.SmoothStep(0f, 1f, 1f - dist);
+                    if (alpha <= 0.002f) continue;
+                    float dy = (visual - n) * GearSlidePx;
+                    GUI.color = new Color(1f, 1f, 1f, alpha);
+                    GUI.Label(new Rect(baseRect.x - clip.x, baseRect.y - clip.y + dy, baseRect.width, baseRect.height), GearTextAt(n), m_gear);
+                }
+            }
+            finally
+            {
+                GUI.EndClip();
+                GUI.color = oldColor;
+            }
         }
 
         // ------------------------------------------------------------ Garage
@@ -1432,6 +1562,18 @@ namespace CityHorizon
                     bool oldHud = s.HideHud;
                     bool newHud = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.HideHud, I18n.T("隐藏驾驶 HUD（只保留纯视角画面）", "Hide driving HUD (clean view)"));
                     if (newHud != oldHud) { s.HideHud = newHud; s.Dirty = true; }
+                    y += 34f;
+                    y += 10f;
+                    y = Section(y, I18n.T("HUD 动画", "HUD Motion"));
+                    bool oldSpeedAnim = s.SpeedNumberAnim;
+                    bool newSpeedAnim = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.SpeedNumberAnim,
+                        I18n.T("速度数字切换动画（增大下滑淡入，减小上滑淡入）", "Speed digits: slide + fade (down when increasing, up when decreasing)"));
+                    if (newSpeedAnim != oldSpeedAnim) { s.SpeedNumberAnim = newSpeedAnim; s.Dirty = true; }
+                    y += 34f;
+                    bool oldGearAnim = s.GearNumberAnim;
+                    bool newGearAnim = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.GearNumberAnim,
+                        I18n.T("档位切换动画（升挡下滑淡入，降挡上滑淡入）", "Gear changes: slide + fade (down on upshift, up on downshift)"));
+                    if (newGearAnim != oldGearAnim) { s.GearNumberAnim = newGearAnim; s.Dirty = true; }
                     y += 34f;
                 }
                 else if (m_tabIndex == 4)
