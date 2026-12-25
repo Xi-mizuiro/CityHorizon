@@ -23,8 +23,8 @@ FEATURES / 功能
   碰撞总开关默认开启（游戏内 X 切换），行人阻挡可单独关闭。碰撞只做几何阻挡，不推动、不损坏、不改变 AI。
 • Six-page tuning panel (F10: Driving, Physics & Grip, Camera, Keys, General & Collision, Navigation & Map) with live, auto-saved settings and bilingual UI (中文 / English). While a panel is open the mouse wheel only scrolls its list and never zooms the camera behind it.
   F10 六页调参面板（驾驶手感 / 物理与抓地 / 视角相机 / 键位 / 通用与碰撞 / 导航与地图），实时生效并自动保存，支持中英双语；面板打开时滚轮只滚面板列表，不再穿透缩放背后镜头。
-• Redesigned vanilla-style interface across the whole mod: charcoal-blue translucent panels with vanilla steel-blue accents, a vertical icon navigation rail plus content cards in F10, colour-coded vehicle-class badges and icon filters in the F9 garage, and custom rounded sliders, toggles, keycaps and HUD gauges. Speed and gear readouts roll with a smooth vertical slide/fade transition (down when increasing/upshifting, up when decreasing/downshifting), toggleable separately in F10 → Camera → HUD Motion.
-  全部界面按原版风格重做：炭灰蓝半透明面板搭配原版钢蓝强调色，F10 为左侧竖向图标导航 + 右侧内容卡片，F9 车库增加车型分类图标徽章与图标筛选，滑块、开关、键帽与驾驶 HUD 均为统一自绘圆角控件。速度和挡位数字带上下滑动的淡入淡出切换动画（增大/升挡向下，减小/降挡向上），可在 F10「视角相机」→「HUD 动画」分别开关。
+• Redesigned vanilla-style interface across the whole mod: charcoal-blue translucent panels with vanilla steel-blue accents, a vertical icon navigation rail plus content cards in F10, colour-coded vehicle-class badges and icon filters in the F9 garage, and custom rounded sliders, toggles, keycaps and HUD gauges. Speed and gear readouts roll per digit with a smooth vertical slide/fade transition (down when increasing/upshifting, up when decreasing/downshifting; carries roll the whole number), toggleable separately in F10 → Camera → HUD Motion.
+  全部界面按原版风格重做：炭灰蓝半透明面板搭配原版钢蓝强调色，F10 为左侧竖向图标导航 + 右侧内容卡片，F9 车库增加车型分类图标徽章与图标筛选，滑块、开关、键帽与驾驶 HUD 均为统一自绘圆角控件。速度和挡位数字逐位上下滑动淡入淡出（增大/升挡向下，减小/降挡向上；9→10 等进位时整串滚动），可在 F10「视角相机」→「HUD 动画」分别开关。
 
 CONTROLS / 键位
 W/S throttle & brake · A/D steer · Space handbrake · Hold RMB or arrow keys to look around · C cycle camera / Numpad 1–0 pick a view · R reset · X collision · Esc exit · N city map · F9 garage · F10 settings

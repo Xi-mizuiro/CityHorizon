@@ -4,7 +4,7 @@
 
 **在《城市：天际线 1》里，开你自己的车。**
 
-[![Version](https://img.shields.io/badge/version-0.5.5%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.5.6%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -25,7 +25,7 @@ City Horizon 是《城市：天际线 1》的第一人称物理自由驾驶 Mod�
 - 🛣️ **3D 路面引导线**：天蓝色柔光带贴着行车道中心向前铺开，流动箭头一路指向终点；临近转向整条带渐变琥珀色，终点以柔和脉冲光环标记。`F10` → 导航与地图可单独开关并调长度、亮度。
 - 🎥 **十种视角**：座舱、引擎盖、保险杠、追尾、车顶、贴近追尾、航拍、侧拍、车轮、环绕。地面钳制与扫掠不穿地，过立交桥下不误抬头，夜间灯光稳定不闪。
 - ⌨️ **全键可重绑**：`WASD`、手刹、视角、`N` 都能在 `F10` 重绑，冲突检测 + 一键恢复默认；驾驶时自动接管空格、`Esc` 等与原版冲突的键，下车即归还。
-- 🎨 **原版风格界面**：`F9` 车库、`F10` 六页设置与驾驶 HUD 全部重做；炭灰蓝半透明面板配原版钢蓝强调色，中英双语可切换。速度和挡位数字带上下滑动的淡入淡出切换动画，可在 `F10` → 视角相机 → HUD 动画 分别开关。
+- 🎨 **原版风格界面**：`F9` 车库、`F10` 六页设置与驾驶 HUD 全部重做；炭灰蓝半透明面板配原版钢蓝强调色，中英双语可切换。速度和挡位数字逐位上下滑动淡入淡出（71→72 只滚个位，9→10 进位时整串滚动），可在 `F10` → 视角相机 → HUD 动画 分别开关。
 
 ## 🚀 快速开始
 

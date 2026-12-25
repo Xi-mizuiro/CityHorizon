@@ -89,6 +89,10 @@ namespace CityHorizon
         private const float HudRollTau = 0.085f;
         private const float SpeedSlidePx = 56f;
         private const float GearSlidePx = 28f;
+        private float m_speedDigitAdv = -1f;
+        private float m_gearDigitAdv = -1f;
+        private float m_gearPrefixW = -1f;
+        private static readonly string[] DigitGlyphs = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" };
 
         private Font m_font;
         private Font m_fontNum;
@@ -117,7 +121,7 @@ namespace CityHorizon
         private GUIStyle m_lbl, m_lblDim, m_lblSmall, m_lblTiny, m_center, m_centerTiny;
         private GUIStyle m_rowName, m_rowNameSel, m_rowSub, m_valueText, m_keyLabel;
         private GUIStyle m_hint, m_hintWrap, m_noteWrap, m_noteSmall;
-        private GUIStyle m_speed, m_unit, m_gearLabel, m_gear, m_rpmText, m_statusTxt, m_toastStyle;
+        private GUIStyle m_speed, m_speedDigit, m_unit, m_gearLabel, m_gear, m_gearDigit, m_gearPrefix, m_rpmText, m_statusTxt, m_toastStyle;
         private GUIStyle m_searchPlaceholder, m_placeTitle, m_placeStatus, m_placeYaw, m_stripHint;
         private float m_contentW = 860f;
 
@@ -397,6 +401,15 @@ namespace CityHorizon
             m_gear = NumLabel(27, accentHi);
             m_gear.fontStyle = FontStyle.Bold;
             m_gear.alignment = TextAnchor.MiddleCenter;
+            // Per-digit ticker styles: each digit sits in its own fixed-width cell, so only
+            // the digits that actually change roll and the rest stay perfectly still.
+            m_speedDigit = new GUIStyle(m_speed);
+            m_speedDigit.alignment = TextAnchor.MiddleCenter;
+            m_speedDigit.clipping = TextClipping.Overflow;
+            m_gearDigit = new GUIStyle(m_gear);
+            m_gearDigit.clipping = TextClipping.Overflow;
+            m_gearPrefix = new GUIStyle(m_gear);
+            m_gearPrefix.clipping = TextClipping.Overflow;
             m_rpmText = NumLabel(10, new Color(0.471f, 0.553f, 0.604f, 1f));
             m_rpmText.alignment = TextAnchor.MiddleRight;
             m_statusTxt = BaseLabel(11, new Color(0.667f, 0.737f, 0.780f, 1f));
@@ -1115,29 +1128,104 @@ namespace CityHorizon
             return order <= 0 ? "R" : "D" + order;
         }
 
+        private static int DigitCount(int n)
+        {
+            if (n < 0) n = -n;
+            int c = 1;
+            while (n >= 10)
+            {
+                n /= 10;
+                c++;
+            }
+            return c;
+        }
+
+        /// <summary>Widest single-digit advance of a style, used as the fixed column width.</summary>
+        private static float DigitAdvance(GUIStyle style, ref float cache)
+        {
+            if (cache > 0f) return cache;
+            float w = 0f;
+            for (int d = 0; d <= 9; d++)
+            {
+                float dw = style.CalcSize(new GUIContent(DigitGlyphs[d])).x;
+                if (dw > w) w = dw;
+            }
+            cache = Mathf.Max(8f, Mathf.Ceil(w));
+            return cache;
+        }
+
+        private float GearPrefixWidth()
+        {
+            if (m_gearPrefixW <= 0f)
+                m_gearPrefixW = m_gearPrefix.CalcSize(new GUIContent("D")).x;
+            return m_gearPrefixW;
+        }
+
         /// <summary>
-        /// Draws the speed as a masked vertical ticker. As the value rises, the old integer slides
-        /// downward while fading out and the new one enters from above; when falling, the motion
-        /// reverses (old slides up, new rises from below).
+        /// Draws the speed as a per-digit masked vertical ticker: every decimal column has its
+        /// own fixed cell, so 71 → 72 only rolls the ones digit while the tens digit stays put.
+        /// Rolling digits follow the original direction — rising values slide downward (new
+        /// digit enters from above, old leaves downward and fades), falling values reverse.
+        /// A carry that changes the number of digits (9 → 10, 99 → 100) still rolls the whole
+        /// string since every column shifts.
         /// </summary>
         private void DrawSpeedNumber(Rect baseRect, float visual)
         {
+            visual = Mathf.Max(0f, visual);
             Rect clip = new Rect(baseRect.x - 6f, baseRect.y - 4f, baseRect.width + 6f, baseRect.height + 8f);
             Color oldColor = GUI.color;
             GUI.BeginClip(clip);
             try
             {
                 int lo = Mathf.FloorToInt(visual);
-                for (int i = 0; i < 2; i++)
+                int hi = lo + 1;
+                float f = visual - lo;
+                float y0 = baseRect.y - clip.y;
+                float x0 = baseRect.x - clip.x;
+
+                if (DigitCount(lo) != DigitCount(hi))
                 {
-                    int n = lo + i;
-                    float dist = Mathf.Abs(visual - n);
-                    if (dist >= 0.999f) continue;
-                    float alpha = Mathf.SmoothStep(0f, 1f, 1f - dist);
-                    if (alpha <= 0.002f) continue;
-                    float dy = (visual - n) * SpeedSlidePx;
-                    GUI.color = new Color(1f, 1f, 1f, alpha);
-                    GUI.Label(new Rect(baseRect.x - clip.x, baseRect.y - clip.y + dy, baseRect.width, baseRect.height), n.ToString(), m_speed);
+                    for (int i = 0; i < 2; i++)
+                    {
+                        int n = lo + i;
+                        float dist = Mathf.Abs(visual - n);
+                        if (dist >= 0.999f) continue;
+                        float alpha = Mathf.SmoothStep(0f, 1f, 1f - dist);
+                        if (alpha <= 0.002f) continue;
+                        GUI.color = new Color(1f, 1f, 1f, alpha);
+                        GUI.Label(new Rect(x0, y0 + (visual - n) * SpeedSlidePx, baseRect.width, baseRect.height), n.ToString(), m_speed);
+                    }
+                    return;
+                }
+
+                int digits = DigitCount(lo);
+                float adv = DigitAdvance(m_speedDigit, ref m_speedDigitAdv);
+                float aOld = Mathf.SmoothStep(0f, 1f, 1f - f);
+                float aNew = Mathf.SmoothStep(0f, 1f, f);
+                int div = 1;
+                for (int k = 0; k < digits; k++) // k = 0 is the ones column
+                {
+                    int oldD = (lo / div) % 10;
+                    int newD = (hi / div) % 10;
+                    float colX = x0 + (digits - 1 - k) * adv;
+                    div *= 10;
+
+                    if (oldD == newD)
+                    {
+                        GUI.color = Color.white;
+                        GUI.Label(new Rect(colX, y0, adv, baseRect.height), DigitGlyphs[oldD], m_speedDigit);
+                        continue;
+                    }
+                    if (aOld > 0.002f)
+                    {
+                        GUI.color = new Color(1f, 1f, 1f, aOld);
+                        GUI.Label(new Rect(colX, y0 + f * SpeedSlidePx, adv, baseRect.height), DigitGlyphs[oldD], m_speedDigit);
+                    }
+                    if (aNew > 0.002f)
+                    {
+                        GUI.color = new Color(1f, 1f, 1f, aNew);
+                        GUI.Label(new Rect(colX, y0 - (1f - f) * SpeedSlidePx, adv, baseRect.height), DigitGlyphs[newD], m_speedDigit);
+                    }
                 }
             }
             finally
@@ -1147,25 +1235,76 @@ namespace CityHorizon
             }
         }
 
-        /// <summary>Same masked ticker for the gear readout (D1→D2 rolls downward, D2→D1 upward).</summary>
+        /// <summary>
+        /// Same masked ticker for the gear readout. In the D1…D9 range the "D" prefix is fixed
+        /// and only the digit rolls (D2 → D3 just swaps 2 for 3); transitions involving R or a
+        /// digit-count change fall back to rolling the whole label.
+        /// </summary>
         private void DrawGearNumber(Rect baseRect, float visual)
         {
+            visual = Mathf.Max(0f, visual);
             Rect clip = new Rect(baseRect.x, baseRect.y - 2f, baseRect.width, baseRect.height + 2f);
             Color oldColor = GUI.color;
             GUI.BeginClip(clip);
             try
             {
                 int lo = Mathf.FloorToInt(visual);
-                for (int i = 0; i < 2; i++)
+                int hi = lo + 1;
+                float f = visual - lo;
+                float y0 = baseRect.y - clip.y;
+
+                bool digitwise = lo >= 1 && hi >= 1 && DigitCount(lo) == DigitCount(hi);
+                if (!digitwise)
                 {
-                    int n = lo + i;
-                    float dist = Mathf.Abs(visual - n);
-                    if (dist >= 0.999f) continue;
-                    float alpha = Mathf.SmoothStep(0f, 1f, 1f - dist);
-                    if (alpha <= 0.002f) continue;
-                    float dy = (visual - n) * GearSlidePx;
-                    GUI.color = new Color(1f, 1f, 1f, alpha);
-                    GUI.Label(new Rect(baseRect.x - clip.x, baseRect.y - clip.y + dy, baseRect.width, baseRect.height), GearTextAt(n), m_gear);
+                    for (int i = 0; i < 2; i++)
+                    {
+                        int n = lo + i;
+                        float dist = Mathf.Abs(visual - n);
+                        if (dist >= 0.999f) continue;
+                        float alpha = Mathf.SmoothStep(0f, 1f, 1f - dist);
+                        if (alpha <= 0.002f) continue;
+                        float dy = (visual - n) * GearSlidePx;
+                        GUI.color = new Color(1f, 1f, 1f, alpha);
+                        GUI.Label(new Rect(baseRect.x - clip.x, y0 + dy, baseRect.width, baseRect.height), GearTextAt(n), m_gear);
+                    }
+                    return;
+                }
+
+                float adv = DigitAdvance(m_gearDigit, ref m_gearDigitAdv);
+                float wPrefix = GearPrefixWidth();
+                int digits = DigitCount(hi);
+                float totalW = wPrefix + adv * digits;
+                float left = baseRect.x + (baseRect.width - totalW) * 0.5f - clip.x;
+
+                GUI.color = Color.white;
+                GUI.Label(new Rect(left, y0, wPrefix, baseRect.height), "D", m_gearPrefix);
+
+                float aOld = Mathf.SmoothStep(0f, 1f, 1f - f);
+                float aNew = Mathf.SmoothStep(0f, 1f, f);
+                int div = 1;
+                for (int k = 0; k < digits; k++)
+                {
+                    int oldD = (lo / div) % 10;
+                    int newD = (hi / div) % 10;
+                    float colX = left + wPrefix + (digits - 1 - k) * adv;
+                    div *= 10;
+
+                    if (oldD == newD)
+                    {
+                        GUI.color = Color.white;
+                        GUI.Label(new Rect(colX, y0, adv, baseRect.height), DigitGlyphs[oldD], m_gearDigit);
+                        continue;
+                    }
+                    if (aOld > 0.002f)
+                    {
+                        GUI.color = new Color(1f, 1f, 1f, aOld);
+                        GUI.Label(new Rect(colX, y0 + f * GearSlidePx, adv, baseRect.height), DigitGlyphs[oldD], m_gearDigit);
+                    }
+                    if (aNew > 0.002f)
+                    {
+                        GUI.color = new Color(1f, 1f, 1f, aNew);
+                        GUI.Label(new Rect(colX, y0 - (1f - f) * GearSlidePx, adv, baseRect.height), DigitGlyphs[newD], m_gearDigit);
+                    }
                 }
             }
             finally
@@ -1454,7 +1593,9 @@ namespace CityHorizon
             Rect area = new Rect(areaX, areaY, areaW, areaH);
             bool scrollable;
             HandleScrollInput(area, contentH, ref m_settingsScroll, out scrollable);
-            float rowW = areaW - (scrollable ? 16f : 0f);
+            // Always reserve the scrollbar gutter so switching between a short and a long page
+            // never reflows the content width (a one-frame rowW jump used to look like a flash).
+            float rowW = areaW - 16f;
             m_contentW = rowW;
 
             BeginScrollContent(area, m_settingsScroll.y);
@@ -1684,7 +1825,7 @@ namespace CityHorizon
             {
                 EndScrollContent();
             }
-            DrawScrollbar(area, contentH, m_settingsScroll);
+            DrawScrollbar(area, Mathf.Max(areaH, m_settingsContentH), m_settingsScroll);
 
             // Footer -------------------------------------------------------------------------
             float fy = footerLineY;

@@ -25,6 +25,7 @@ namespace CityHorizon
         public float YawOffsetDeg { get; private set; }
 
         private Mesh m_mesh;
+        private Mesh m_ghostMesh;
         private Material m_mat;
         private Mesh m_arrow;
         private Material m_arrowMat;
@@ -66,9 +67,15 @@ namespace CityHorizon
 
             try
             {
-                m_mat = MakeGhostMaterial(m_ghostColor);
+                m_ghostMesh = MakeGhostMesh(m_mesh);
+                Texture tex = null;
+                try { if (entry.Info.m_material != null) tex = entry.Info.m_material.mainTexture; } catch { }
+                m_mat = MakeGhostMaterial(m_ghostColor, tex);
                 m_arrow = MakeArrowMesh();
-                m_arrowMat = MakeGhostMaterial(new Color(0.10f, 0.95f, 0.85f, 0.95f));
+                m_arrowMat = MakeGhostMaterial(new Color(0.10f, 0.95f, 0.85f, 0.95f), null);
+                CHLog.Info("Ghost preview material: " + (m_mat != null && m_mat.shader != null ? m_mat.shader.name : "null")
+                    + ", tex=" + (tex != null ? tex.name : "null")
+                    + ", whiteVC=" + (m_ghostMesh != null && m_ghostMesh != m_mesh));
             }
             catch (Exception e)
             {
@@ -101,9 +108,15 @@ namespace CityHorizon
             try { if (m_mat != null) UnityEngine.Object.Destroy(m_mat); } catch { }
             try { if (m_arrowMat != null) UnityEngine.Object.Destroy(m_arrowMat); } catch { }
             try { if (m_arrow != null) UnityEngine.Object.Destroy(m_arrow); } catch { }
+            try
+            {
+                if (m_ghostMesh != null && m_ghostMesh != m_mesh) UnityEngine.Object.Destroy(m_ghostMesh);
+            }
+            catch { }
             m_mat = null;
             m_arrowMat = null;
             m_arrow = null;
+            m_ghostMesh = null;
             m_mesh = null;
             Entry = null;
             Spec = null;
@@ -232,7 +245,8 @@ namespace CityHorizon
                 SetMaterialColor(m_mat, col);
                 float lift = Valid ? 0.12f : 0.25f;
                 Matrix4x4 mat = Matrix4x4.TRS(Pos + Vector3.up * lift, Rot, Vector3.one);
-                Graphics.DrawMesh(m_mesh, mat, m_mat, 0);
+                Mesh mesh = m_ghostMesh != null ? m_ghostMesh : m_mesh;
+                Graphics.DrawMesh(mesh, mat, m_mat, 0);
 
                 if (Valid && m_arrow != null && m_arrowMat != null)
                 {
@@ -258,25 +272,81 @@ namespace CityHorizon
             try { m.color = c; } catch { }
         }
 
-        private static Material MakeGhostMaterial(Color tint)
+        /// <summary>
+        /// The game only ships legacy shaders: Unity's built-in "Standard" is stripped from the
+        /// player, so asking for it silently fell back to the opaque Legacy Diffuse shader and
+        /// the "ghost" preview rendered as a solid car. Use the same transparent shader family
+        /// as the exit fade-out (Legacy Transparent/Diffuse, or Sprites/Default as a last
+        /// resort) so the preview really is alpha-blended.
+        /// </summary>
+        private static Shader FindGhostShader()
         {
-            Shader sh = Shader.Find("Standard");
-            if (sh == null) sh = Shader.Find("Diffuse");
+            string[] candidates = new string[]
+            {
+                "Legacy Shaders/Transparent/Diffuse",
+                "Transparent/Diffuse",
+                "Legacy Shaders/Transparent/Specular",
+                "Legacy Shaders/Particles/Alpha Blended",
+                "Sprites/Default",
+                "UI/Default"
+            };
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                Shader sh = Shader.Find(candidates[i]);
+                if (sh != null) return sh;
+            }
+            return Shader.Find("Diffuse");
+        }
+
+        /// <summary>
+        /// Vertex-colour neutralised copy of the prefab mesh. CS vehicle meshes carry paint/tint
+        /// data in vertex colours; Sprites/Default multiplies them in and would turn the ghost
+        /// dark, so whiten them once for the preview (the original mesh stays untouched).
+        /// </summary>
+        private static Mesh MakeGhostMesh(Mesh src)
+        {
+            try
+            {
+                Mesh copy = UnityEngine.Object.Instantiate(src);
+                copy.name = src.name + "_ghost";
+                Color[] cols = src.colors;
+                if (cols != null && cols.Length > 0)
+                {
+                    for (int i = 0; i < cols.Length; i++) cols[i] = Color.white;
+                    copy.colors = cols;
+                }
+                return copy;
+            }
+            catch
+            {
+                return src;
+            }
+        }
+
+        private static Material MakeGhostMaterial(Color tint, Texture tex)
+        {
+            Shader sh = FindGhostShader();
             if (sh == null) sh = Shader.Find("Sprites/Default");
             Material m = new Material(sh);
             m.name = "CityHorizonSpawnGhost";
             try
             {
-                m.SetFloat("_Mode", 2f);
-                m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-                m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
-                m.SetInt("_ZWrite", 0);
-                m.DisableKeyword("_ALPHATEST_ON");
-                m.EnableKeyword("_ALPHABLEND_ON");
-                m.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                if (tex != null && m.HasProperty("_MainTex")) m.mainTexture = tex;
+                // Only the built-in Standard shader needs its blend state configured by hand;
+                // the legacy transparent shaders are already alpha-blended.
+                if (sh != null && sh.name == "Standard")
+                {
+                    m.SetFloat("_Mode", 2f);
+                    m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                    m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                    m.SetInt("_ZWrite", 0);
+                    m.DisableKeyword("_ALPHATEST_ON");
+                    m.EnableKeyword("_ALPHABLEND_ON");
+                    m.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                    if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.2f);
+                    if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+                }
                 m.renderQueue = 3000;
-                if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.2f);
-                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
             }
             catch { }
             SetMaterialColor(m, tint);
