@@ -14,7 +14,6 @@ namespace CityHorizon
         private Vector2 m_mapCenter;
         private float m_mapZoom = 0.34f;
         private bool m_mapDragging;
-        private bool m_mapDragged;
         private Vector2 m_mapDragStart;
         private Vector2 m_mapDragCenter;
         private bool m_mapHoverValid;
@@ -211,7 +210,6 @@ namespace CityHorizon
             m_mapCenter = ClampMapCenter(centerWorld);
             m_mapZoom = 0.34f;
             m_mapDragging = false;
-            m_mapDragged = false;
             m_mapHoverValid = false;
             try { GUIUtility.keyboardControl = 0; } catch { }
         }
@@ -719,7 +717,7 @@ namespace CityHorizon
             GUI.DrawTexture(new Rect(ix0, fy, iw, 1f), m_texHairline);
             GUI.color = oc;
             GUI.Label(new Rect(ix0, fy, iw - 150f, 54f),
-                I18n.T("提示：右键点击地图可快速清除目的地 · " + keyMap + " / Esc 关闭地图", "Tip: right-click the map to clear · " + keyMap + " / Esc closes the map"), m_lblTiny);
+                I18n.T("提示：左键点击道路设目的地 · 中键拖拽平移 · 右键清除 · " + keyMap + " / Esc 关闭地图", "Tip: left-click a road for destination · middle-drag to pan · right-click to clear · " + keyMap + " / Esc closes the map"), m_lblTiny);
             string closeLabel = I18n.T("关闭 (" + keyMap + ")", "Close (" + keyMap + ")");
             float closeW = Mathf.Max(120f, m_btn.CalcSize(new GUIContent(closeLabel)).x + 28f);
             if (GUI.Button(new Rect(ix1 - closeW, fy + 11f, closeW, 32f), closeLabel, m_btn))
@@ -800,10 +798,10 @@ namespace CityHorizon
                 case EventType.MouseDown:
                     if (inside)
                     {
-                        if (e.button == 0)
+                        if (e.button == 2)
                         {
+                            // Middle mouse pans the map; left mouse is reserved for picking roads.
                             m_mapDragging = true;
-                            m_mapDragged = false;
                             m_mapDragStart = mp;
                             m_mapDragCenter = m_mapCenter;
                             e.Use();
@@ -817,27 +815,26 @@ namespace CityHorizon
                     break;
 
                 case EventType.MouseDrag:
-                    if (m_mapDragging && e.button == 0)
+                    if (m_mapDragging && e.button == 2)
                     {
                         Vector2 d = mp - m_mapDragStart;
-                        if (!m_mapDragged && d.sqrMagnitude > 16f) m_mapDragged = true;
-                        if (m_mapDragged)
-                        {
-                            // Screen Y grows downward while map world Z grows upward: dragging the mouse up
-                            // must decrease the world centre so the map pans with the pointer.
-                            m_mapCenter = ClampMapCenter(m_mapDragCenter - new Vector2(d.x, -d.y) / m_mapZoom);
-                        }
+                        // Screen Y grows downward while map world Z grows upward: dragging the mouse up
+                        // must decrease the world centre so the map pans with the pointer.
+                        m_mapCenter = ClampMapCenter(m_mapDragCenter - new Vector2(d.x, -d.y) / m_mapZoom);
                         e.Use();
                     }
                     break;
 
                 case EventType.MouseUp:
-                    if (m_mapDragging && e.button == 0)
+                    if (m_mapDragging && e.button == 2)
                     {
-                        bool click = !m_mapDragged && inside;
                         m_mapDragging = false;
                         e.Use();
-                        if (click && Nav != null)
+                    }
+                    else if (!m_mapDragging && e.button == 0 && inside)
+                    {
+                        e.Use();
+                        if (Nav != null)
                         {
                             Vector2 w = MapScreenToWorld(mp, canvas);
                             NavRoadHit hit;
@@ -938,7 +935,7 @@ namespace CityHorizon
             try
             {
                 // ---- hovered road marker ----
-                if (m_mapHoverValid && !m_mapDragged)
+                if (m_mapHoverValid && !m_mapDragging)
                 {
                     Vector2 hp = new Vector2(halfWc + (m_mapHoverWorld.x - m_mapCenter.x) * m_mapZoom,
                                              halfHc - (m_mapHoverWorld.y - m_mapCenter.y) * m_mapZoom);
@@ -1090,7 +1087,7 @@ namespace CityHorizon
             {
                 GUI.Label(new Rect(x, y, w, 44f), I18n.T("点击地图上的道路，设为导航目的地。", "Click any road on the map to set a destination."), m_mapBody);
                 y += 48f;
-                GUI.Label(new Rect(x, y, w, 40f), I18n.T("点击道路中心线附近可精确选取；可随时在驾驶中打开此地图。", "Click near a road centreline to pick it. Open this map anytime while driving."), m_mapBodyDim);
+                GUI.Label(new Rect(x, y, w, 40f), I18n.T("点击道路中心线附近可精确选取；滚轮缩放，按住中键拖拽平移。", "Click near a road centreline to pick it. Scroll to zoom, middle-drag to pan."), m_mapBodyDim);
                 y += 46f;
             }
 

@@ -55,6 +55,9 @@ namespace CityHorizon
         private const float RigidClearance = 0.45f;   // cockpit / hood / bumper / roof / wheel
         private const float BoomClearance = 0.68f;    // camera end of external boom views
         private const float BoomLineClearance = 0.38f; // look-target -> camera line (crest sweep)
+        // Default chase elevation is the old maximum upward free-look limit in chase view
+        // (-35 deg look pitch * 0.35 orbit factor): a more top-down view for easier observation.
+        private const float ChaseBaseOrbitPitch = -12.25f;
 
         public bool Active { get { return m_active; } }
         public Camera Cam { get { return m_cam; } }
@@ -863,7 +866,9 @@ namespace CityHorizon
                             followXZ = 14f; followY = 19f; fovAdd = 3f; fovMul = 0.9f;
                         }
                         float orbitYaw = yaw + m_lookYaw + m_turnYaw;
-                        float orbitPitch = Mathf.Clamp(m_lookPitch * 0.35f, -20f, 35f);
+                        float baseOrbitPitch = ViewMode == ViewChase ? ChaseBaseOrbitPitch : 0f;
+                        float orbitPitch = Mathf.Clamp(baseOrbitPitch + m_lookPitch * 0.35f,
+                            baseOrbitPitch - 20f, baseOrbitPitch + 35f);
                         Vector3 dir = Quaternion.Euler(-orbitPitch, orbitYaw, 0f) * Vector3.back;
                         Vector3 desired = lookAt + dir * dist + Vector3.up * (height * 0.35f);
 

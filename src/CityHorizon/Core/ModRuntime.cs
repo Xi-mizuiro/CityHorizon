@@ -205,7 +205,7 @@ namespace CityHorizon
                 // not depend on CameraController's LateUpdate execution order.
                 try
                 {
-                    UIPanelGuard.SuppressWorldScroll(ready && PanelOpen);
+                    UIPanelGuard.SuppressWorldInput(ready && PanelOpen);
                 }
                 catch { }
 
@@ -446,7 +446,7 @@ namespace CityHorizon
             {
                 // Runs after every Update but before CameraController.LateUpdate: while one of
                 // our panels is open the base-game camera must not react to the mouse wheel.
-                UIPanelGuard.SuppressWorldScroll(m_ui.GarageOpen || m_ui.SettingsOpen || m_ui.MapOpen);
+                UIPanelGuard.SuppressWorldInput(m_ui.GarageOpen || m_ui.SettingsOpen || m_ui.MapOpen);
                 float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f);
 
                 // Smooth hand-back of the camera after leaving the vehicle (also runs while
