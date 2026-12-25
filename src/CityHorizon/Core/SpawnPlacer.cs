@@ -29,8 +29,24 @@ namespace CityHorizon
         private Material m_mat;
         private Mesh m_arrow;
         private Material m_arrowMat;
-        private Color m_ghostColor = Color.white;
+        private Texture2D m_blueTex;
+        private Texture2D m_redTex;
         private Vector3 m_lastPref = Vector3.forward;
+
+        private readonly GhostOutline m_outline = new GhostOutline();
+        private Camera m_cam;
+        private bool m_outlineActive;
+        private Matrix4x4 m_drawModel;
+        private bool m_drawValid;
+
+        // Blueprint hologram palette: deep navy shadows, steel-blue mids, ice-blue highlights.
+        private static readonly Color BlueShadow = new Color(0.045f, 0.12f, 0.21f);
+        private static readonly Color BlueMid = new Color(0.24f, 0.60f, 0.88f);
+        private static readonly Color BlueHi = new Color(0.82f, 0.95f, 1.0f);
+        private static readonly Color RedShadow = new Color(0.20f, 0.045f, 0.05f);
+        private static readonly Color RedMid = new Color(0.76f, 0.20f, 0.18f);
+        private static readonly Color RedHi = new Color(1.0f, 0.80f, 0.76f);
+        private static readonly Color ArrowBlue = new Color(0.61f, 0.90f, 1.0f, 0.95f);
 
         // Q/E are vanilla camera-rotate keys; while placing they rotate the vehicle heading
         // instead, so the two vanilla bindings are temporarily swapped for dummy keys.
@@ -51,30 +67,21 @@ namespace CityHorizon
             Spec = spec;
             m_mesh = entry.Info.m_mesh;
 
-            Color c = Color.white;
-            try
-            {
-                c = entry.Info.m_color0;
-                c.a = 1f;
-            }
-            catch { }
-            // Keep a hint of the real paint colour but brighten it so the ghost reads clearly
-            // on dark asphalt and at night.
-            m_ghostColor = new Color(
-                Mathf.Lerp(c.r, 1f, 0.45f),
-                Mathf.Lerp(c.g, 1f, 0.45f),
-                Mathf.Lerp(c.b, 1f, 0.45f), 1f);
-
             try
             {
                 m_ghostMesh = MakeGhostMesh(m_mesh);
                 Texture tex = null;
                 try { if (entry.Info.m_material != null) tex = entry.Info.m_material.mainTexture; } catch { }
-                m_mat = MakeGhostMaterial(m_ghostColor, tex);
+                m_blueTex = MakeBlueprintTexture(tex, BlueShadow, BlueMid, BlueHi);
+                m_redTex = MakeBlueprintTexture(tex, RedShadow, RedMid, RedHi);
+                Texture initialTex = m_blueTex != null ? (Texture)m_blueTex : tex;
+                m_mat = MakeGhostMaterial(Color.white, initialTex);
                 m_arrow = MakeArrowMesh();
-                m_arrowMat = MakeGhostMaterial(new Color(0.10f, 0.95f, 0.85f, 0.95f), null);
+                m_arrowMat = MakeGhostMaterial(ArrowBlue, null);
+                m_outline.Prepare(m_ghostMesh != null ? m_ghostMesh : m_mesh);
                 CHLog.Info("Ghost preview material: " + (m_mat != null && m_mat.shader != null ? m_mat.shader.name : "null")
-                    + ", tex=" + (tex != null ? tex.name : "null")
+                    + ", srcTex=" + (tex != null ? tex.name + " " + tex.width + "x" + tex.height : "null")
+                    + ", blueTex=" + (m_blueTex != null ? m_blueTex.width + "x" + m_blueTex.height : "null")
                     + ", whiteVC=" + (m_ghostMesh != null && m_ghostMesh != m_mesh));
             }
             catch (Exception e)
@@ -105,9 +112,13 @@ namespace CityHorizon
             bool wasActive = Active;
             Active = false;
             RestoreCameraBindings();
+            m_outline.Dispose();
+            m_outlineActive = false;
             try { if (m_mat != null) UnityEngine.Object.Destroy(m_mat); } catch { }
             try { if (m_arrowMat != null) UnityEngine.Object.Destroy(m_arrowMat); } catch { }
             try { if (m_arrow != null) UnityEngine.Object.Destroy(m_arrow); } catch { }
+            try { if (m_blueTex != null) UnityEngine.Object.Destroy(m_blueTex); } catch { }
+            try { if (m_redTex != null) UnityEngine.Object.Destroy(m_redTex); } catch { }
             try
             {
                 if (m_ghostMesh != null && m_ghostMesh != m_mesh) UnityEngine.Object.Destroy(m_ghostMesh);
@@ -118,6 +129,9 @@ namespace CityHorizon
             m_arrow = null;
             m_ghostMesh = null;
             m_mesh = null;
+            m_blueTex = null;
+            m_redTex = null;
+            m_cam = null;
             Entry = null;
             Spec = null;
             HasSpot = false;
@@ -188,6 +202,7 @@ namespace CityHorizon
                 try { if (m_cc != null) cam = m_cc.m_camera; } catch { }
                 if (cam == null) cam = Camera.main;
                 if (cam == null) return;
+                m_cam = cam;
 
                 Vector3 pref = cam.transform.forward;
                 pref.y = 0f;
@@ -237,31 +252,135 @@ namespace CityHorizon
         /// <summary>Draws the translucent preview and heading arrow for the current frame.</summary>
         public void Draw()
         {
+            m_outlineActive = false;
             if (!Active || !HasSpot || m_mesh == null || m_mat == null) return;
             try
             {
-                Color col = Valid ? m_ghostColor : new Color(0.96f, 0.22f, 0.18f, 1f);
-                col.a = Valid ? 0.48f : 0.36f;
-                SetMaterialColor(m_mat, col);
-                float lift = Valid ? 0.12f : 0.25f;
+                bool valid = Valid;
+                Texture2D tintTex = valid ? m_blueTex : m_redTex;
+                if (tintTex != null)
+                {
+                    if (m_mat.HasProperty("_MainTex")) m_mat.mainTexture = tintTex;
+                    // Textures already carry the blueprint colour ramp; use white tint plus alpha.
+                    SetMaterialColor(m_mat, new Color(1f, 1f, 1f, valid ? 0.55f : 0.46f));
+                }
+                else
+                {
+                    // Fallback when the vehicle texture could not be read: flat coloured ghost.
+                    SetMaterialColor(m_mat, valid
+                        ? new Color(0.30f, 0.69f, 0.96f, 0.55f)
+                        : new Color(0.95f, 0.30f, 0.26f, 0.46f));
+                }
+                float lift = valid ? 0.12f : 0.25f;
                 Matrix4x4 mat = Matrix4x4.TRS(Pos + Vector3.up * lift, Rot, Vector3.one);
                 Mesh mesh = m_ghostMesh != null ? m_ghostMesh : m_mesh;
                 Graphics.DrawMesh(mesh, mat, m_mat, 0);
 
-                if (Valid && m_arrow != null && m_arrowMat != null)
+                m_drawModel = mat;
+                m_drawValid = valid;
+                m_outlineActive = true;
+
+                if (valid && m_arrow != null && m_arrowMat != null)
                 {
                     Vector3 heading = Rot * Vector3.forward;
                     float len = Spec != null ? Spec.Length : 4.5f;
                     float scale = Mathf.Clamp(len * 0.20f, 0.85f, 1.55f);
                     Vector3 ap = Pos + heading * (len * 0.5f + 1.0f * scale) + Vector3.up * 0.34f;
                     Matrix4x4 am = Matrix4x4.TRS(ap, Rot, new Vector3(scale, 1f, scale));
-                    SetMaterialColor(m_arrowMat, new Color(0.10f, 0.95f, 0.85f, 0.95f));
+                    SetMaterialColor(m_arrowMat, ArrowBlue);
                     Graphics.DrawMesh(m_arrow, am, m_arrowMat, 0);
                 }
             }
             catch (Exception e)
             {
                 CHLog.ErrorOnce("SpawnPlacer.Draw", e);
+            }
+        }
+
+        /// <summary>
+        /// Screen-space outline overlay for the preview. Called from OnGUI (Repaint) so the
+        /// projection uses the same camera matrices that just rendered the ghost.
+        /// </summary>
+        public void DrawOverlay()
+        {
+            if (!Active || !m_outlineActive)
+            {
+                m_outline.Hide();
+                return;
+            }
+            try
+            {
+                if (Event.current == null || Event.current.type != EventType.Repaint) return;
+                Camera cam = m_cam != null ? m_cam : Camera.main;
+                m_outline.Update(m_drawModel, cam, m_drawValid);
+                m_outline.DrawOverlay();
+            }
+            catch (Exception e)
+            {
+                CHLog.ErrorOnce("SpawnPlacer.DrawOverlay", e);
+            }
+        }
+
+        /// <summary>
+        /// Copies a vehicle texture through a RenderTexture (works for non-readable assets) and
+        /// remaps its luminance into a three-colour blueprint ramp while keeping UV alpha.
+        /// </summary>
+        private static Texture2D MakeBlueprintTexture(Texture src, Color shadow, Color mid, Color hi)
+        {
+            if (src == null) return null;
+            RenderTexture rt = null;
+            Texture2D readable = null;
+            Texture2D result = null;
+            RenderTexture prev = RenderTexture.active;
+            try
+            {
+                int sw = src.width, sh = src.height;
+                if (sw <= 0 || sh <= 0) return null;
+                float sc = Mathf.Min(1f, 512f / Mathf.Max(sw, sh));
+                int w = Mathf.Max(1, Mathf.RoundToInt(sw * sc));
+                int h = Mathf.Max(1, Mathf.RoundToInt(sh * sc));
+                rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
+                Graphics.Blit(src, rt);
+                RenderTexture.active = rt;
+                readable = new Texture2D(w, h, TextureFormat.RGBA32, false);
+                readable.ReadPixels(new Rect(0, 0, w, h), 0, 0, false);
+                readable.Apply(false, false);
+                Color32[] px = readable.GetPixels32();
+                Color32[] outPx = new Color32[px.Length];
+                for (int i = 0; i < px.Length; i++)
+                {
+                    Color32 c = px[i];
+                    float lum = (0.299f * c.r + 0.587f * c.g + 0.114f * c.b) / 255f;
+                    lum = Mathf.Pow(Mathf.Clamp01(lum), 0.72f);
+                    Color col = lum < 0.5f
+                        ? Color.Lerp(shadow, mid, lum * 2f)
+                        : Color.Lerp(mid, hi, (lum - 0.5f) * 2f);
+                    outPx[i] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(col.r * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(col.g * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(col.b * 255f), 0, 255),
+                        c.a);
+                }
+                result = new Texture2D(w, h, TextureFormat.RGBA32, false);
+                result.name = "CityHorizonBlueprint";
+                result.hideFlags = HideFlags.HideAndDontSave;
+                result.wrapMode = src.wrapMode;
+                result.filterMode = FilterMode.Bilinear;
+                result.SetPixels32(outPx);
+                result.Apply(false, false);
+                return result;
+            }
+            catch (Exception e)
+            {
+                CHLog.Warn("Blueprint tint failed: " + e.Message);
+                if (result != null) { try { UnityEngine.Object.Destroy(result); } catch { } }
+                return null;
+            }
+            finally
+            {
+                RenderTexture.active = prev;
+                if (rt != null) RenderTexture.ReleaseTemporary(rt);
+                if (readable != null) { try { UnityEngine.Object.Destroy(readable); } catch { } }
             }
         }
 

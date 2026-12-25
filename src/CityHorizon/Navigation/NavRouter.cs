@@ -356,11 +356,7 @@ namespace CityHorizon
             List<float> laneS = new List<float>(192);
             List<ushort> laneSeg = new List<ushort>(192);
             float cum = 0f;
-            float startEdgeDist = startF ? fStart * sEdge.Length : sEdge.Length - fStart * sEdge.Length;
             pts.Add(sh.Point);
-            lanePts.Add(LanePointAtEdgeDistance(sEdge, startEdgeDist, startF));
-            laneS.Add(0f);
-            laneSeg.Add(sEdge.SegId);
             float eta = 0f;
 
             // remainder of start arc
@@ -481,9 +477,6 @@ namespace CityHorizon
             Vector3 a3 = LanePointAtEdgeDistance(e, startEdgeDist, forward);
             Vector3 b3 = LanePointAtEdgeDistance(e, dh.U * len, forward);
             pts.Add(a);
-            lanePts.Add(a3);
-            laneS.Add(0f);
-            laneSeg.Add(e.SegId);
             AppendEdgeRange(pts, lanePts, laneS, laneSeg, ref cum, e, forward, fStart * len, fDest * len);
             float[] cumArr = new float[pts.Count];
             float total = 0f;
@@ -622,7 +615,7 @@ namespace CityHorizon
         /// fold over itself / swing wildly at turns.
         /// </summary>
         private static void AddJunctionConnector(List<Vector3> lane, List<float> laneS, List<ushort> laneSeg,
-            Vector3 nextStart, Vector3 nextAfter, float sNode)
+            Vector3 nextStart, Vector3 nextAfter, float sFrom, float sTo)
         {
             if (lane.Count < 2) return;
             Vector3 p0 = lane[lane.Count - 1];
@@ -669,11 +662,16 @@ namespace CityHorizon
             {
                 float t = j * 0.25f, u = 1f - t;
                 Vector3 q = p0 * (u * u) + ctrl * (2f * u * t) + nextStart * (t * t);
-                AddLanePoint(lane, laneS, laneSeg, q, sNode, 0);
+                AddLanePoint(lane, laneS, laneSeg, q, sFrom + (sTo - sFrom) * t, 0);
             }
         }
 
-        /// <summary>Append centreline points for the route polyline and lane points for the 3D guide.</summary>
+        /// <summary>
+        /// Append centreline points for the route polyline and lane points for the 3D guide.
+        /// Every lane point's route station is taken from the same 2D polyline advance (cum), so
+        /// Path3/Cum3 stay in lock-step with Points/Cum for both travel directions. Getting this
+        /// wrong collapses a whole reversed edge onto one station and makes the guide skip it.
+        /// </summary>
         private static void AppendEdgeRange(List<Vector2> pts, List<Vector3> lanePts, List<float> laneS, List<ushort> laneSeg,
             ref float cum, NavEdge e, bool forward, float fromM, float toM)
         {
@@ -681,19 +679,20 @@ namespace CityHorizon
             Vector2[] p = e.Pts;
             float[] c = e.Cum;
             int n = p.Length;
-            float s0 = cum;
             float span = toM - fromM;
             float startEdge = forward ? fromM : e.Length - fromM;
             float endEdge = forward ? toM : e.Length - toM;
 
             AddPoint2D(pts, PointAtDistance(e, startEdge), ref cum);
+            float sStart = cum;
             Vector3 laneStart = LanePointAtEdgeDistance(e, startEdge, forward);
             float tangStep = Mathf.Min(3f, span * 0.5f);
             Vector3 laneAfter = span > 0.6f
                 ? LanePointAtEdgeDistance(e, forward ? startEdge + tangStep : startEdge - tangStep, forward)
                 : LanePointAtEdgeDistance(e, endEdge, forward);
-            if (lanePts.Count > 0) AddJunctionConnector(lanePts, laneS, laneSeg, laneStart, laneAfter, s0);
-            AddLanePoint(lanePts, laneS, laneSeg, laneStart, s0, e.SegId);
+            if (lanePts.Count > 0)
+                AddJunctionConnector(lanePts, laneS, laneSeg, laneStart, laneAfter, laneS[laneS.Count - 1], sStart);
+            AddLanePoint(lanePts, laneS, laneSeg, laneStart, sStart, e.SegId);
 
             if (forward)
             {
@@ -701,9 +700,8 @@ namespace CityHorizon
                 {
                     if (c[i] > fromM + 0.05f && c[i] < toM - 0.05f)
                     {
-                        float traveled = Mathf.Clamp(c[i] - fromM, 0f, span);
                         AddPoint2D(pts, p[i], ref cum);
-                        AddLanePoint(lanePts, laneS, laneSeg, SampleLaneSample(e, forward, i), s0 + traveled, e.SegId);
+                        AddLanePoint(lanePts, laneS, laneSeg, SampleLaneSample(e, forward, i), cum, e.SegId);
                     }
                 }
             }
@@ -714,14 +712,13 @@ namespace CityHorizon
                     float d = e.Length - c[i];
                     if (d > fromM + 0.05f && d < toM - 0.05f)
                     {
-                        float traveled = Mathf.Clamp(fromM - d, 0f, span);
                         AddPoint2D(pts, p[i], ref cum);
-                        AddLanePoint(lanePts, laneS, laneSeg, SampleLaneSample(e, forward, i), s0 + traveled, e.SegId);
+                        AddLanePoint(lanePts, laneS, laneSeg, SampleLaneSample(e, forward, i), cum, e.SegId);
                     }
                 }
             }
             AddPoint2D(pts, PointAtDistance(e, endEdge), ref cum);
-            AddLanePoint(lanePts, laneS, laneSeg, LanePointAtEdgeDistance(e, endEdge, forward), s0 + span, e.SegId);
+            AddLanePoint(lanePts, laneS, laneSeg, LanePointAtEdgeDistance(e, endEdge, forward), cum, e.SegId);
         }
 
         /// <summary>Snaps a lane point's height onto the rendered road surface (crown, kerbs, custom road templates).</summary>

@@ -4,7 +4,7 @@
 
 **在《城市：天际线 1》里，开你自己的车。**
 
-[![Version](https://img.shields.io/badge/version-0.5.6%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.6.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -145,6 +145,7 @@ dotnet build src/CityHorizon/CityHorizon.csproj -c Release
 ## 🙏 致谢与许可
 
 - 相机接管与恢复的思路参考了 MIT 开源的 **FPSCamera** 项目及其贡献者；City Horizon 的驾驶相机、物理、座舱、导航与 UI 均为原创实现。
+- 导航图标使用 Google **Material Symbols Rounded**（Apache 2.0）的官方图标资产，详见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 - 感谢所有使用与反馈的玩家。
 
 MIT © 2026 Xi-mizuiro — 见 [LICENSE](LICENSE)。

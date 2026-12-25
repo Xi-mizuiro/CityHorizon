@@ -128,7 +128,7 @@ namespace CityHorizon
                         m_curveLen = ResampleCurve();
                         if (m_curveLen > 2f)
                         {
-                            ConformCurveToSurface(route);
+                            ConformCurveToSurface(route, startD);
                             float vis = opacity * offFade;
                             BuildRibbon(startD, vis);
                             if (s.GuidelineChevrons) BuildChevrons(startD, vis);
@@ -255,33 +255,63 @@ namespace CityHorizon
         /// and the ribbon gets depth-occluded midway. Per-sample conforming keeps the whole strip
         /// just above the asphalt.
         /// </summary>
-        private void ConformCurveToSurface(NavRoute r)
+        private void ConformCurveToSurface(NavRoute r, float curveStart)
         {
             if (r == null || r.SegIds == null) return;
             int pn = r.Path3.Length;
             if (pn == 0 || r.SegIds.Length != pn) return;
             int n = m_samples.Count;
-            int pi = 0;
             for (int i = 0; i < n; i++)
             {
                 Vector3 s = m_samples[i];
-                int lo = pi > 0 ? pi - 1 : 0;
-                int hi = Mathf.Min(pn - 1, pi + 10);
-                float best = float.MaxValue;
-                int bi = pi;
-                for (int j = lo; j <= hi; j++)
+                // Locate the path point that owns this station on the route, then look for the
+                // closest lane point only in a local window around it. Starting the search from
+                // index 0 used to grab the wrong road segment once the car was far down a route.
+                int center;
+                if (pn == 1) center = 0;
+                else
                 {
-                    Vector3 q = r.Path3[j];
-                    float dx = q.x - s.x, dz = q.z - s.z;
-                    float d2 = dx * dx + dz * dz;
-                    if (d2 < best) { best = d2; bi = j; }
+                    float dExpected = curveStart + m_sampleDist[i];
+                    int lo = 1, hi = pn - 1;
+                    while (lo < hi)
+                    {
+                        int mid = (lo + hi) >> 1;
+                        if (r.Cum3[mid] < dExpected) lo = mid + 1; else hi = mid;
+                    }
+                    center = lo;
                 }
-                pi = bi;
-                ushort sid = r.SegIds[bi];
-                if (sid == 0) continue; // junction connector: keep interpolated height
-                float sy;
-                if (RoadSurface.TrySampleY(sid, s.x, s.z, s.y, s.y + 1.6f, s.y - 1.6f, out sy))
-                    m_samples[i] = new Vector3(s.x, sy, s.z);
+                int from = Mathf.Max(0, center - 8);
+                int to = Mathf.Min(pn - 1, center + 8);
+
+                // Try up to three distinct road segments in the window, nearest first. Right at a
+                // node the geometrically nearest path point can belong to the previous segment
+                // while the sample already lies on the next segment's mesh, so a single lookup
+                // missed the surface for the first few metres past every junction.
+                ushort tried0 = 0, tried1 = 0, tried2 = 0; // 0 is the junction sentinel, never a real segment id
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    float best = float.MaxValue;
+                    ushort sid = 0;
+                    for (int j = from; j <= to; j++)
+                    {
+                        ushort jid = r.SegIds[j];
+                        if (jid == 0 || jid == tried0 || jid == tried1 || jid == tried2) continue;
+                        Vector3 q = r.Path3[j];
+                        float dx = q.x - s.x, dz = q.z - s.z;
+                        float d2 = dx * dx + dz * dz;
+                        if (d2 < best) { best = d2; sid = jid; }
+                    }
+                    if (sid == 0) break;
+                    float sy;
+                    if (RoadSurface.TrySampleY(sid, s.x, s.z, s.y, s.y + 1.6f, s.y - 1.6f, out sy))
+                    {
+                        m_samples[i] = new Vector3(s.x, sy, s.z);
+                        break;
+                    }
+                    if (attempt == 0) tried0 = sid;
+                    else if (attempt == 1) tried1 = sid;
+                    else tried2 = sid;
+                }
             }
         }
 

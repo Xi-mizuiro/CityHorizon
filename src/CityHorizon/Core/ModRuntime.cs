@@ -519,6 +519,7 @@ namespace CityHorizon
                     m_hud.ViewName = m_camera.ViewName();
                     m_hud.UsingGamepad = m_lastInput != null && m_lastInput.UsingGamepad;
                 }
+                m_placer.DrawOverlay();
                 m_ui.Draw(S, m_hud);
             }
             catch (Exception e)
@@ -910,6 +911,7 @@ namespace CityHorizon
                 try { m_camera.Exit(); } catch { }
                 ClearFade();
                 m_ui.CloseAll();
+                m_ui.ShutdownMapWorkers();
                 try { m_guide.Dispose(); } catch { }
                 m_nav.ResetCity();
                 try { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; } catch { }

@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.Threading;
 using UnityEngine;
 
 namespace CityHorizon
@@ -33,27 +36,160 @@ namespace CityHorizon
         private int m_miniTexMapVer = -1;
         private int m_miniTexFrame = -1;
 
-        // Palette shortcuts (initialised in EnsureMapInit)
-        private Color m_cTextMain, m_cTextSoft, m_cTextMuted, m_cAccent, m_cAccentLight, m_cAmber;
+        // High-zoom vector road overlay. The 4096 baked map is ~2.8 m per texel, so past a
+        // modest zoom its roads turn soft when magnified; above DetailMinZoom the visible roads
+        // are rasterised on the CPU as anti-aliased vector strokes at physical pixel resolution.
+        // The layer is rebuilt only when the view (centre / zoom) or the road snapshot changes.
+        private const float DetailMinZoom = 0.33f;
+        private const float MapTexel = NavMap.WorldSize / NavMap.MapTexSize;
+        private static readonly int[] DetailFillOrder = { 3, 0, 1, 2 }; // paths, local, arterial, highway
+        private Texture2D m_detailTex;
+        private Color32[] m_detailPx;
+        private float[] m_detailR, m_detailG, m_detailB, m_detailA;
+        private int m_detailW, m_detailH;
+        private bool m_detailValid;
+        private int m_detailMapVer = -1;
+        private Vector2 m_detailCenter;
+        private float m_detailPhys, m_detailCanvasW, m_detailCanvasH;
+        // Screen-space stroke lists + working buffers shared with the band workers during a rebuild.
+        // One capsule per road segment (plus node stubs); collected on the main thread, rasterised in parallel.
+        // Casings are re-stroked in an opaque dark tone first: the baked casing is only ~1 texel
+        // wide, so past a few times zoom its soft fringe would read as a grey halo around crisp roads.
+        private struct DetailStroke { public float ax, ay, bx, by, r, cr, cg, cb, ca, skip2; }
+        private readonly List<DetailStroke> m_drCasing = new List<DetailStroke>(512);
+        private readonly List<DetailStroke> m_drFill = new List<DetailStroke>(2048);
+        private int m_drW, m_drH;
+        private float m_drPhys, m_drOffX, m_drOffY; // world -> overlay texel transform for stroke collection
+        private DetailBandPool m_bandPool;
+        private string m_drWorkerError;
 
-        // Extra icons
-        private Texture2D m_iconMap, m_iconPin, m_iconNavArrow, m_iconNorth, m_iconDisc, m_iconTurnStraight;
+        /// <summary>
+        /// Persistent worker threads that rasterise horizontal bands of the vector road layer in
+        /// parallel. Band pixel ranges are disjoint, so workers share the float accumulation
+        /// buffers without locks; the main thread renders band 0 and waits for the rest.
+        /// </summary>
+        private sealed class DetailBandPool
+        {
+            private readonly ModUi m_Owner;
+            private readonly AutoResetEvent[] m_Wake;
+            private readonly ManualResetEvent m_Done = new ManualResetEvent(false);
+            private int m_Remaining;
+            private volatile bool m_Stop;
+
+            public int BandCount { get { return m_Wake.Length + 1; } }
+
+            public DetailBandPool(ModUi owner, int bands)
+            {
+                m_Owner = owner;
+                int workers = bands - 1;
+                m_Wake = new AutoResetEvent[workers];
+                for (int i = 0; i < workers; i++)
+                {
+                    int band = i + 1;
+                    AutoResetEvent wake = new AutoResetEvent(false);
+                    m_Wake[i] = wake;
+                    Thread t = new Thread(delegate() { WorkerLoop(band, wake); });
+                    t.IsBackground = true;
+                    t.Priority = System.Threading.ThreadPriority.AboveNormal;
+                    t.Name = "CityHorizonMapBand" + band;
+                    t.Start();
+                }
+            }
+
+            private void WorkerLoop(int band, AutoResetEvent wake)
+            {
+                while (true)
+                {
+                    wake.WaitOne();
+                    if (m_Stop) return;
+                    try { m_Owner.DetailRenderBand(band); }
+                    catch (Exception ex) { m_Owner.m_drWorkerError = ex.ToString(); }
+                    if (Interlocked.Decrement(ref m_Remaining) == 0) m_Done.Set();
+                }
+            }
+
+            public void Run()
+            {
+                m_Owner.m_drWorkerError = null;
+                m_Done.Reset();
+                m_Remaining = m_Wake.Length;
+                for (int i = 0; i < m_Wake.Length; i++) m_Wake[i].Set();
+                m_Owner.DetailRenderBand(0);
+                m_Done.WaitOne();
+            }
+
+            public void Stop()
+            {
+                m_Stop = true;
+                for (int i = 0; i < m_Wake.Length; i++) m_Wake[i].Set();
+            }
+        }
+
+        /// <summary>Stops the vector-layer worker threads (called when the mod unloads).</summary>
+        public void ShutdownMapWorkers()
+        {
+            if (m_bandPool == null) return;
+            m_bandPool.Stop();
+            m_bandPool = null;
+        }
+
+        // Destination-pick reticle, baked into one texture so every ring is exactly concentric
+        private Texture2D m_hoverReticle;
+        private float m_hoverScale = -1f;
+
+        // Palette shortcuts (initialised in EnsureMapInit)
+        private Color m_cTextMain, m_cTextSoft, m_cTextMuted, m_cAccent, m_cAccentLight, m_cAmber, m_cAmberLight;
+
+        // Navigation icons: Material Symbols Rounded (Apache 2.0) rasterised into embedded PNGs.
+        private Texture2D m_iconPin, m_iconNavArrow, m_iconCompass, m_iconDisc, m_iconTurnStraight;
         private Texture2D m_iconTurnLeft, m_iconTurnRight, m_iconTurnSlightLeft, m_iconTurnSlightRight;
         private Texture2D m_iconTurnSharpLeft, m_iconTurnSharpRight, m_iconTurnUturn, m_iconTurnArrive;
 
         // Extra styles
-        private GUIStyle m_boxFrameLine, m_boxCompass;
+        private GUIStyle m_boxFrameLine, m_boxTurnBadge, m_boxTurnBadgeRed;
         private GUIStyle m_mapCornerStyle;
         private GUIStyle m_navDist, m_navTurn, m_navSub, m_mapStat, m_mapBig, m_mapBody, m_mapBodyDim, m_mapLegend;
-        private GUIStyle m_scaleTxt, m_northLabel;
+        private GUIStyle m_scaleTxt;
 
-        private static float SdArrowHead(float x, float y, float tipX, float tipY, float dirX, float dirY, float len, float halfW, float thick)
+        /// <summary>Loads one pre-rasterised white-alpha navigation icon embedded in the assembly.</summary>
+        private static Texture2D LoadNavIcon(string name)
         {
-            float bx = tipX - dirX * len, by = tipY - dirY * len;
-            float px = -dirY * halfW, py = dirX * halfW;
-            float a = SdSeg(x, y, tipX, tipY, bx + px, by + py, thick);
-            float b = SdSeg(x, y, tipX, tipY, bx - px, by - py, thick);
-            return Mathf.Min(a, b);
+            try
+            {
+                using (Stream stream = typeof(ModUi).Assembly.GetManifestResourceStream("CityHorizon.NavIcons." + name + ".png"))
+                {
+                    if (stream == null)
+                    {
+                        CHLog.Warn("Navigation icon missing: " + name);
+                        return null;
+                    }
+                    byte[] data = new byte[stream.Length];
+                    int read = 0;
+                    while (read < data.Length)
+                    {
+                        int n = stream.Read(data, read, data.Length - read);
+                        if (n <= 0) break;
+                        read += n;
+                    }
+                    Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                    tex.hideFlags = HideFlags.HideAndDontSave;
+                    tex.name = "CHNavIcon_" + name;
+                    if (!tex.LoadImage(data))
+                    {
+                        CHLog.Warn("Navigation icon decode failed: " + name);
+                        UnityEngine.Object.Destroy(tex);
+                        return null;
+                    }
+                    tex.wrapMode = TextureWrapMode.Clamp;
+                    tex.filterMode = FilterMode.Bilinear;
+                    return tex;
+                }
+            }
+            catch (Exception e)
+            {
+                CHLog.Warn("Navigation icon load failed (" + name + "): " + e.Message);
+                return null;
+            }
         }
 
         private void EnsureMapInit()
@@ -65,110 +201,32 @@ namespace CityHorizon
             m_cAccent = new Color(0.286f, 0.776f, 0.933f, 1f);
             m_cAccentLight = new Color(0.510f, 0.878f, 0.988f, 1f);
             m_cAmber = new Color(0.898f, 0.647f, 0.294f, 1f);
+            m_cAmberLight = new Color(0.949f, 0.714f, 0.361f, 1f);
 
-            // ---- folded map glyph ----
-            m_iconMap = MakeIcon(18, delegate(float x, float y)
-            {
-                float outer = SdRoundBox(x, y, 0f, 0f, 7.4f, 6.2f, 1.4f);
-                float inner = SdRoundBox(x, y, 0f, 0f, 5.8f, 4.6f, 0.6f);
-                float ring = Mathf.Max(outer, -inner);
-                float f1 = SdSeg(x, y, -2.6f, -5.6f, -2.6f, 5.6f, 1.3f);
-                float f2 = SdSeg(x, y, 2.6f, -5.6f, 2.6f, 5.6f, 1.3f);
-                return Mathf.Min(ring, Mathf.Min(f1, f2));
-            });
-            // ---- destination pin ----
-            m_iconPin = MakeIcon(48, delegate(float x, float y)
-            {
-                float head = SdCircle(x, y, 0f, -7f, 9.6f);
-                float tail = Mathf.Min(SdSeg(x, y, -4.2f, 1f, 0f, 17.5f, 4.6f), SdSeg(x, y, 4.2f, 1f, 0f, 17.5f, 4.6f));
-                float body = Mathf.Min(head, tail);
-                float hole = SdCircle(x, y, 0f, -7f, 3.7f);
-                return Mathf.Max(body, -hole);
-            });
-            // ---- navigation arrow (chevron with solid core) ----
-            m_iconNavArrow = MakeIcon(48, delegate(float x, float y)
-            {
-                float l = SdSeg(x, y, 0f, -15f, -9.5f, 12f, 6.2f);
-                float r = SdSeg(x, y, 0f, -15f, 9.5f, 12f, 6.2f);
-                float c = SdSeg(x, y, 0f, -11f, 0f, 7f, 6.4f);
-                return Mathf.Min(Mathf.Min(l, r), c);
-            });
-            // ---- compass north ----
-            m_iconNorth = MakeIcon(48, delegate(float x, float y)
-            {
-                float shaft = SdSeg(x, y, 0f, 14f, 0f, -6f, 4.2f);
-                float head = SdArrowHead(x, y, 0f, -18f, 0f, -1f, 13f, 8.5f, 4.4f);
-                return Mathf.Min(shaft, head);
-            });
+            // ---- navigation icons (official Material Symbols Rounded artwork, embedded PNG) ----
+            m_iconPin = LoadNavIcon("pin");
+            m_iconNavArrow = LoadNavIcon("nav_arrow");
+            m_iconCompass = LoadNavIcon("compass");
+            m_iconTurnStraight = LoadNavIcon("turn_straight");
+            m_iconTurnLeft = LoadNavIcon("turn_left");
+            m_iconTurnRight = LoadNavIcon("turn_right");
+            m_iconTurnSlightLeft = LoadNavIcon("turn_slight_left");
+            m_iconTurnSlightRight = LoadNavIcon("turn_slight_right");
+            m_iconTurnSharpLeft = LoadNavIcon("turn_sharp_left");
+            m_iconTurnSharpRight = LoadNavIcon("turn_sharp_right");
+            m_iconTurnUturn = LoadNavIcon("turn_uturn");
+            m_iconTurnArrive = LoadNavIcon("turn_arrive");
             m_iconDisc = MakeIcon(64, delegate(float x, float y) { return SdCircle(x, y, 0f, 0f, 31f); });
-
-            // ---- turn arrows (48px, +y down) ----
-            m_iconTurnStraight = MakeIcon(48, delegate(float x, float y)
-            {
-                float s = SdSeg(x, y, 0f, 16f, 0f, -2f, 7.2f);
-                float h = SdArrowHead(x, y, 0f, -15f, 0f, -1f, 12.5f, 8.6f, 7.2f);
-                return Mathf.Min(s, h);
-            });
-            m_iconTurnRight = MakeIcon(48, delegate(float x, float y)
-            {
-                float s = Mathf.Min(SdSeg(x, y, 0f, 16f, 0f, -2f, 7.2f), SdSeg(x, y, 0f, -2f, 9f, -2f, 7.2f));
-                float h = SdArrowHead(x, y, 16f, -2f, 1f, 0f, 12f, 8.4f, 7.2f);
-                return Mathf.Min(s, h);
-            });
-            m_iconTurnLeft = MakeIcon(48, delegate(float x, float y)
-            {
-                float s = Mathf.Min(SdSeg(x, y, 0f, 16f, 0f, -2f, 7.2f), SdSeg(x, y, 0f, -2f, -9f, -2f, 7.2f));
-                float h = SdArrowHead(x, y, -16f, -2f, -1f, 0f, 12f, 8.4f, 7.2f);
-                return Mathf.Min(s, h);
-            });
-            m_iconTurnSlightRight = MakeIcon(48, delegate(float x, float y)
-            {
-                float s = Mathf.Min(SdSeg(x, y, 0f, 16f, 0f, 4f, 7.2f), SdSeg(x, y, 0f, 4f, 7f, -4f, 7.2f));
-                float h = SdArrowHead(x, y, 13.5f, -10.5f, 0.7071f, -0.7071f, 11.5f, 8.4f, 7.2f);
-                return Mathf.Min(s, h);
-            });
-            m_iconTurnSlightLeft = MakeIcon(48, delegate(float x, float y)
-            {
-                float s = Mathf.Min(SdSeg(x, y, 0f, 16f, 0f, 4f, 7.2f), SdSeg(x, y, 0f, 4f, -7f, -4f, 7.2f));
-                float h = SdArrowHead(x, y, -13.5f, -10.5f, -0.7071f, -0.7071f, 11.5f, 8.4f, 7.2f);
-                return Mathf.Min(s, h);
-            });
-            m_iconTurnSharpRight = MakeIcon(48, delegate(float x, float y)
-            {
-                float s = Mathf.Min(SdSeg(x, y, 0f, 16f, 0f, -3f, 7.2f), SdSeg(x, y, 0f, -3f, 8f, 4f, 7.2f));
-                float h = SdArrowHead(x, y, 14.5f, 10.5f, 0.7071f, 0.7071f, 11.5f, 8.4f, 7.2f);
-                return Mathf.Min(s, h);
-            });
-            m_iconTurnSharpLeft = MakeIcon(48, delegate(float x, float y)
-            {
-                float s = Mathf.Min(SdSeg(x, y, 0f, 16f, 0f, -3f, 7.2f), SdSeg(x, y, 0f, -3f, -8f, 4f, 7.2f));
-                float h = SdArrowHead(x, y, -14.5f, 10.5f, -0.7071f, 0.7071f, 11.5f, 8.4f, 7.2f);
-                return Mathf.Min(s, h);
-            });
-            m_iconTurnUturn = MakeIcon(48, delegate(float x, float y)
-            {
-                float up = SdSeg(x, y, 6f, 16f, 6f, -3f, 7.2f);
-                float top = Mathf.Min(SdSeg(x, y, 6f, -3f, 3f, -10f, 7.2f), SdSeg(x, y, 3f, -10f, -3f, -10f, 7.2f));
-                float down = SdSeg(x, y, -3f, -10f, -6f, -3f, 7.2f);
-                float stem2 = SdSeg(x, y, -6f, -3f, -6f, 5f, 7.2f);
-                float h = SdArrowHead(x, y, -6f, 16f, 0f, 1f, 12f, 8.4f, 7.2f);
-                return Mathf.Min(Mathf.Min(up, top), Mathf.Min(Mathf.Min(down, stem2), h));
-            });
-            m_iconTurnArrive = MakeIcon(48, delegate(float x, float y)
-            {
-                float outer = SdCircle(x, y, 0f, 0f, 15.5f);
-                float inner = SdCircle(x, y, 0f, 0f, 12.2f);
-                float ring = Mathf.Max(outer, -inner);
-                float c1 = SdSeg(x, y, -6.5f, 0.5f, -1.8f, 5.2f, 3.8f);
-                float c2 = SdSeg(x, y, -1.8f, 5.2f, 7f, -5f, 3.8f);
-                return Mathf.Min(ring, Mathf.Min(c1, c2));
-            });
 
             // ---- styles ----
             m_boxFrameLine = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0.10f), 1, 4), 8);
             m_mapCornerStyle = BoxStyle(MakeCornerMaskTex(4f, new Color(31f / 255f, 39f / 255f, 44f / 255f, 1f)), 8);
-            m_boxCompass = BoxStyle(RoundTex(new Color(16f / 255f, 23f / 255f, 28f / 255f, 0.72f), new Color(16f / 255f, 23f / 255f, 28f / 255f, 0.72f),
-                new Color(1f, 1f, 1f, 0.14f), 1, 6), 8);
+            Color amberFill = new Color(0.898f, 0.647f, 0.294f, 0.14f);
+            Color amberBorder = new Color(0.898f, 0.647f, 0.294f, 0.28f);
+            m_boxTurnBadge = BoxStyle(RoundTex(amberFill, amberFill, amberBorder, 1, 10), 10);
+            Color redFill = new Color(0.816f, 0.396f, 0.345f, 0.14f);
+            Color redBorder = new Color(0.816f, 0.396f, 0.345f, 0.30f);
+            m_boxTurnBadgeRed = BoxStyle(RoundTex(redFill, redFill, redBorder, 1, 10), 10);
 
             m_navDist = NumLabel(18, new Color(0.965f, 0.980f, 0.988f, 1f));
             m_navDist.fontStyle = FontStyle.Bold;
@@ -188,9 +246,6 @@ namespace CityHorizon
             m_mapBodyDim.alignment = TextAnchor.UpperLeft;
             m_mapLegend = BaseLabel(12, m_cTextSoft);
             m_scaleTxt = NumLabel(9, new Color(0.816f, 0.878f, 0.918f, 0.92f));
-            m_northLabel = NumLabel(8, new Color(0.824f, 0.882f, 0.918f, 1f));
-            m_northLabel.fontStyle = FontStyle.Bold;
-            m_northLabel.alignment = TextAnchor.MiddleCenter;
         }
 
         // =================================================================== open / close
@@ -211,6 +266,7 @@ namespace CityHorizon
             m_mapZoom = 0.34f;
             m_mapDragging = false;
             m_mapHoverValid = false;
+            m_detailValid = false;
             try { GUIUtility.keyboardControl = 0; } catch { }
         }
 
@@ -400,6 +456,31 @@ namespace CityHorizon
             GUI.color = old;
         }
 
+        /// <summary>Draws a square white-alpha icon texture tinted by <paramref name="color"/>, centred on <paramref name="center"/>.</summary>
+        private static void DrawIcon(Texture2D icon, Vector2 center, float size, Color color)
+        {
+            if (icon == null) return;
+            Color old = GUI.color;
+            GUI.color = color;
+            GUI.DrawTexture(new Rect(center.x - size * 0.5f, center.y - size * 0.5f, size, size), icon, ScaleMode.StretchToFill, true);
+            GUI.color = old;
+        }
+
+        /// <summary>Draws a soft offset silhouette behind the icon so it stays legible on bright road colours.</summary>
+        private static void DrawIconShadowed(Texture2D icon, Vector2 center, float size, Color color, float shadowDy, float shadowAlpha)
+        {
+            if (icon == null) return;
+            DrawIcon(icon, center + new Vector2(0f, shadowDy), size, new Color(0f, 0f, 0f, shadowAlpha));
+            DrawIcon(icon, center, size, color);
+        }
+
+        /// <summary>Rounded amber (or error-red for a broken route) badge holding a manoeuvre icon.</summary>
+        private void DrawTurnBadge(Rect r, Texture2D icon, Color iconColor, bool error)
+        {
+            GUI.Box(r, GUIContent.none, error ? m_boxTurnBadgeRed : m_boxTurnBadge);
+            DrawIcon(icon, r.center, r.height * 0.64f, iconColor);
+        }
+
         /// <summary>Draws the driving minimap (bottom-left) and the turn-by-turn card above it.</summary>
         private void DrawNavigation(ModSettings s, HudData h)
         {
@@ -528,14 +609,14 @@ namespace CityHorizon
                         }
                     }
 
-                    // ---- destination pin (clamped to edge if off-view) ----
+                    // ---- destination marker (edge arrow when off-view, pin when visible) ----
                     if (Nav.HasDestination)
                     {
                         Vector2 dest = Nav.Route != null ? Nav.Route.DestPos : Nav.Destination;
                         float dx = (dest.x - vpos.x) * ppm;
                         float dy = -(dest.y - vpos.y) * ppm;
                         Vector2 rel = new Vector2(dx * cosR - dy * sinR, dx * sinR + dy * cosR);
-                        float limit = inner * 0.5f - 15f;
+                        float limit = inner * 0.5f - 13f;
                         float maxAbs = Mathf.Max(Mathf.Abs(rel.x), Mathf.Abs(rel.y));
                         bool clamped = false;
                         if (maxAbs > limit && maxAbs > 0.001f)
@@ -544,22 +625,30 @@ namespace CityHorizon
                             clamped = true;
                         }
                         Vector2 dp = half + rel;
-                        DrawDisc(dp + new Vector2(0f, 2f), 30f, new Color(0f, 0f, 0f, 0.38f), m_iconDisc);
-                        Color oldPin = GUI.color;
-                        GUI.color = clamped ? new Color(0.898f, 0.647f, 0.294f, 0.72f) : m_cAmber;
-                        float ps = clamped ? 20f : 27f;
-                        GUI.DrawTexture(new Rect(dp.x - ps * 0.5f, dp.y - ps * 0.5f - 1f, ps, ps), m_iconPin, ScaleMode.StretchToFill, true);
-                        GUI.color = oldPin;
+                        if (clamped)
+                        {
+                            // Off-map: a small amber arrow hugging the edge, pointing toward the destination.
+                            float ang = Mathf.Atan2(rel.y, rel.x) * Mathf.Rad2Deg + 90f;
+                            Matrix4x4 savedEdge = GUI.matrix;
+                            RotateGui(ang, dp, savedEdge, mapClip);
+                            DrawIconShadowed(m_iconNavArrow, dp, 18f, new Color(m_cAmber.r, m_cAmber.g, m_cAmber.b, 0.96f), 1.4f, 0.5f);
+                            GUI.matrix = savedEdge;
+                        }
+                        else
+                        {
+                            // Tip-anchored outline pin with a light offset shadow instead of the old dark coin.
+                            float ps = 26f;
+                            Vector2 pc = new Vector2(dp.x, dp.y + 2f - ps * 0.5f);
+                            DrawIconShadowed(m_iconPin, pc, ps, m_cAmber, 1.8f, 0.6f);
+                        }
                     }
 
-                    // ---- vehicle arrow ----
+                    // ---- vehicle marker: white solid dart on a dark disc with a faint cyan rim ----
                     Matrix4x4 savedArrow = GUI.matrix;
                     if (!s.MinimapHeadingUp) RotateGui(yaw, half, savedArrow, mapClip);
-                    DrawDisc(half, 30f, new Color(0.03f, 0.05f, 0.075f, 0.72f), m_iconDisc);
-                    Color oldArr = GUI.color;
-                    GUI.color = new Color(0.964f, 0.988f, 1.0f, 1f);
-                    GUI.DrawTexture(new Rect(half.x - 10f, half.y - 10f, 20f, 20f), m_iconNavArrow, ScaleMode.StretchToFill, true);
-                    GUI.color = oldArr;
+                    DrawDisc(half, 32f, new Color(0.286f, 0.776f, 0.933f, 0.32f), m_iconDisc);
+                    DrawDisc(half, 30f, new Color(0.035f, 0.063f, 0.090f, 0.86f), m_iconDisc);
+                    DrawIcon(m_iconNavArrow, half, 18f, new Color(0.969f, 0.988f, 1f, 1f));
                     GUI.matrix = savedArrow;
 
                     // ---- scale text (bottom-left, follows live zoom) ----
@@ -582,18 +671,16 @@ namespace CityHorizon
                     GUI.EndClip();
                 }
 
-                // ---- compass block (top-right of minimap) ----
-                Rect nr = new Rect(ir.x + inner - 6f - 26f, ir.y + 6f, 26f, 26f);
-                GUI.Box(nr, GUIContent.none, m_boxCompass);
-                Vector2 nc = new Vector2(nr.center.x, nr.center.y - 3f);
+                // ---- compass (top-right of minimap): Material explore glyph, needle rotated with heading ----
+                const float compassSize = 28f;
+                Rect nr = new Rect(ir.x + inner - 8f - compassSize, ir.y + 8f, compassSize, compassSize);
+                Vector2 nc = nr.center;
+                // The explore needle rests at +45 degrees (north-east); offset it so north points up at yaw 0.
+                float compassAng = -45f - (s.MinimapHeadingUp ? m_miniYaw : 0f);
                 Matrix4x4 savedN = GUI.matrix;
-                if (s.MinimapHeadingUp) RotateGui(-m_miniYaw, nc, savedN, Vector2.zero);
-                Color oldN = GUI.color;
-                GUI.color = new Color(0.949f, 0.973f, 0.984f, 1f);
-                GUI.DrawTexture(new Rect(nc.x - 7f, nc.y - 7f, 14f, 14f), m_iconNorth, ScaleMode.ScaleToFit, true);
-                GUI.color = oldN;
+                RotateGui(compassAng, nc, savedN, Vector2.zero);
+                DrawIconShadowed(m_iconCompass, nc, compassSize - 2f, new Color(0.949f, 0.973f, 0.984f, 1f), 1.2f, 0.55f);
                 GUI.matrix = savedN;
-                GUI.Label(new Rect(nr.x, nr.y + 14f, nr.width, 10f), "N", m_northLabel);
             }
             else
             {
@@ -618,7 +705,8 @@ namespace CityHorizon
 
             Texture2D icon;
             string line1, line2;
-            Color iconCol = m_cAmber;
+            Color iconCol = m_cAmberLight;
+            bool iconError = false;
             if (Nav.HasGuidance && Nav.Route != null)
             {
                 TurnKind kind = Nav.NextTurn.Kind;
@@ -636,29 +724,27 @@ namespace CityHorizon
                     line1 = TurnDistText(Nav.NextTurnDistance);
                     line2 = TurnText(kind) + " · " + EtaText(Nav.EtaSeconds);
                 }
-                iconCol = m_cAmber;
+                iconCol = m_cAmberLight;
             }
             else if (Nav.RouteFailed)
             {
                 icon = m_iconTurnArrive;
                 line1 = I18n.T("路线中断", "Route lost");
                 line2 = I18n.T("无法到达该目的地", "Destination unreachable");
-                iconCol = new Color(0.816f, 0.396f, 0.345f, 1f);
+                iconCol = new Color(0.902f, 0.435f, 0.384f, 1f);
+                iconError = true;
             }
             else
             {
                 icon = m_iconPin;
                 line1 = I18n.T("正在规划路线…", "Planning route…");
                 line2 = I18n.T("请稍候", "One moment");
-                iconCol = m_cAmber;
+                iconCol = m_cAmberLight;
             }
-            Color oc = GUI.color;
-            GUI.color = iconCol;
-            GUI.DrawTexture(new Rect(x + 14f, y + 17f, 28f, 28f), icon, ScaleMode.ScaleToFit, true);
-            GUI.color = oc;
+            DrawTurnBadge(new Rect(x + 13f, y + 13f, 36f, 36f), icon, iconCol, iconError);
 
-            GUI.Label(new Rect(x + 56f, y + 6f, width - 66f, 25f), line1, m_navDist);
-            GUI.Label(new Rect(x + 56f, y + 30f, width - 66f, 18f), line2, m_navTurn);
+            GUI.Label(new Rect(x + 58f, y + 6f, width - 68f, 25f), line1, m_navDist);
+            GUI.Label(new Rect(x + 58f, y + 30f, width - 68f, 18f), line2, m_navTurn);
 
             // subtle route progress line
             float pw = width - 28f;
@@ -901,6 +987,41 @@ namespace CityHorizon
                 GUI.EndClip();
             }
 
+            // ---- vector road layer while zoomed in ----
+            // Replaces the magnified (soft) texture roads with anti-aliased strokes rendered at
+            // physical pixel resolution. Static views reuse the cached texture; dragging renders
+            // at reduced resolution and snaps back to full resolution on release.
+            if (Nav.Map != null && Nav.Map.Edges != null && Nav.Map.Edges.Length > 0 && m_mapZoom >= DetailMinZoom)
+            {
+                // Full detail when the view is at rest (1536 px on the long side, close to 1:1 with
+                // physical pixels at 4K UI scale); lighter while dragging so panning stays fluid.
+                float detailCap = m_mapDragging ? 1024f : 1536f;
+                float dScale = Mathf.Min(m_scale, detailCap / Mathf.Max(canvas.width, canvas.height));
+                float dPhys = m_mapZoom * dScale;
+                int tw = Mathf.Max(1, Mathf.CeilToInt(canvas.width * dScale));
+                int th = Mathf.Max(1, Mathf.CeilToInt(canvas.height * dScale));
+                if (!m_detailValid || m_detailMapVer != Nav.MapVersion || m_detailW != tw || m_detailH != th
+                    || m_detailCenter.x != m_mapCenter.x || m_detailCenter.y != m_mapCenter.y
+                    || m_detailPhys != dPhys || m_detailCanvasW != canvas.width || m_detailCanvasH != canvas.height)
+                {
+                    RebuildDetailRoads(canvas, tw, th, dPhys);
+                }
+                if (m_detailValid && m_detailTex != null)
+                {
+                    GUI.BeginClip(canvas);
+                    try
+                    {
+                        GUI.color = Color.white;
+                        GUI.DrawTexture(new Rect(0f, 0f, canvas.width, canvas.height), m_detailTex, ScaleMode.StretchToFill, true);
+                    }
+                    finally
+                    {
+                        GUI.EndClip();
+                    }
+                    GUI.color = old;
+                }
+            }
+
             // ---- route (drawn outside the clip with pre-clipped segments: rotating GUI.matrix
             // inside a clip rotates the clip rect in Unity 5.6 and breaks the line into pieces) ----
             if (Nav.HasGuidance && Nav.Route != null && Nav.Route.Points != null && Nav.Route.Points.Length >= 2)
@@ -934,42 +1055,39 @@ namespace CityHorizon
             GUI.BeginClip(canvas);
             try
             {
-                // ---- hovered road marker ----
+                // ---- hovered road marker: baked concentric reticle (outline ring + accent ring + dot) ----
                 if (m_mapHoverValid && !m_mapDragging)
                 {
                     Vector2 hp = new Vector2(halfWc + (m_mapHoverWorld.x - m_mapCenter.x) * m_mapZoom,
                                              halfHc - (m_mapHoverWorld.y - m_mapCenter.y) * m_mapZoom);
-                    DrawDisc(hp, 22f, new Color(0f, 0f, 0f, 0.35f), m_iconDisc);
-                    DrawDisc(hp, 13f, new Color(0.286f, 0.776f, 0.933f, 0.95f), m_iconDisc);
-                    DrawDisc(hp, 6f, new Color(0.04f, 0.07f, 0.10f, 0.95f), m_iconDisc);
+                    EnsureHoverReticle();
+                    DrawIcon(m_hoverReticle, hp, 32f, Color.white);
                 }
 
-                // ---- destination pin ----
+                // ---- destination pin (tip anchored to the road, light shadow, no heavy coin) ----
                 if (Nav.HasDestination)
                 {
                     Vector2 dest = Nav.Route != null ? Nav.Route.DestPos : Nav.Destination;
                     Vector2 dp = new Vector2(halfWc + (dest.x - m_mapCenter.x) * m_mapZoom,
                                              halfHc - (dest.y - m_mapCenter.y) * m_mapZoom);
-                    DrawDisc(dp + new Vector2(0f, 3f), 40f, new Color(0f, 0f, 0f, 0.42f), m_iconDisc);
-                    DrawDisc(dp, 34f, new Color(0.055f, 0.085f, 0.110f, 0.94f), m_iconDisc);
-                    Color op = GUI.color;
-                    GUI.color = m_cAmber;
-                    GUI.DrawTexture(new Rect(dp.x - 13f, dp.y - 15f, 26f, 26f), m_iconPin, ScaleMode.StretchToFill, true);
-                    GUI.color = op;
+                    float ps = 28f;
+                    Vector2 pc = new Vector2(dp.x, dp.y + 2f - ps * 0.5f);
+                    DrawIconShadowed(m_iconPin, pc, ps, m_cAmber, 2f, 0.55f);
                 }
 
-                // ---- vehicle marker ----
+                // ---- vehicle marker: white dart on a dark disc, scaled with the map zoom ----
                 if (Nav.HasVehicle)
                 {
                     Vector2 vp = new Vector2(halfWc + (Nav.VehiclePos.x - m_mapCenter.x) * m_mapZoom,
                                              halfHc - (Nav.VehiclePos.y - m_mapCenter.y) * m_mapZoom);
+                    // Sub-linear zoom scaling: 1.0x at the default zoom (0.34 px/m), shrinking at
+                    // whole-city views and growing while zooming in, capped at 2.0x.
+                    float vs = Mathf.Clamp(Mathf.Pow(m_mapZoom / 0.34f, 0.35f), 0.62f, 2f);
                     Matrix4x4 savedA = GUI.matrix;
                     RotateGui(Nav.VehicleYaw, vp, savedA, mapClip);
-                    DrawDisc(vp, 32f, new Color(0.035f, 0.065f, 0.095f, 0.88f), m_iconDisc);
-                    Color oa = GUI.color;
-                    GUI.color = new Color(0.964f, 0.988f, 1.0f, 1f);
-                    GUI.DrawTexture(new Rect(vp.x - 10f, vp.y - 10f, 20f, 20f), m_iconNavArrow, ScaleMode.StretchToFill, true);
-                    GUI.color = oa;
+                    DrawDisc(vp, 32f * vs, new Color(0.286f, 0.776f, 0.933f, 0.32f), m_iconDisc);
+                    DrawDisc(vp, 30f * vs, new Color(0.035f, 0.063f, 0.090f, 0.88f), m_iconDisc);
+                    DrawIcon(m_iconNavArrow, vp, 18f * vs, new Color(0.969f, 0.988f, 1f, 1f));
                     GUI.matrix = savedA;
                 }
             }
@@ -978,6 +1096,323 @@ namespace CityHorizon
                 GUI.EndClip();
             }
             GUI.Box(new Rect(canvas.x, canvas.y, canvas.width, canvas.height), GUIContent.none, m_boxFrameLine);
+        }
+
+        // =================================================================== high-zoom vector road layer
+
+        /// <summary>
+        /// Rasterises the visible road network into a canvas-sized RGBA texture with analytic
+        /// anti-aliasing (float accumulation, straight-alpha output). Runs only when the view or
+        /// the road snapshot changes, never on idle frames. Geometry, widths, colours and node
+        /// stubs mirror <see cref="NavTextureBuilder"/> so this layer sits exactly on the baked one.
+        /// </summary>
+        private void RebuildDetailRoads(Rect canvas, int tw, int th, float physScale)
+        {
+            int n = tw * th;
+            if (m_detailR == null || m_detailR.Length != n)
+            {
+                m_detailR = new float[n];
+                m_detailG = new float[n];
+                m_detailB = new float[n];
+                m_detailA = new float[n];
+                m_detailPx = new Color32[n];
+            }
+            m_drW = tw;
+            m_drH = th;
+            m_drPhys = physScale;
+            m_drOffX = tw * 0.5f - m_mapCenter.x * physScale;
+            m_drOffY = th * 0.5f - m_mapCenter.y * physScale;
+            CollectDetailStrokes();
+
+            // 1 main band + up to 8 worker bands: few enough that wake-up latency stays small,
+            // enough threads to spread the rasterisation across the available cores.
+            int workers = Mathf.Clamp(SystemInfo.processorCount / 4, 2, 8);
+            if (m_bandPool == null) m_bandPool = new DetailBandPool(this, workers + 1);
+            m_bandPool.Run();
+            if (m_drWorkerError != null)
+            {
+                CHLog.Warn("Map detail worker failed: " + m_drWorkerError);
+                m_drWorkerError = null;
+            }
+
+            if (m_detailTex == null || m_detailTex.width != tw || m_detailTex.height != th)
+            {
+                if (m_detailTex != null) UnityEngine.Object.Destroy(m_detailTex);
+                m_detailTex = new Texture2D(tw, th, TextureFormat.RGBA32, false);
+                m_detailTex.hideFlags = HideFlags.HideAndDontSave;
+                m_detailTex.name = "CityHorizonMapDetail";
+                m_detailTex.wrapMode = TextureWrapMode.Clamp;
+                m_detailTex.filterMode = FilterMode.Bilinear;
+            }
+            m_detailTex.SetPixels32(m_detailPx);
+            m_detailTex.Apply(false, false);
+
+            m_detailValid = true;
+            m_detailMapVer = Nav.MapVersion;
+            m_detailW = tw;
+            m_detailH = th;
+            m_detailCenter = m_mapCenter;
+            m_detailPhys = physScale;
+            m_detailCanvasW = canvas.width;
+            m_detailCanvasH = canvas.height;
+        }
+
+        /// <summary>Transforms every visible road edge into screen-space capsule strokes (main thread).</summary>
+        private void CollectDetailStrokes()
+        {
+            m_drCasing.Clear();
+            m_drFill.Clear();
+            NavMap map = Nav.Map;
+            if (map == null || map.Edges == null) return;
+            NavEdge[] edges = map.Edges;
+            // Casing first: road fill + 1.05 baked texels of baked casing + 0.45 texel margin to
+            // swallow the softened rim of the magnified baked map.
+            float casingPad = (1.05f + 0.45f) * MapTexel * m_drPhys;
+            for (int i = 0; i < edges.Length; i++)
+            {
+                NavEdge e = edges[i];
+                if (e.Tier >= 3) continue; // pedestrian paths never get a casing
+                float roadR = NavTextureBuilder.TierWidth[Mathf.Clamp(e.Tier, 0, 3)] * 0.5f * MapTexel * m_drPhys;
+                float r = roadR + casingPad;
+                if (!EdgeOnCanvas(e, r)) continue;
+                // The fill core painted later always replaces this edge's own casing, so only the
+                // ring around the fill needs to be rasterised in the casing pass.
+                float fillInner = roadR - 0.5f;
+                float skip2 = fillInner > 0f ? fillInner * fillInner : -1f;
+                AddEdgeStrokes(e, r, 8f / 255f, 13f / 255f, 18f / 255f, 1f, skip2, m_drCasing);
+            }
+            // Minor roads first so motorways and arterials stay legible across junctions.
+            for (int oi = 0; oi < DetailFillOrder.Length; oi++)
+            {
+                int tier = DetailFillOrder[oi];
+                for (int i = 0; i < edges.Length; i++)
+                {
+                    NavEdge e = edges[i];
+                    if (e.Tier != tier) continue;
+                    float roadR = NavTextureBuilder.TierWidth[tier] * 0.5f * MapTexel * m_drPhys;
+                    if (!EdgeOnCanvas(e, roadR)) continue;
+                    Color32 tc = NavTextureBuilder.TierColor[tier];
+                    AddEdgeStrokes(e, roadR, tc.r / 255f, tc.g / 255f, tc.b / 255f, e.Tier == 3 ? 0.82f : 1f, -1f, m_drFill);
+                }
+            }
+        }
+
+        private bool EdgeOnCanvas(NavEdge e, float radius)
+        {
+            float cx = e.Min.x * m_drPhys + m_drOffX, cy = e.Min.y * m_drPhys + m_drOffY;
+            float ex = e.Max.x * m_drPhys + m_drOffX, ey = e.Max.y * m_drPhys + m_drOffY;
+            return !(ex + radius < 0f || cx - radius > m_drW || ey + radius < 0f || cy - radius > m_drH);
+        }
+
+        private void AddEdgeStrokes(NavEdge e, float r, float cr, float cg, float cb, float ca, float skip2,
+                                    List<DetailStroke> dst)
+        {
+            Vector2[] pts = e.Pts;
+            if (pts == null || pts.Length == 0) return;
+            float phys = m_drPhys, ox = m_drOffX, oy = m_drOffY;
+            DetailStroke s;
+            s.r = r; s.cr = cr; s.cg = cg; s.cb = cb; s.ca = ca; s.skip2 = skip2;
+            float prevX = pts[0].x * phys + ox, prevY = pts[0].y * phys + oy;
+            for (int k = 1; k < pts.Length; k++)
+            {
+                float curX = pts[k].x * phys + ox, curY = pts[k].y * phys + oy;
+                s.ax = prevX; s.ay = prevY; s.bx = curX; s.by = curY;
+                dst.Add(s);
+                prevX = curX; prevY = curY;
+            }
+            // Bridge the node-boundary stubs exactly like the baked map (Pts start/end at the
+            // node boundary, a few metres short of the node centre).
+            float wx = e.StartPos.x - pts[0].x, wz = e.StartPos.y - pts[0].y;
+            if (wx * wx + wz * wz >= 0.04f)
+            {
+                s.ax = pts[0].x * phys + ox; s.ay = pts[0].y * phys + oy;
+                s.bx = e.StartPos.x * phys + ox; s.by = e.StartPos.y * phys + oy;
+                dst.Add(s);
+            }
+            int last = pts.Length - 1;
+            wx = e.EndPos.x - pts[last].x; wz = e.EndPos.y - pts[last].y;
+            if (wx * wx + wz * wz >= 0.04f)
+            {
+                s.ax = pts[last].x * phys + ox; s.ay = pts[last].y * phys + oy;
+                s.bx = e.EndPos.x * phys + ox; s.by = e.EndPos.y * phys + oy;
+                dst.Add(s);
+            }
+        }
+
+        /// <summary>
+        /// Renders one horizontal band of the vector layer: clears its rows, composites all casing
+        /// strokes then the road fills (same order as the baked map), then converts premultiplied
+        /// floats to straight-alpha bytes. Called concurrently for disjoint bands.
+        /// </summary>
+        private void DetailRenderBand(int band)
+        {
+            int bands = m_bandPool != null ? m_bandPool.BandCount : 1;
+            int tw = m_drW, th = m_drH;
+            int y0 = th * band / bands;
+            int y1 = th * (band + 1) / bands - 1;
+            if (y1 < y0) return;
+            int start = y0 * tw, count = (y1 - y0 + 1) * tw;
+            float[] sR = m_detailR, sG = m_detailG, sB = m_detailB, sA = m_detailA;
+            Array.Clear(sR, start, count);
+            Array.Clear(sG, start, count);
+            Array.Clear(sB, start, count);
+            Array.Clear(sA, start, count);
+
+            List<DetailStroke> cas = m_drCasing;
+            for (int i = 0; i < cas.Count; i++) DetailCapsule(cas[i], y0, y1);
+            List<DetailStroke> fil = m_drFill;
+            for (int i = 0; i < fil.Count; i++) DetailCapsule(fil[i], y0, y1);
+
+            Color32[] dst = m_detailPx;
+            int end = start + count;
+            for (int i = start; i < end; i++)
+            {
+                float a = sA[i];
+                if (a <= 0.003f)
+                {
+                    dst[i] = new Color32(0, 0, 0, 0);
+                    continue;
+                }
+                float inv = 255f / a;
+                int r = (int)(sR[i] * inv + 0.5f);
+                int g = (int)(sG[i] * inv + 0.5f);
+                int b = (int)(sB[i] * inv + 0.5f);
+                int al = (int)(a * 255f + 0.5f);
+                dst[i] = new Color32((byte)(r > 255 ? 255 : r), (byte)(g > 255 ? 255 : g),
+                                     (byte)(b > 255 ? 255 : b), (byte)(al > 255 ? 255 : al));
+            }
+        }
+
+        /// <summary>Anti-aliased capsule stroke composited into the premultiplied float buffers, rows clipped to [clipY0, clipY1].</summary>
+        private void DetailCapsule(DetailStroke s, int clipY0, int clipY1)
+        {
+            float ax = s.ax, ay = s.ay, bx = s.bx, by = s.by, r = s.r;
+            float outer = r + 0.5f;
+            int y0 = Mathf.Max(clipY0, Mathf.FloorToInt(Mathf.Min(ay, by) - outer));
+            int y1 = Mathf.Min(clipY1, Mathf.CeilToInt(Mathf.Max(ay, by) + outer));
+            if (y1 < y0) return;
+            int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(ax, bx) - outer));
+            int x1 = Mathf.Min(m_drW - 1, Mathf.CeilToInt(Mathf.Max(ax, bx) + outer));
+            if (x1 < x0) return;
+            float vx = bx - ax, vy = by - ay;
+            float len2 = vx * vx + vy * vy;
+            float inv = len2 > 0.0001f ? 1f / len2 : 0f;
+            float outer2 = outer * outer;
+            float innerR = r - 0.5f;
+            float inner2 = innerR > 0f ? innerR * innerR : -1f;
+            float skip2 = s.skip2;
+            float alpha = s.ca, cr = s.cr, cg = s.cg, cb = s.cb;
+            float solidMul = 1f - alpha;
+            float solidR = cr * alpha, solidG = cg * alpha, solidB = cb * alpha;
+            float[] rr = m_detailR, gg = m_detailG, bb = m_detailB, aa = m_detailA;
+            int tw = m_drW;
+            for (int y = y0; y <= y1; y++)
+            {
+                float py = y + 0.5f - ay;
+                int row = y * tw;
+                for (int x = x0; x <= x1; x++)
+                {
+                    float px = x + 0.5f - ax;
+                    float t = inv > 0f ? (px * vx + py * vy) * inv : 0f;
+                    if (t < 0f) t = 0f; else if (t > 1f) t = 1f;
+                    float qx = px - vx * t, qy = py - vy * t;
+                    float d2 = qx * qx + qy * qy;
+                    if (d2 >= outer2 || d2 <= skip2) continue;
+                    int idx = row + x;
+                    if (d2 <= inner2)
+                    {
+                        // Fully covered core: constant alpha, no square root needed.
+                        rr[idx] = solidR + rr[idx] * solidMul;
+                        gg[idx] = solidG + gg[idx] * solidMul;
+                        bb[idx] = solidB + bb[idx] * solidMul;
+                        aa[idx] = alpha + aa[idx] * solidMul;
+                        continue;
+                    }
+                    float cov = r + 0.5f - Mathf.Sqrt(d2);
+                    if (cov <= 0f) continue;
+                    if (cov > 1f) cov = 1f;
+                    float sa = alpha * cov;
+                    float ia = 1f - sa;
+                    rr[idx] = cr * sa + rr[idx] * ia;
+                    gg[idx] = cg * sa + gg[idx] * ia;
+                    bb[idx] = cb * sa + bb[idx] * ia;
+                    aa[idx] = sa + aa[idx] * ia;
+                }
+            }
+        }
+
+        // =================================================================== hover pick reticle
+
+        private void EnsureHoverReticle()
+        {
+            if (m_hoverReticle != null && Mathf.Abs(m_hoverScale - m_scale) < 0.005f) return;
+            if (m_hoverReticle != null) UnityEngine.Object.Destroy(m_hoverReticle);
+            int size = Mathf.Clamp(Mathf.RoundToInt(32f * m_scale), 16, 64);
+            m_hoverReticle = MakeHoverReticle(size, size / 32f);
+            m_hoverScale = m_scale;
+        }
+
+        private static void BlendLayer(ref float pr, ref float pg, ref float pb, ref float pa,
+                                       float cr, float cg, float cb, float alpha, float cov)
+        {
+            if (cov <= 0f) return;
+            if (cov > 1f) cov = 1f;
+            float sa = alpha * cov;
+            float ia = 1f - sa;
+            pr = cr * sa + pr * ia;
+            pg = cg * sa + pg * ia;
+            pb = cb * sa + pb * ia;
+            pa = sa + pa * ia;
+        }
+
+        /// <summary>
+        /// Bakes the destination-pick reticle (dark outline ring, cyan ring, dark core, light
+        /// core dot) into a single texture at physical resolution. Because every ring is one
+        /// radial SDF they share the exact same centre and stay razor sharp at any UI scale.
+        /// </summary>
+        private static Texture2D MakeHoverReticle(int size, float pxPerVirtual)
+        {
+            Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            t.hideFlags = HideFlags.HideAndDontSave;
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.filterMode = FilterMode.Bilinear;
+            float half = size * 0.5f;
+            float u = 1f / pxPerVirtual; // one physical texel in virtual pixels (AA ramp width)
+            const float darkR = 0.027f, darkG = 0.055f, darkB = 0.075f;
+            const float cyanR = 0.286f, cyanG = 0.776f, cyanB = 0.933f;
+            const float lightR = 0.639f, lightG = 0.914f, lightB = 1f;
+            // Geometry in the 32 px virtual reticle box (centre 16,16)
+            const float outlineRadius = 12.35f, outlineHalf = 1.5f;  // dark contrast ring
+            const float ringRadius = 11.45f, ringHalf = 0.95f;        // accent ring
+            const float coreDarkRadius = 3.3f, coreLightRadius = 1.95f;
+            for (int y = 0; y < size; y++)
+            {
+                float py = (y + 0.5f - half) / pxPerVirtual;
+                for (int x = 0; x < size; x++)
+                {
+                    float px = (x + 0.5f - half) / pxPerVirtual;
+                    float d = Mathf.Sqrt(px * px + py * py);
+                    float pr = 0f, pg = 0f, pb = 0f, pa = 0f;
+                    BlendLayer(ref pr, ref pg, ref pb, ref pa, darkR, darkG, darkB, 0.78f,
+                        Mathf.Clamp01((outlineHalf + 0.5f * u - Mathf.Abs(d - outlineRadius)) / u));
+                    BlendLayer(ref pr, ref pg, ref pb, ref pa, cyanR, cyanG, cyanB, 1f,
+                        Mathf.Clamp01((ringHalf + 0.5f * u - Mathf.Abs(d - ringRadius)) / u));
+                    BlendLayer(ref pr, ref pg, ref pb, ref pa, darkR, darkG, darkB, 0.92f,
+                        Mathf.Clamp01((coreDarkRadius + 0.5f * u - d) / u));
+                    BlendLayer(ref pr, ref pg, ref pb, ref pa, lightR, lightG, lightB, 1f,
+                        Mathf.Clamp01((coreLightRadius + 0.5f * u - d) / u));
+                    if (pa <= 0.001f)
+                    {
+                        t.SetPixel(x, y, new Color(0f, 0f, 0f, 0f));
+                        continue;
+                    }
+                    float inv = 1f / pa;
+                    t.SetPixel(x, y, new Color(Mathf.Clamp01(pr * inv), Mathf.Clamp01(pg * inv),
+                                               Mathf.Clamp01(pb * inv), Mathf.Clamp01(pa)));
+                }
+            }
+            t.Apply();
+            return t;
         }
 
         private void LegendRow(float x, ref float y, Color swatch, string label, int mode)
@@ -1001,18 +1436,14 @@ namespace CityHorizon
             }
             else if (mode == 1)
             {
-                Color old = GUI.color;
-                GUI.color = swatch;
-                GUI.DrawTexture(new Rect(x + 4f, y - 1f, 16f, 16f), m_iconPin, ScaleMode.StretchToFill, true);
-                GUI.color = old;
+                DrawIconShadowed(m_iconPin, new Vector2(x + 12f, y + 8.5f), 17f, swatch, 1f, 0.45f);
             }
             else
             {
-                DrawDisc(new Vector2(x + 12f, y + 8.5f), 14f, new Color(0.04f, 0.07f, 0.10f, 0.9f), m_iconDisc);
-                Color old = GUI.color;
-                GUI.color = swatch;
-                GUI.DrawTexture(new Rect(x + 5f, y + 1.5f, 14f, 14f), m_iconNavArrow, ScaleMode.StretchToFill, true);
-                GUI.color = old;
+                Vector2 vc = new Vector2(x + 12f, y + 8.5f);
+                DrawDisc(vc, 22f, new Color(0.286f, 0.776f, 0.933f, 0.32f), m_iconDisc);
+                DrawDisc(vc, 20f, new Color(0.04f, 0.07f, 0.10f, 0.90f), m_iconDisc);
+                DrawIcon(m_iconNavArrow, vc, 12.5f, swatch);
             }
             GUI.Label(new Rect(x + 34f, y, 160f, 17f), label, m_mapLegend);
             y += 19f;
@@ -1049,15 +1480,12 @@ namespace CityHorizon
                     GUI.Box(chip, GUIContent.none, m_boxChip);
                     bool straightToDest = Nav.NextTurn.Kind == TurnKind.Arrive && Nav.RemainingDistance > 40f;
                     TurnKind chipKind = straightToDest ? TurnKind.Continue : Nav.NextTurn.Kind;
-                    Color oc = GUI.color;
-                    GUI.color = m_cAmber;
-                    GUI.DrawTexture(new Rect(chip.x + 10f, chip.y + 9f, 24f, 24f), TurnTex(chipKind), ScaleMode.ScaleToFit, true);
-                    GUI.color = oc;
+                    DrawTurnBadge(new Rect(chip.x + 8f, chip.y + 7f, 28f, 28f), TurnTex(chipKind), m_cAmberLight, false);
                     string nextLbl;
                     if (chipKind == TurnKind.Arrive) nextLbl = TurnText(TurnKind.Arrive);
                     else if (straightToDest) nextLbl = I18n.T("直行至目的地", "Go straight to destination") + " · " + TurnDistText(Nav.NextTurnDistance);
                     else nextLbl = TurnText(Nav.NextTurn.Kind) + " · " + TurnDistText(Nav.NextTurnDistance);
-                    GUI.Label(new Rect(chip.x + 42f, chip.y, chip.width - 50f, chip.height), nextLbl, m_lblSmall);
+                    GUI.Label(new Rect(chip.x + 44f, chip.y, chip.width - 52f, chip.height), nextLbl, m_lblSmall);
                     y += 52f;
                 }
                 else if (Nav.RouteFailed)

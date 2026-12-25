@@ -428,8 +428,9 @@ namespace CityHorizon
         }
 
         // ------------------------------------------------------------------ roads
-        private static readonly float[] TierWidth = { 2.5f, 3.7f, 5.4f, 1.5f };
-        private static readonly Color32[] TierColor =
+        // Shared with ModUi's high-zoom vector road layer so both layers use identical widths/colours.
+        public static readonly float[] TierWidth = { 2.5f, 3.7f, 5.4f, 1.5f };
+        public static readonly Color32[] TierColor =
         {
             new Color32(113, 133, 148, 255),   // local
             new Color32(163, 186, 201, 255),   // arterial

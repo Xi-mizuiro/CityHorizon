@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.5.6%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.6.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -147,6 +147,7 @@ The default game directory is `E:\SteamLibrary\steamapps\common\Cities_Skylines`
 ## 🙏 Credits & license
 
 - The camera takeover/restore approach was inspired by the MIT-licensed **FPSCamera** project and its contributors; City Horizon's driving camera, physics, cockpit, navigation and UI are original implementations.
+- Navigation icons use the official **Material Symbols Rounded** icon set by Google (Apache 2.0); see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 - Thanks to everyone who plays and gives feedback.
 
 MIT © 2026 Xi-mizuiro — see [LICENSE](LICENSE).
