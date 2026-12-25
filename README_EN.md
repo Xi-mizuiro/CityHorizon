@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.5.2%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.5.3%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -23,10 +23,10 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 
 - 🚗 **Real first-person driving**: custom four-wheel physics at ~240 Hz sub-steps — independent suspension, tire grip and slip, automatic D/R gearbox, handbrake, ABS/TC/ESC. Drift if you like, or leave the lane whenever you want.
 - 🪄 **Summon your ride with the mouse**: pick one of 42 vanilla road vehicles in the `F9` garage; a translucent preview and heading arrow follow the cursor. Roads snap to lane centres, terrain drops exactly under the pointer, water and buildings turn red and refuse placement.
-- 🗺️ **City map & navigation**: press `M` for a live dark basemap of your city, click any road to set a destination, and let lane-aware A* routing guide you; auto-reroutes when you leave the route, with a rounded-square minimap along for the ride.
+- 🗺️ **City map & navigation**: press `N` for a live dark basemap of your city, click any road to set a destination, and let lane-aware A* routing guide you; auto-reroutes when you leave the route, with a rounded-square minimap along for the ride.
 - 🛣️ **3D road guide**: a soft sky-blue light ribbon runs down the centre of your driving lane with flowing chevrons pointing to the destination; it shifts to amber as a turn approaches, and a gentle pulsing halo marks the arrival point. Toggle it on its own and tune its length and brightness in `F10` → Navigation & Map.
 - 🎥 **Ten camera views**: Cockpit, Hood, Bumper, Chase, Roof, Close Chase, Drone, Side, Wheel and Orbit. Ground clamping and boom sweeps keep the camera out of terrain, driving under overpasses never lifts it by mistake, and street lights stay stable at night.
-- ⌨️ **Everything rebindable**: `WASD`, handbrake, views and `M` can all be rebound on `F10` → Keys, with conflict detection and one-click defaults. Keys shared with the base game (`Space`, `Esc`, …) are taken over while driving and handed back on exit.
+- ⌨️ **Everything rebindable**: `WASD`, handbrake, views and `N` can all be rebound on `F10` → Keys, with conflict detection and one-click defaults. Keys shared with the base game (`Space`, `Esc`, …) are taken over while driving and handed back on exit.
 - 🎨 **Vanilla-flavoured interface**: the `F9` garage, six-page `F10` settings panel and driving HUD are all redesigned — charcoal-blue translucent panels with vanilla steel-blue accents, available in Chinese and English.
 
 ## 🚀 Quick start
@@ -41,7 +41,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 
 1. Press `F9`, choose a vehicle, click **Place**, then click a spot in the world (`Q`/`E` rotate, LMB confirms, RMB cancels).
 2. `W`/`S` throttle and brake, `A`/`D` steer; `C` or the numpad switches views; `Esc` gets out.
-3. Press `M` and click any road to set a destination — the turn card and minimap guide you there.
+3. Press `N` and click any road to set a destination — the turn card and minimap guide you there.
 
 > Not on Steam Workshop yet — install manually. Single-body vanilla road vehicles only. Coexists with FPSCamera; if you use IOperateIt or similar mods, turn off their driving feature first.
 
@@ -56,7 +56,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 | Cycle / pick camera | `C` cycle / Numpad `1`–`9`, `0` direct | `B` |
 | Reset / toggle collision | `R` / `X` | `D-pad ↓` / `X` |
 | Exit vehicle | `Esc` (peels one layer at a time) | `Y` |
-| City map / navigation | `M` (rebindable) | — |
+| City map / navigation | `N` (rebindable) | — |
 | Garage / settings | `F9` / `F10` | `Back` / `Start` |
 
 > Numpad `1`–`0` map to Cockpit, Hood, Bumper, Chase, Roof, Close Chase, Drone, Side, Wheel and Orbit; main-row `1`/`2`/`3` stay as vanilla simulation speed. Default bindings avoid the vanilla F-row keys (`F1` quick save, `F5` refresh, `F7` debug output, `F12` screenshot).
@@ -96,7 +96,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 <details>
 <summary><b>🗺️ City map & navigation</b></summary>
 
-- Press `M` for the city map: a 4096×4096 dark basemap rendered from the live city — real road network, water, land, building footprints, pedestrian paths and city boundary — in time-sliced steps, refreshed automatically as the city grows or changes.
+- Press `N` for the city map: a 4096×4096 dark basemap rendered from the live city — real road network, water, land, building footprints, pedestrian paths and city boundary — in time-sliced steps, refreshed automatically as the city grows or changes.
 - Click any road to pin a destination on the nearest lane. A* routing follows real lane directions — never down a one-way street the wrong way, and turns only where lanes actually connect. Unreachable destinations show a clear notice and retry automatically.
 - Map and minimap show the highlighted route, destination, turn arrow, remaining distance, ETA and an arrival notice; leaving the route by ~30 m reroutes automatically, and the already-driven part of the route is hidden.
 - Scroll to zoom, drag to pan, use "Center car" / "Whole city", or right-click to clear the destination. Opening the map while driving brakes the car to a stop and holds it there until the map is closed.

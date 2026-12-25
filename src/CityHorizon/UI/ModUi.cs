@@ -100,7 +100,8 @@ namespace CityHorizon
         // Controls
         private GUIStyle m_btn, m_btnSmall, m_btnAccent, m_btnAccentSmall, m_btnOutlineSmall, m_btnClose, m_btnDanger;
         private GUIStyle m_btnGhost, m_btnText, m_btnKey, m_btnKeyCapture, m_btnGhostHit;
-        private GUIStyle m_searchField, m_toggleLabel, m_slider, m_thumb;
+        private GUIStyle m_searchField, m_toggleLabel;
+        private Texture2D m_texSliderKnob;
 
         // Text
         private GUIStyle m_brand, m_stripBrand, m_title, m_subtitle, m_section, m_tab, m_tabActive, m_ver;
@@ -330,22 +331,7 @@ namespace CityHorizon
             m_toggleLabel.padding = new RectOffset(0, 0, 0, 0);
             m_toggleLabel.clipping = TextClipping.Clip;
 
-            m_slider = new GUIStyle();
-            m_slider.normal.background = null;
-            m_slider.hover.background = null;
-            m_slider.active.background = null;
-            m_slider.fixedHeight = 18f;
-            m_slider.margin = new RectOffset(0, 0, 0, 0);
-
-            Texture2D thumbTex = MakeIcon(32, delegate(float x, float y) { return SdCircle(x, y, 0f, 0f, 15.2f); });
-            m_thumb = new GUIStyle();
-            m_thumb.normal.background = thumbTex;
-            m_thumb.hover.background = thumbTex;
-            m_thumb.active.background = thumbTex;
-            m_thumb.border = new RectOffset(0, 0, 0, 0);
-            m_thumb.fixedWidth = 13f;
-            m_thumb.fixedHeight = 13f;
-            m_thumb.margin = new RectOffset(0, 0, 0, 0);
+            m_texSliderKnob = MakeIcon(32, delegate(float x, float y) { return SdCircle(x, y, 0f, 0f, 15.2f); });
 
             // Typography — strong hierarchy, minimal sizes; numbers use Bahnschrift when available
             m_brand = BaseLabel(9, new Color(0.404f, 0.561f, 0.639f, 1f));
@@ -1809,24 +1795,51 @@ namespace CityHorizon
             }
 
             float cy = y + 20.5f;
+            const float knobSize = 13f;
+
+            // Custom drawn + custom dragged slider so the knob centre, fill end and track
+            // all share the exact same vertical axis (GUI.HorizontalSlider sat ~2 px high).
+            float old = value;
+            Event e = Event.current;
+            int id = GUIUtility.GetControlID(FocusType.Passive);
+            Rect hit = new Rect(sx - knobSize * 0.5f - 1f, cy - 10f, sw + knobSize + 2f, 20f);
+            bool active = GUIUtility.hotControl == id;
+            if (e != null)
+            {
+                if (e.type == EventType.MouseDown && e.button == 0 && hit.Contains(e.mousePosition))
+                {
+                    GUIUtility.hotControl = id;
+                    active = true;
+                }
+                if (active && (e.type == EventType.MouseDown || e.type == EventType.MouseDrag) && e.button == 0)
+                {
+                    float t = Mathf.Clamp01((e.mousePosition.x - sx) / Mathf.Max(1f, sw));
+                    value = min + (max - min) * t;
+                    e.Use();
+                }
+                else if (active && e.type == EventType.MouseUp && e.button == 0)
+                {
+                    GUIUtility.hotControl = 0;
+                    active = false;
+                    e.Use();
+                }
+            }
+            if (Mathf.Abs(value - old) > 0.00001f) s.Dirty = true;
+
+            float frac = Mathf.Clamp01((value - min) / Mathf.Max(0.0001f, max - min));
+            float kx = sx + sw * frac;
             Color oc = GUI.color;
             GUI.color = new Color(1f, 1f, 1f, 0.12f);
             GUI.DrawTexture(new Rect(sx, cy - 2f, sw, 4f), m_texWhite);
-            float frac = Mathf.Clamp01((value - min) / Mathf.Max(0.0001f, max - min));
             if (frac > 0.004f)
             {
                 GUI.color = new Color(0.286f, 0.776f, 0.933f, 1f);
                 GUI.DrawTexture(new Rect(sx, cy - 2f, Mathf.Max(2f, sw * frac), 4f), m_texWhite);
             }
             GUI.color = oc;
+            GUI.DrawTexture(new Rect(kx - knobSize * 0.5f, cy - knobSize * 0.5f, knobSize, knobSize),
+                m_texSliderKnob, ScaleMode.StretchToFill, true);
 
-            float old = value;
-            float nv = GUI.HorizontalSlider(new Rect(sx - 6.5f, cy - 9f, sw + 13f, 18f), value, min, max, m_slider, m_thumb);
-            if (Mathf.Abs(nv - old) > 0.00001f)
-            {
-                value = nv;
-                s.Dirty = true;
-            }
             string txt = value.ToString(fmt) + (unit ?? "");
             GUI.Label(new Rect(rowW - 90f, cy - 8f, 90f, 16f), txt, m_valueText);
             y += h;

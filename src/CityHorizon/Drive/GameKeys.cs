@@ -57,7 +57,7 @@ namespace CityHorizon
             for (int i = 0; i < 9; i++)
                 k[(int)GameAction.ViewCockpit + i] = (int)(KeyCode.Keypad1 + i);
             k[(int)GameAction.ViewCockpit + 9] = (int)KeyCode.Keypad0;
-            k[(int)GameAction.Map] = (int)KeyCode.M;
+            k[(int)GameAction.Map] = (int)KeyCode.N;
             return k;
         }
 
@@ -82,6 +82,10 @@ namespace CityHorizon
         /// game's "Debug Output" (error log) key, so the defaults moved to F9 / F10 - the F-row
         /// keys the base game does not use. A saved table that still holds the exact old
         /// default pair is upgraded on load; anything the player rebound is left untouched.
+        ///
+        /// Up to 0.5.2 Map shipped on M, which is the Move It mod's move-mode key. The default
+        /// is now N; a saved table that still has the old M default is upgraded unless the
+        /// player already put something else on N. Custom map bindings are left untouched.
         /// </summary>
         public static void MigrateLegacyDefaults(int[] keys)
         {
@@ -91,6 +95,17 @@ namespace CityHorizon
             {
                 keys[g] = (int)KeyCode.F9;
                 keys[st] = (int)KeyCode.F10;
+            }
+            int map = (int)GameAction.Map;
+            if (keys[map] == (int)KeyCode.M)
+            {
+                bool nTaken = false;
+                for (int i = 0; i < Count; i++)
+                {
+                    if (i == map) continue;
+                    if (keys[i] == (int)KeyCode.N) { nTaken = true; break; }
+                }
+                if (!nTaken) keys[map] = (int)KeyCode.N;
             }
         }
 
