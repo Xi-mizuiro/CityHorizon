@@ -19,6 +19,7 @@ namespace CityHorizon
 
         public bool ToggleGarage;
         public bool ToggleSettings;
+        public bool ToggleMap;
         public bool ToggleCamera;
         public int DirectView = -1; // direct-view keys: jump straight to a view (0-based index), -1 = none
         public bool ExitVehicle;
@@ -131,6 +132,7 @@ namespace CityHorizon
                 {
                     inp.ToggleGarage = GameKeys.Pressed(s, GameAction.Garage) || padGarage;
                     inp.ToggleSettings = GameKeys.Pressed(s, GameAction.Settings) || padSettings;
+                    inp.ToggleMap = GameKeys.Pressed(s, GameAction.Map);
                     inp.ToggleCamera = GameKeys.Pressed(s, GameAction.CycleCamera) || padCam;
                     inp.ExitVehicle = GameKeys.Pressed(s, GameAction.ExitVehicle) || padExit;
                     inp.ResetVehicle = GameKeys.Pressed(s, GameAction.ResetVehicle) || padReset;
@@ -140,6 +142,7 @@ namespace CityHorizon
                 {
                     inp.ToggleGarage = GameKeys.Pressed(s, GameAction.Garage);
                     inp.ToggleSettings = GameKeys.Pressed(s, GameAction.Settings);
+                    inp.ToggleMap = GameKeys.Pressed(s, GameAction.Map);
                 }
             }
             m_prevButtons = m_buttons;

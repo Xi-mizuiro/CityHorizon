@@ -28,7 +28,7 @@ namespace CityHorizon
     }
 
     /// <summary>IMGUI front-end: garage panel (F9), settings panel (F10), driving HUD, toasts and idle hint.</summary>
-    public class ModUi
+    public partial class ModUi
     {
         public bool GarageOpen;
         public bool SettingsOpen;
@@ -114,6 +114,12 @@ namespace CityHorizon
         {
             GarageOpen = false;
             SettingsOpen = false;
+            MapOpen = false;
+            m_mapDragging = false;
+            m_mapHoverValid = false;
+            m_miniInit = false;
+            m_miniYaw = 0f;
+            m_miniView = 470f;
             SearchFocused = false;
             m_catalogLoaded = false;
             m_entries = null;
@@ -129,8 +135,12 @@ namespace CityHorizon
                 m_entries = VehicleCatalog.Build();
                 m_catalogLoaded = true;
             }
+            // Leaving another panel: let it save / run its close hooks first.
+            if (MapOpen) CloseMap();
+            if (SettingsOpen) CloseSettings();
             GarageOpen = true;
-            SettingsOpen = false;
+            MapOpen = false;
+            m_mapDragging = false;
             m_garageScroll = Vector2.zero;
             RefreshFiltered();
         }
@@ -146,8 +156,11 @@ namespace CityHorizon
 
         public void OpenSettings()
         {
-            GarageOpen = false;
+            if (MapOpen) CloseMap();
+            if (GarageOpen) CloseGarage();
             SettingsOpen = true;
+            MapOpen = false;
+            m_mapDragging = false;
             m_settingsScroll = Vector2.zero;
             m_settingsContentH = 0f;
             m_resetConfirmUntil = 0f;
@@ -442,6 +455,7 @@ namespace CityHorizon
                 float b = SdSeg(x, y, -1.0f, 3.5f, 4.5f, -3.4f, 2.0f);
                 return Mathf.Min(a, b);
             });
+            EnsureMapInit();
         }
 
         private void DrawDot(float x, float y, float size, Color c)
@@ -656,12 +670,13 @@ namespace CityHorizon
                 GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
                 try
                 {
-                    DrawToast();
-                    if (GarageOpen) DrawGarage(s);
+                    if (MapOpen) DrawMapPanel(s);
+                    else if (GarageOpen) DrawGarage(s);
                     else if (SettingsOpen) DrawSettings(s);
                     else if (hud != null && hud.Driving) DrawHud(s, hud);
                     else if (hud != null && hud.Placing) DrawPlacementHint(s, hud);
                     else DrawIdleHint(s);
+                    DrawToast(); // drawn last so notifications stay readable above any open panel
                 }
                 finally
                 {
@@ -700,13 +715,17 @@ namespace CityHorizon
         {
             string k1 = GameKeys.Display(GameKeys.Get(s, GameAction.Garage));
             string k2 = GameKeys.Display(GameKeys.Get(s, GameAction.Settings));
+            string k3 = GameKeys.Display(GameKeys.Get(s, GameAction.Map));
             string t1 = I18n.T("召唤座驾", "Vehicle Garage");
             string t2 = I18n.T("驾驶设置", "Driving Settings");
+            string t3 = I18n.T("城市地图", "City Map");
             float kw1 = Mathf.Max(30f, m_keyLabel.CalcSize(new GUIContent(k1)).x + 16f);
             float kw2 = Mathf.Max(30f, m_keyLabel.CalcSize(new GUIContent(k2)).x + 16f);
+            float kw3 = Mathf.Max(30f, m_keyLabel.CalcSize(new GUIContent(k3)).x + 16f);
             float tw1 = m_lblSmall.CalcSize(new GUIContent(t1)).x;
             float tw2 = m_lblSmall.CalcSize(new GUIContent(t2)).x;
-            float w = 14f + kw1 + 8f + tw1 + 16f + 1f + 16f + kw2 + 8f + tw2 + 14f;
+            float tw3 = m_lblSmall.CalcSize(new GUIContent(t3)).x;
+            float w = 14f + kw1 + 8f + tw1 + 16f + 1f + 16f + kw2 + 8f + tw2 + 16f + 1f + 16f + kw3 + 8f + tw3 + 14f;
             Rect r = new Rect(Mathf.Max(10f, (m_vw - w) * 0.5f), m_vh - 50f, w, 34f);
             GUI.Box(new Rect(r.x - 8f, r.y - 6f, w + 16f, r.height + 14f), GUIContent.none, m_boxShadow);
             GUI.Box(r, GUIContent.none, m_boxWindow);
@@ -720,6 +739,12 @@ namespace CityHorizon
             DrawKeycap(new Rect(x, r.y + 6f, kw2, 22f), k2);
             x += kw2 + 8f;
             GUI.Label(new Rect(x, r.y, tw2, r.height), t2, m_lblSmall);
+            x += tw2 + 16f;
+            GUI.DrawTexture(new Rect(x, r.y + 8f, 1f, r.height - 16f), m_texHairline);
+            x += 1f + 16f;
+            DrawKeycap(new Rect(x, r.y + 6f, kw3, 22f), k3);
+            x += kw3 + 8f;
+            GUI.Label(new Rect(x, r.y, tw3, r.height), t3, m_lblSmall);
         }
 
         // ------------------------------------------------------------ Spawn placement overlay
@@ -776,6 +801,8 @@ namespace CityHorizon
         // ------------------------------------------------------------ HUD
         private void DrawHud(ModSettings s, HudData h)
         {
+            if (s.HideHud) return;
+            DrawNavigation(s, h);
             float pw = 342f, ph = 146f;
             float px = m_vw - pw - 22f, py = m_vh - ph - 22f;
             GUI.Box(new Rect(px - 10f, py - 8f, pw + 20f, ph + 22f), GUIContent.none, m_boxShadow);
@@ -863,21 +890,23 @@ namespace CityHorizon
             string hints = h.UsingGamepad
                 ? I18n.T("左摇杆 转向 · RT 油门 · LT 刹车 · A 手刹 · B 视角 · Y 下车",
                          "LS Steer · RT Throttle · LT Brake · A Handbrake · B View · Y Exit")
-                : string.Format(I18n.T("{0} 驾驶 · {1} 手刹 · 右键环视 · {2} 视角 · {3} 复位 · {4} 碰撞 · {5} 退出 · {6} 车库 · {7} 设置",
-                                       "{0} Drive · {1} Handbrake · RMB Look · {2} View · {3} Reset · {4} Collision · {5} Exit · {6} Garage · {7} Settings"),
+                : string.Format(I18n.T("{0} 驾驶 · {1} 手刹 · 右键环视 · {2} 视角 · {5} 退出 · {6} 地图",
+                                       "{0} Drive · {1} Handbrake · RMB Look · {2} View · {5} Exit · {6} Map"),
                     kDrive,
                     GameKeys.Display(GameKeys.Get(s, GameAction.Handbrake)),
                     GameKeys.Display(GameKeys.Get(s, GameAction.CycleCamera)),
                     GameKeys.Display(GameKeys.Get(s, GameAction.ResetVehicle)),
                     GameKeys.Display(GameKeys.Get(s, GameAction.ToggleCollision)),
                     GameKeys.Display(GameKeys.Get(s, GameAction.ExitVehicle)),
-                    GameKeys.Display(GameKeys.Get(s, GameAction.Garage)),
-                    GameKeys.Display(GameKeys.Get(s, GameAction.Settings)));
+                    GameKeys.Display(GameKeys.Get(s, GameAction.Map)));
             float rightLimit = px - 14f;
-            float avail = Mathf.Max(260f, rightLimit - 16f);
+            float minLeft = 16f;
+            if (s.MinimapEnabled && Nav != null)
+                minLeft = 22f + Mathf.Round(196f * Mathf.Clamp(s.MinimapScale, 0.8f, 1.4f)) + 14f + 12f;
+            float avail = Mathf.Max(200f, rightLimit - minLeft);
             float hintW = m_lblTiny.CalcSize(new GUIContent(hints)).x + 28f;
             float hw = Mathf.Min(avail, Mathf.Max(320f, hintW));
-            Rect hr = new Rect(Mathf.Max(16f, rightLimit - hw - 8f), m_vh - 36f, hw, 26f);
+            Rect hr = new Rect(Mathf.Max(minLeft, rightLimit - hw - 8f), m_vh - 36f, hw, 26f);
             GUI.Box(hr, GUIContent.none, m_boxWindow);
             GUI.Label(new Rect(hr.x + 12f, hr.y, hw - 24f, hr.height), hints, m_lblTiny);
         }
@@ -1118,8 +1147,8 @@ namespace CityHorizon
             GUI.Box(new Rect(sideX, sideY, sideW, sideH), GUIContent.none, m_boxDeep);
             GUI.Box(new Rect(cardX, cardY, cardW, cardH), GUIContent.none, m_boxDeep);
 
-            string[] tabs = { I18n.T("驾驶手感", "Driving"), I18n.T("物理与抓地", "Physics"), I18n.T("视角相机", "Camera"), I18n.T("键位", "Keys"), I18n.T("通用与碰撞", "General") };
-            Texture2D[] navIcons = { m_iconGauge, m_iconTire, m_iconCamera, m_iconKey, m_iconSliders };
+            string[] tabs = { I18n.T("驾驶手感", "Driving"), I18n.T("物理与抓地", "Physics"), I18n.T("视角相机", "Camera"), I18n.T("键位", "Keys"), I18n.T("通用与碰撞", "General"), I18n.T("导航与地图", "Navigation & Map") };
+            Texture2D[] navIcons = { m_iconGauge, m_iconTire, m_iconCamera, m_iconKey, m_iconSliders, m_iconMap };
             float navY = sideY + 10f;
             for (int i = 0; i < tabs.Length; i++)
             {
@@ -1316,6 +1345,33 @@ namespace CityHorizon
                 if (confirming)
                     GUI.Label(new Rect(258f, y, rowW - 258f, 32f), string.Format(I18n.T("将在 {0:0.0}s 后取消", "Cancels in {0:0.0}s"), m_resetConfirmUntil - Time.unscaledTime), m_lblTiny);
                 y += 42f;
+            }
+            else if (m_tabIndex == 5)
+            {
+                y = Section(y, I18n.T("小地图", "Minimap"));
+                bool oldEn = s.MinimapEnabled;
+                bool newEn = CheckBox(new Rect(0f, y + 2f, rowW, 28f), s.MinimapEnabled, I18n.T("驾驶时在左下角显示导航小地图", "Show the navigation minimap while driving"));
+                if (newEn != oldEn) { s.MinimapEnabled = newEn; s.Dirty = true; }
+                y += 34f;
+                bool oldHead = s.MinimapHeadingUp;
+                bool newHead = CheckBox(new Rect(0f, y + 2f, rowW, 28f), s.MinimapHeadingUp, I18n.T("车头朝上（关闭则固定北向朝上）", "Heading up (off = fixed north up)"));
+                if (newHead != oldHead) { s.MinimapHeadingUp = newHead; s.Dirty = true; }
+                y += 34f;
+                bool oldAuto = s.MinimapAutoZoom;
+                bool newAuto = CheckBox(new Rect(0f, y + 2f, rowW, 28f), s.MinimapAutoZoom, I18n.T("随车速自动缩放视野（越快看得越远）", "Auto zoom with speed (see farther at speed)"));
+                if (newAuto != oldAuto) { s.MinimapAutoZoom = newAuto; s.Dirty = true; }
+                y += 36f;
+                Slider(rowW, ref y, I18n.T("小地图大小", "Minimap size"), I18n.T("0.80 小巧 · 1.00 标准 · 1.40 醒目", "0.80 compact · 1.00 standard · 1.40 large"), ref s.MinimapScale, 0.8f, 1.4f, "0.00", "x", s);
+                y = Section(y, I18n.T("城市地图", "City Map"));
+                bool oldB = s.MapShowBuildings;
+                bool newB = CheckBox(new Rect(0f, y + 2f, rowW, 28f), s.MapShowBuildings, I18n.T("显示建筑轮廓（关闭后地图更简洁）", "Show building footprints (cleaner map when off)"));
+                if (newB != oldB) { s.MapShowBuildings = newB; s.Dirty = true; }
+                y += 36f;
+                string note = I18n.T("快捷操作：按 " + GameKeys.Display(GameKeys.Get(s, GameAction.Map)) + " 打开 / 关闭城市地图（驾驶时打开会自动刹停）；点击道路设为目的地；滚轮缩放、左键拖拽平移、右键清除目的地。偏离路线约 30 米会自动重算，接近目的地自动结束导航。",
+                    "Shortcuts: " + GameKeys.Display(GameKeys.Get(s, GameAction.Map)) + " opens / closes the city map (the car brakes automatically while open). Click a road to set the destination; scroll to zoom, drag to pan, right-click to clear. Deviating ~30 m reroutes automatically; arriving ends guidance.");
+                float noteH = Mathf.Max(20f, m_noteSmall.CalcHeight(new GUIContent(note), rowW - 4f));
+                GUI.Label(new Rect(2f, y, rowW - 4f, noteH + 4f), note, m_noteSmall);
+                y += noteH + 12f;
             }
             else
             {

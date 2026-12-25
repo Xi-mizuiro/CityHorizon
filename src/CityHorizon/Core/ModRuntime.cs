@@ -81,6 +81,7 @@ namespace CityHorizon
         private readonly ObstacleScan m_scan = new ObstacleScan();
         private readonly HudData m_hud = new HudData();
         private readonly SpawnPlacer m_placer = new SpawnPlacer();
+        private readonly NavSystem m_nav = new NavSystem();
 
         private PlayerVehicle m_vehicle;
         private VehicleMeshRenderer m_vehicleRenderer;
@@ -117,6 +118,70 @@ namespace CityHorizon
                 S.Save();
                 m_camera.ResetLook();
             };
+            m_ui.Nav = m_nav;
+            m_nav.OnNotify = delegate(string msg, float dur)
+            {
+                m_ui.SetToast(msg, dur);
+            };
+        }
+
+        private bool PanelOpen { get { return m_ui.GarageOpen || m_ui.SettingsOpen || m_ui.MapOpen; } }
+
+        private void TickNav(float dt, bool hasVehicle, Vector3 pos, float yawDeg, float speedKmh, bool mapVisible)
+        {
+            try
+            {
+                m_nav.Tick(dt, hasVehicle, pos, yawDeg, speedKmh, S, mapVisible);
+            }
+            catch (Exception e)
+            {
+                CHLog.ErrorOnce("TickNav", e);
+            }
+        }
+
+        private void OpenMapPanel()
+        {
+            Vector2 center = Vector2.zero;
+            if (m_nav.HasVehicle)
+            {
+                center = m_nav.VehiclePos;
+            }
+            else
+            {
+                try
+                {
+                    Camera cam = null;
+                    Vector3 camPos = Vector3.zero, camFwd = Vector3.forward;
+                    CameraController cc = ToolsModifierControl.cameraController;
+                    if (cc != null)
+                    {
+                        camPos = cc.m_currentPosition;
+                        if (cc.m_camera != null) { cam = cc.m_camera; camFwd = cam.transform.forward; }
+                    }
+                    if (cam == null && Camera.main != null)
+                    {
+                        cam = Camera.main;
+                        camPos = cam.transform.position;
+                        camFwd = cam.transform.forward;
+                    }
+                    if (cam != null)
+                    {
+                        if (camFwd.y < -0.08f)
+                        {
+                            float t = Mathf.Clamp(-camPos.y / camFwd.y, 0f, 20000f);
+                            Vector3 hit = camPos + camFwd * t;
+                            center = new Vector2(hit.x, hit.z);
+                        }
+                        else
+                        {
+                            center = new Vector2(camPos.x, camPos.z);
+                        }
+                    }
+                }
+                catch { center = Vector2.zero; }
+            }
+            m_ui.OpenMap(center);
+            ApplyCursorState();
         }
 
         private void Update()
@@ -139,7 +204,7 @@ namespace CityHorizon
                 // not depend on CameraController's LateUpdate execution order.
                 try
                 {
-                    UIPanelGuard.SuppressWorldScroll(ready && (m_ui.GarageOpen || m_ui.SettingsOpen));
+                    UIPanelGuard.SuppressWorldScroll(ready && PanelOpen);
                 }
                 catch { }
 
@@ -152,7 +217,7 @@ namespace CityHorizon
                 // grace frame so the closing key press itself cannot reach UIInput either.
                 try
                 {
-                    bool active = ready && (m_driving || m_ui.GarageOpen || m_ui.SettingsOpen || m_ui.CapturingKey || m_placer.Active);
+                    bool active = ready && (m_driving || PanelOpen || m_ui.CapturingKey || m_placer.Active);
                     if (active)
                     {
                         VanillaKeyGuard.SuppressFrame();
@@ -181,13 +246,13 @@ namespace CityHorizon
 
                 if (!ready)
                 {
-                    if (m_driving || m_ui.GarageOpen || m_ui.SettingsOpen || m_placer.Active || m_fadeRenderer != null)
+                    if (m_driving || PanelOpen || m_placer.Active || m_fadeRenderer != null)
                         CleanupAll();
                     return;
                 }
 
                 bool capturing = m_ui.CapturingKey;
-                bool panelBefore = m_ui.GarageOpen || m_ui.SettingsOpen;
+                bool panelBefore = PanelOpen;
 
                 bool inputEnabled = m_driving && !panelBefore;
                 bool inputBlocked = capturing || m_ui.SwallowingKey;
@@ -211,6 +276,12 @@ namespace CityHorizon
                     if (m_placer.Active)
                     {
                         CancelPlacement();
+                        return;
+                    }
+                    if (m_ui.MapOpen)
+                    {
+                        m_ui.CloseMap();
+                        ApplyCursorState();
                         return;
                     }
                     if (m_ui.GarageOpen)
@@ -238,6 +309,7 @@ namespace CityHorizon
                 if (m_placer.Active)
                 {
                     UpdatePlacement(rawDt);
+                    TickNav(rawDt, false, Vector3.zero, 0f, 0f, false);
                     return;
                 }
 
@@ -245,7 +317,12 @@ namespace CityHorizon
 
                 if (!m_driving)
                 {
-                    if (!searchBlocked && inp.ToggleGarage)
+                    if (!searchBlocked && inp.ToggleMap)
+                    {
+                        if (m_ui.MapOpen) m_ui.CloseMap();
+                        else OpenMapPanel();
+                    }
+                    else if (!searchBlocked && inp.ToggleGarage)
                     {
                         if (m_ui.GarageOpen) m_ui.CloseGarage();
                         else { m_ui.OpenGarage(); }
@@ -255,12 +332,18 @@ namespace CityHorizon
                         if (m_ui.SettingsOpen) { m_ui.CloseSettings(); S.Save(); }
                         else { m_ui.OpenSettings(); }
                     }
+                    TickNav(rawDt, false, Vector3.zero, 0f, 0f, m_ui.MapOpen);
                     ApplyCursorState();
                     return;
                 }
 
                 // ---- Driving ----
-                if (!searchBlocked && inp.ToggleSettings)
+                if (!searchBlocked && inp.ToggleMap)
+                {
+                    if (m_ui.MapOpen) m_ui.CloseMap();
+                    else OpenMapPanel();
+                }
+                else if (!searchBlocked && inp.ToggleSettings)
                 {
                     if (m_ui.SettingsOpen) { m_ui.CloseSettings(); S.Save(); }
                     else { m_ui.OpenSettings(); }
@@ -271,7 +354,7 @@ namespace CityHorizon
                     else m_ui.OpenGarage();
                 }
 
-                bool panelNow = m_ui.GarageOpen || m_ui.SettingsOpen;
+                bool panelNow = PanelOpen;
                 if (!panelNow)
                 {
                     if (inp.ExitVehicle)
@@ -302,7 +385,12 @@ namespace CityHorizon
                         ResetVehicle(I18n.T("车辆已复位", "Vehicle reset"));
                 }
 
-                if (m_vehicle == null) return;
+                if (m_vehicle == null)
+                {
+                    TickNav(rawDt, false, Vector3.zero, 0f, 0f, m_ui.MapOpen);
+                    ApplyCursorState();
+                    return;
+                }
 
                 if (simDt > 0.0001f)
                 {
@@ -339,6 +427,9 @@ namespace CityHorizon
                     }
                 }
 
+                Vector3 vfwd = m_vehicle.Rotation * Vector3.forward;
+                float vYaw = Mathf.Atan2(vfwd.x, vfwd.z) * Mathf.Rad2Deg;
+                TickNav(rawDt, true, m_vehicle.Position, vYaw, m_vehicle.SpeedKmh, m_ui.MapOpen);
                 ApplyCursorState();
             }
             catch (Exception e)
@@ -354,7 +445,7 @@ namespace CityHorizon
             {
                 // Runs after every Update but before CameraController.LateUpdate: while one of
                 // our panels is open the base-game camera must not react to the mouse wheel.
-                UIPanelGuard.SuppressWorldScroll(m_ui.GarageOpen || m_ui.SettingsOpen);
+                UIPanelGuard.SuppressWorldScroll(m_ui.GarageOpen || m_ui.SettingsOpen || m_ui.MapOpen);
                 float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f);
 
                 // Smooth hand-back of the camera after leaving the vehicle (also runs while
@@ -363,7 +454,7 @@ namespace CityHorizon
 
                 if (m_driving && m_vehicle != null)
                 {
-                    bool panel = m_ui.GarageOpen || m_ui.SettingsOpen;
+                    bool panel = PanelOpen;
                     m_camera.Apply(m_vehicle, m_lastInput, S, dt, panel);
                     if (m_vehicleRenderer != null && m_camera.Cam != null && m_camera.ViewMode != DriveCamera.ViewCockpit)
                         m_vehicleRenderer.Draw(m_camera.Cam);
@@ -437,7 +528,7 @@ namespace CityHorizon
         {
             if (m_driving)
             {
-                bool panel = m_ui.GarageOpen || m_ui.SettingsOpen;
+                bool panel = PanelOpen;
                 DriveCamera.SetCursorLocked(!panel);
             }
             else
@@ -673,6 +764,7 @@ namespace CityHorizon
                 }
 
                 m_ui.CloseAll();
+                m_nav.OnVehicleEntered();
                 m_ui.SetToast(string.Format(
                     I18n.T("已召唤 {0} · {1} 退出 · {2} 切视角 · {3} 设置", "Driving {0} · {1} exit · {2} view · {3} settings"),
                     spec.LocalName,
@@ -787,6 +879,7 @@ namespace CityHorizon
                 try { m_camera.Exit(); } catch { }
                 ClearFade();
                 m_ui.CloseAll();
+                m_nav.ResetCity();
                 try { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; } catch { }
             }
             catch (Exception e)
@@ -813,6 +906,7 @@ namespace CityHorizon
                 try { m_camera.Exit(); } catch { }
                 ClearFade();
                 m_ui.CloseAll();
+                m_nav.ResetCity();
                 try { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; } catch { }
             }
             catch { }

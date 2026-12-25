@@ -30,6 +30,7 @@ namespace CityHorizon
         ViewSide,
         ViewWheel,
         ViewOrbit,
+        Map,
         Count
     }
 
@@ -56,6 +57,7 @@ namespace CityHorizon
             for (int i = 0; i < 9; i++)
                 k[(int)GameAction.ViewCockpit + i] = (int)(KeyCode.Keypad1 + i);
             k[(int)GameAction.ViewCockpit + 9] = (int)KeyCode.Keypad0;
+            k[(int)GameAction.Map] = (int)KeyCode.M;
             return k;
         }
 
@@ -92,15 +94,19 @@ namespace CityHorizon
             }
         }
 
-        /// <summary>Validates a deserialized binding table; bad/short/duplicate entries fall back to defaults.</summary>
+        /// <summary>
+        /// Validates a deserialized binding table; bad/duplicate entries fall back to defaults.
+        /// A table saved before a new action was appended is shorter than Count: existing entries
+        /// are preserved in place and only the missing trailing actions get their defaults.
+        /// </summary>
         public static int[] Sanitized(int[] src)
         {
             int[] defs = Defaults();
-            if (src == null || src.Length != Count) return defs;
+            if (src == null) return defs;
             int[] outK = new int[Count];
             for (int i = 0; i < Count; i++)
             {
-                int v = src[i];
+                int v = (i < src.Length) ? src[i] : defs[i];
                 if (!IsBindable(v) || UsedBefore(outK, i, v)) v = defs[i];
                 if (!IsBindable(v) || UsedBefore(outK, i, v)) v = (int)KeyCode.None;
                 outK[i] = v;
@@ -169,6 +175,7 @@ namespace CityHorizon
                 case GameAction.ToggleCollision: return I18n.T("碰撞开关", "Toggle collision");
                 case GameAction.Garage: return I18n.T("打开 / 关闭车库", "Garage panel");
                 case GameAction.Settings: return I18n.T("打开 / 关闭设置", "Settings panel");
+                case GameAction.Map: return I18n.T("打开 / 关闭地图", "Map panel");
                 default:
                     int vi = (int)action - (int)GameAction.ViewCockpit;
                     if (vi >= 0 && vi < DriveCamera.ViewCount)

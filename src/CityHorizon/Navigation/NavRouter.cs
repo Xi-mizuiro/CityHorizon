@@ -1,0 +1,537 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace CityHorizon
+{
+    public enum TurnKind
+    {
+        Continue = 0,
+        SlightLeft = 1,
+        Left = 2,
+        SharpLeft = 3,
+        SlightRight = 4,
+        Right = 5,
+        SharpRight = 6,
+        Uturn = 7,
+        Arrive = 8
+    }
+
+    /// <summary>A turn event along the route (cumulative distance from route start).</summary>
+    public struct NavTurnEvent
+    {
+        public float Cum;
+        public TurnKind Kind;
+        public Vector2 Pos;      // world XZ
+    }
+
+    /// <summary>Planned polyline route with turn events, ETA and guidance helpers.</summary>
+    public class NavRoute
+    {
+        public Vector2[] Points;
+        public float[] Cum;
+        public float Length;
+        public NavTurnEvent[] Turns;
+        public Vector2 DestPos;
+        public float EtaSeconds;
+        public int MapVersion;
+        public int DestEdge;
+        public float DestU;
+
+        /// <summary>Closest point on the route (optionally windowed around a progress hint).</summary>
+        public void Project(Vector2 p, float hintProgress, bool useWindow, out float progress, out float dist, out Vector2 nearest)
+        {
+            progress = 0f; dist = float.MaxValue; nearest = Points != null && Points.Length > 0 ? Points[0] : p;
+            if (Points == null || Points.Length < 2) return;
+            int bestSeg = 0;
+            float bestT = 0f, bestD2 = float.MaxValue;
+            int first = 1, last = Points.Length - 1;
+            if (useWindow && hintProgress > 0f)
+            {
+                // search a window ahead of the hint (never jump back to an already passed part)
+                first = 1; last = Points.Length - 1;
+                int lo = -1, hi = -1;
+                for (int k = 1; k < Points.Length; k++)
+                {
+                    if (Cum[k] >= hintProgress - 25f && lo < 0) lo = k;
+                    if (Cum[k - 1] <= hintProgress + 120f) hi = k;
+                }
+                if (lo < 0) lo = 1;
+                if (hi < lo) hi = Mathf.Min(Points.Length - 1, lo);
+                first = lo; last = hi;
+            }
+            else
+            {
+                first = 1; last = Points.Length - 1;
+            }
+            for (int k = first; k <= last; k++)
+            {
+                Vector2 a = Points[k - 1], b = Points[k];
+                Vector2 ab = b - a;
+                float len2 = ab.x * ab.x + ab.y * ab.y;
+                float t = len2 > 0.00001f ? Mathf.Clamp01(((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / len2) : 0f;
+                Vector2 q = a + ab * t;
+                float dx = p.x - q.x, dy = p.y - q.y;
+                float d2 = dx * dx + dy * dy;
+                if (d2 < bestD2)
+                {
+                    bestD2 = d2; bestSeg = k; bestT = t;
+                }
+            }
+            progress = Cum[bestSeg - 1] + (Cum[bestSeg] - Cum[bestSeg - 1]) * bestT;
+            dist = Mathf.Sqrt(bestD2);
+            nearest = Vector2.Lerp(Points[bestSeg - 1], Points[bestSeg], bestT);
+        }
+
+        public NavTurnEvent NextTurn(float progress, out float remaining)
+        {
+            remaining = Mathf.Max(0f, Length - progress);
+            float bestDist = float.MaxValue;
+            NavTurnEvent best = new NavTurnEvent();
+            best.Kind = TurnKind.Arrive;
+            best.Cum = Length;
+            best.Pos = DestPos;
+            bestDist = Mathf.Max(0f, Length - progress);
+            if (Turns != null)
+            {
+                for (int i = 0; i < Turns.Length; i++)
+                {
+                    float d = Turns[i].Cum - progress;
+                    if (d > -2f)
+                    {
+                        if (d < bestDist) { bestDist = d; best = Turns[i]; }
+                        break;
+                    }
+                }
+            }
+            return best;
+        }
+    }
+
+    /// <summary>A* over directed road arcs with turn penalties. Allocation-light, runs only on
+    /// destination change / deviation / city rebuild - never per frame.</summary>
+    public class NavRouter
+    {
+        private const float ReversePenalty = 8f;
+
+        private NavMap m_map;
+        private float[] m_g;
+        private int[] m_parent;
+        private bool[] m_closed;
+        private int[] m_heap;
+        private float[] m_heapF;
+        private int m_heapCount;
+
+        public static NavRoute Compute(NavMap map, Vector2 startPos, Vector2 startDir, float startSnapMax,
+                                       Vector2 destPos, float destSnapMax, int mapVersion)
+        {
+            NavRouter r = new NavRouter();
+            return r.Run(map, startPos, startDir, startSnapMax, destPos, destSnapMax, mapVersion);
+        }
+
+        private void HeapPush(int state, float f)
+        {
+            if (m_heapCount >= m_heap.Length)
+            {
+                int cap = Mathf.Max(16, m_heap.Length * 2);
+                int[] nh = new int[cap]; float[] nf = new float[cap];
+                Array.Copy(m_heap, nh, m_heapCount);
+                Array.Copy(m_heapF, nf, m_heapCount);
+                m_heap = nh; m_heapF = nf;
+            }
+            int i = m_heapCount++;
+            while (i > 0)
+            {
+                int p = (i - 1) >> 1;
+                if (m_heapF[p] <= f) break;
+                m_heap[i] = m_heap[p]; m_heapF[i] = m_heapF[p];
+                i = p;
+            }
+            m_heap[i] = state; m_heapF[i] = f;
+        }
+
+        private int HeapPop(out float f)
+        {
+            int top = m_heap[0];
+            f = m_heapF[0];
+            m_heapCount--;
+            if (m_heapCount > 0)
+            {
+                int last = m_heap[m_heapCount];
+                float lastF = m_heapF[m_heapCount];
+                int i = 0;
+                while (true)
+                {
+                    int l = i * 2 + 1, r = l + 1;
+                    if (l >= m_heapCount) break;
+                    int c = (r < m_heapCount && m_heapF[r] < m_heapF[l]) ? r : l;
+                    if (m_heapF[c] >= lastF) break;
+                    m_heap[i] = m_heap[c]; m_heapF[i] = m_heapF[c];
+                    i = c;
+                }
+                m_heap[i] = last; m_heapF[i] = lastF;
+            }
+            return top;
+        }
+
+        private static float Heuristic(Vector2 pos, Vector2 dest)
+        {
+            return Vector2.Distance(pos, dest) / 32f;
+        }
+
+        private static float TurnPenalty(Vector2 d1, Vector2 d2)
+        {
+            float dot = Mathf.Clamp(d1.x * d2.x + d1.y * d2.y, -1f, 1f);
+            float ang = Mathf.Acos(dot) * Mathf.Rad2Deg;
+            if (ang < 20f) return 0.15f;
+            if (ang < 50f) return 0.6f;
+            if (ang < 100f) return 1.8f;
+            if (ang < 150f) return 3.5f;
+            return 6f;
+        }
+
+        private static TurnKind ClassifyTurn(Vector2 d1, Vector2 d2)
+        {
+            float dot = Mathf.Clamp(d1.x * d2.x + d1.y * d2.y, -1f, 1f);
+            float ang = Mathf.Acos(dot) * Mathf.Rad2Deg;
+            if (ang < 18f) return TurnKind.Continue;
+            float cross = d1.x * d2.y - d1.y * d2.x; // > 0 = left turn (X east, Y north)
+            if (ang >= 158f) return TurnKind.Uturn;
+            if (cross >= 0f)
+            {
+                if (ang < 45f) return TurnKind.SlightLeft;
+                if (ang < 125f) return TurnKind.Left;
+                return TurnKind.SharpLeft;
+            }
+            if (ang < 45f) return TurnKind.SlightRight;
+            if (ang < 125f) return TurnKind.Right;
+            return TurnKind.SharpRight;
+        }
+
+        private int ReverseArc(int arc)
+        {
+            NavArc a = m_map.Arcs[arc];
+            NavEdge e = m_map.Edges[a.Edge];
+            return a.Forward ? e.ArcB : e.ArcF;
+        }
+
+        private static int DirArcOnEdge(NavEdge e, bool forward)
+        {
+            return forward ? e.ArcF : e.ArcB;
+        }
+
+        private NavRoute Run(NavMap map, Vector2 startPos, Vector2 startDir, float startSnapMax,
+                             Vector2 destPos, float destSnapMax, int mapVersion)
+        {
+            m_map = map;
+            if (map == null || map.Arcs == null || map.Arcs.Length == 0) return null;
+            NavRoadHit sh, dh;
+            if (!map.TryPick(startPos, startSnapMax, out sh)) return null;
+            if (!map.TryPick(destPos, destSnapMax, out dh)) return null;
+            NavEdge sEdge = map.Edges[sh.Edge];
+            NavEdge dEdge = map.Edges[dh.Edge];
+
+            // choose travel direction on the start edge closest to the vehicle heading
+            bool startF = sEdge.AllowF;
+            if (sEdge.AllowF && sEdge.AllowB)
+            {
+                NavArc af = map.Arcs[sEdge.ArcF], ab = map.Arcs[sEdge.ArcB];
+                float dotF = af.DirStart.x * startDir.x + af.DirStart.y * startDir.y;
+                float dotB = ab.DirStart.x * startDir.x + ab.DirStart.y * startDir.y;
+                startF = dotF >= dotB;
+            }
+            int startArc = DirArcOnEdge(sEdge, startF);
+            if (startArc < 0) return null;
+            NavArc sa = map.Arcs[startArc];
+            float fStart = startF ? sh.U : 1f - sh.U;
+
+            int n = map.Arcs.Length;
+            m_g = new float[n];
+            m_parent = new int[n];
+            m_closed = new bool[n];
+            m_heap = new int[256];
+            m_heapF = new float[256];
+            m_heapCount = 0;
+            for (int i = 0; i < n; i++) { m_g[i] = float.MaxValue; m_parent[i] = -1; }
+
+            // ---- direct arrival on the same arc (destination ahead of us) ----
+            if (sh.Edge == dh.Edge)
+            {
+                float fDest = startF ? dh.U : 1f - dh.U;
+                if (fDest >= fStart - 0.0005f)
+                {
+                    NavRoute direct = BuildEdgeSubRoute(sEdge, startF, fStart, fDest, sh.Point, dh.Point, mapVersion, dh);
+                    if (direct != null) return direct;
+                }
+            }
+
+            // ---- seed arcs leaving startArc.ToNode ----
+            NavNode exitNode = map.Nodes[sa.ToNode];
+            float remStart = (1f - fStart) * sa.Time;
+            int rev = ReverseArc(startArc);
+            for (int k = 0; k < exitNode.Out.Count; k++)
+            {
+                int b = exitNode.Out[k];
+                if (b == rev && exitNode.Out.Count > 1) continue;
+                NavArc ba = map.Arcs[b];
+                float cost = remStart + (b == rev ? ReversePenalty : TurnPenalty(sa.DirEnd, ba.DirStart));
+                if (cost < m_g[b])
+                {
+                    m_g[b] = cost;
+                    m_parent[b] = -2; // seeded directly from start arc
+                    HeapPush(b, cost + Heuristic(map.Nodes[ba.ToNode].Pos, dh.Point));
+                }
+            }
+
+            // ---- A* ----
+            int goalArc = -1;
+            float goalTotal = float.MaxValue;
+            float fGoal = 0f;
+            while (m_heapCount > 0)
+            {
+                float f;
+                int a = HeapPop(out f);
+                if (m_closed[a]) continue;
+                m_closed[a] = true;
+                if (f > goalTotal + 0.0001f) break;
+                NavArc aa = map.Arcs[a];
+                if (aa.Edge == dh.Edge)
+                {
+                    float fDestOnA = aa.Forward ? dh.U : 1f - dh.U;
+                    float total = m_g[a] + fDestOnA * aa.Time;
+                    if (total < goalTotal)
+                    {
+                        goalTotal = total; goalArc = a; fGoal = fDestOnA;
+                    }
+                }
+                // expand
+                NavNode node = map.Nodes[aa.ToNode];
+                int revA = ReverseArc(a);
+                for (int k = 0; k < node.Out.Count; k++)
+                {
+                    int b = node.Out[k];
+                    if (m_closed[b]) continue;
+                    if (b == revA && node.Out.Count > 1) continue;
+                    NavArc ba = map.Arcs[b];
+                    float step = aa.Time + (b == revA ? ReversePenalty : TurnPenalty(aa.DirEnd, ba.DirStart));
+                    float ng = m_g[a] + step;
+                    if (ng < m_g[b])
+                    {
+                        m_g[b] = ng;
+                        m_parent[b] = a;
+                        HeapPush(b, ng + Heuristic(map.Nodes[ba.ToNode].Pos, dh.Point));
+                    }
+                }
+            }
+            if (goalArc < 0) return null;
+
+            // ---- reconstruct arc chain: startArc -> [seeded arcs ...] -> goalArc ----
+            // Parent links always end at a seeded arc (parent == -2). Never stop early at startArc:
+            // a one-way loop (or a cul-de-sac round trip) may legitimately re-enter the starting
+            // arc after going around the block, and that loop must stay in the polyline.
+            List<int> chain = new List<int>(16);
+            int cur = goalArc;
+            int guard = 0;
+            while (cur >= 0 && guard++ < 100000)
+            {
+                chain.Add(cur);
+                int par = m_parent[cur];
+                if (par == -2) break;
+                if (par < 0) { chain.Clear(); break; }
+                cur = par;
+            }
+            if (chain.Count == 0) return null;
+            chain.Reverse();
+            chain.Insert(0, startArc);
+
+            // ---- build polyline + turn events ----
+            List<Vector2> pts = new List<Vector2>(128);
+            List<NavTurnEvent> turns = new List<NavTurnEvent>(12);
+            List<float> turnCumCheck = new List<float>();
+            float cum = 0f;
+            AddPoint(pts, sh.Point, ref cum);
+            float eta = 0f;
+
+            // remainder of start arc
+            float lenStart = sa.Length;
+            float startMeters = fStart * lenStart;
+            AppendEdgeRange(pts, ref cum, sEdge, startF, startMeters, lenStart);
+            eta += (1f - fStart) * sa.Time;
+            float plannedLen = (1f - fStart) * lenStart;
+
+            // subsequent arcs
+            NavArc prev = sa;
+            float prevEndCum = cum;
+            for (int i = 1; i < chain.Count; i++)
+            {
+                int ai = chain[i];
+                NavArc a = map.Arcs[ai];
+                NavEdge e = map.Edges[a.Edge];
+                bool last = i == chain.Count - 1;
+
+                // turn event at the junction before this arc
+                TurnKind kind = ClassifyTurn(prev.DirEnd, a.DirStart);
+                if (kind != TurnKind.Continue)
+                {
+                    NavTurnEvent ev = new NavTurnEvent();
+                    ev.Cum = cum;
+                    ev.Kind = kind;
+                    ev.Pos = pts.Count > 0 ? pts[pts.Count - 1] : Vector2.zero;
+                    turns.Add(ev);
+                }
+
+                if (last)
+                {
+                    float endMeters = fGoal * a.Length;
+                    AppendEdgeRange(pts, ref cum, e, a.Forward, 0f, endMeters);
+                    eta += fGoal * a.Time;
+                    plannedLen += endMeters;
+                }
+                else
+                {
+                    AppendEdgeRange(pts, ref cum, e, a.Forward, 0f, a.Length);
+                    eta += a.Time;
+                    plannedLen += a.Length;
+                }
+                prev = a;
+                prevEndCum = cum;
+            }
+
+            // arrival event
+            AddPoint(pts, dh.Point, ref cum);
+            // recompute cum strictly from final points
+            float[] cumArr = new float[pts.Count];
+            float totalLen = 0f;
+            for (int i = 1; i < pts.Count; i++)
+            {
+                totalLen += Vector2.Distance(pts[i - 1], pts[i]);
+                cumArr[i] = totalLen;
+            }
+            // drop degenerate tail turns beyond destination
+            for (int i = turns.Count - 1; i >= 0; i--)
+            {
+                if (turns[i].Cum > totalLen + 1.5f) turns.RemoveAt(i);
+            }
+            NavTurnEvent arrive = new NavTurnEvent();
+            arrive.Cum = totalLen;
+            arrive.Kind = TurnKind.Arrive;
+            arrive.Pos = dh.Point;
+            turns.Add(arrive);
+
+            NavRoute route = new NavRoute();
+            route.Points = pts.ToArray();
+            route.Cum = cumArr;
+            route.Length = totalLen;
+            route.Turns = turns.ToArray();
+            route.DestPos = dh.Point;
+            route.EtaSeconds = Mathf.Max(1f, eta * (totalLen / Mathf.Max(0.1f, plannedLen)));
+            route.MapVersion = mapVersion;
+            route.DestEdge = dh.Edge;
+            route.DestU = dh.U;
+            return route;
+        }
+
+        private NavRoute BuildEdgeSubRoute(NavEdge e, bool forward, float fStart, float fDest, Vector2 a, Vector2 b, int mapVersion, NavRoadHit dh)
+        {
+            List<Vector2> pts = new List<Vector2>(8);
+            float dummy = 0f;
+            float len = e.Length;
+            AppendEdgeRange(pts, ref dummy, e, forward, fStart * len, fDest * len);
+            if (pts.Count == 0) pts.Add(a);
+            if (pts.Count == 1) pts.Add(b);
+            float[] cumArr = new float[pts.Count];
+            float total = 0f;
+            for (int i = 1; i < pts.Count; i++)
+            {
+                total += Vector2.Distance(pts[i - 1], pts[i]);
+                cumArr[i] = total;
+            }
+            if (total < 0.2f)
+            {
+                // Degenerate same-spot route (destination click right under the car): build a tiny
+                // synthetic 0.2 m segment so Points and Cum always stay the same length and
+                // Project()/route rendering never index past the cumulative array.
+                Vector2 d = b - a;
+                float m = Mathf.Sqrt(d.x * d.x + d.y * d.y);
+                Vector2 b2 = m > 0.0001f ? a + d * (0.2f / m) : a + new Vector2(0f, 0.2f);
+                pts.Clear();
+                pts.Add(a);
+                pts.Add(b2);
+                cumArr = new float[] { 0f, 0.2f };
+                total = 0.2f;
+            }
+            NavRoute route = new NavRoute();
+            route.Points = pts.ToArray();
+            route.Cum = cumArr;
+            route.Length = total;
+            NavTurnEvent arrive = new NavTurnEvent();
+            arrive.Cum = total; arrive.Kind = TurnKind.Arrive; arrive.Pos = b;
+            route.Turns = new NavTurnEvent[] { arrive };
+            route.DestPos = b;
+            route.EtaSeconds = total / Mathf.Max(1f, e.Speed);
+            route.MapVersion = mapVersion;
+            route.DestEdge = dh.Edge;
+            route.DestU = dh.U;
+            return route;
+        }
+
+        private static void AddPoint(List<Vector2> pts, Vector2 p, ref float cum)
+        {
+            if (pts.Count == 0)
+            {
+                pts.Add(p);
+                return;
+            }
+            Vector2 last = pts[pts.Count - 1];
+            float dx = p.x - last.x, dy = p.y - last.y;
+            float d2 = dx * dx + dy * dy;
+            if (d2 < 0.0036f) return; // < 6 cm
+            cum += Mathf.Sqrt(d2);
+            pts.Add(p);
+        }
+
+        /// <summary>Append points of edge between two distances measured in TRAVEL direction.</summary>
+        private static void AppendEdgeRange(List<Vector2> pts, ref float cum, NavEdge e, bool forward, float fromM, float toM)
+        {
+            if (toM < fromM) toM = fromM;
+            Vector2[] p = e.Pts;
+            float[] c = e.Cum;
+            int n = p.Length;
+            float startEdge = forward ? fromM : e.Length - fromM;
+            float endEdge = forward ? toM : e.Length - toM;
+            AddPoint(pts, PointAtDistance(e, startEdge), ref cum);
+            if (forward)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    if (c[i] > fromM + 0.05f && c[i] < toM - 0.05f) AddPoint(pts, p[i], ref cum);
+                }
+            }
+            else
+            {
+                for (int i = n - 1; i >= 0; i--)
+                {
+                    float d = e.Length - c[i];
+                    if (d > fromM + 0.05f && d < toM - 0.05f) AddPoint(pts, p[i], ref cum);
+                }
+            }
+            AddPoint(pts, PointAtDistance(e, endEdge), ref cum);
+        }
+
+        private static Vector2 PointAtDistance(NavEdge e, float d)
+        {
+            if (d <= 0f) return e.Pts[0];
+            if (d >= e.Length) return e.Pts[e.Pts.Length - 1];
+            for (int k = 1; k < e.Pts.Length; k++)
+            {
+                if (e.Cum[k] >= d)
+                {
+                    float seg = e.Cum[k] - e.Cum[k - 1];
+                    float t = seg > 0.00001f ? (d - e.Cum[k - 1]) / seg : 0f;
+                    return Vector2.Lerp(e.Pts[k - 1], e.Pts[k], Mathf.Clamp01(t));
+                }
+            }
+            return e.Pts[e.Pts.Length - 1];
+        }
+    }
+}

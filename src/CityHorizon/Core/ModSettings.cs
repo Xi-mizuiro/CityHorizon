@@ -63,6 +63,13 @@ namespace CityHorizon
         // 2 = stay at the car's end position, matching the last driving frame's heading/pitch as closely as the map camera allows
         public int ExitViewMode = 0;
 
+        // ---- Navigation & map ----
+        public bool MinimapEnabled = true;
+        public bool MinimapHeadingUp = true;   // default: car-up rotating minimap
+        public bool MinimapAutoZoom = true;    // pull the minimap out at speed
+        public bool MapShowBuildings = true;   // subtle building footprints on the map texture
+        public float MinimapScale = 1.0f;      // 0.8 .. 1.4
+
         // ---- Misc ----
         public int Language = 0; // 0 auto, 1 中文, 2 English
         public int LastVehicle = -1;
@@ -171,6 +178,7 @@ namespace CityHorizon
             SeatOffsetZ = Clamp(SeatOffsetZ, -0.6f, 0.6f, 0f);
             CockpitScale = Clamp(CockpitScale, 0.65f, 1.4f, 1.0f);
             if (ExitViewMode < 0 || ExitViewMode > 2) ExitViewMode = 0;
+            MinimapScale = Clamp(MinimapScale, 0.8f, 1.4f, 1.0f);
             if (Language < 0 || Language > 2) Language = 0;
         }
 
@@ -248,6 +256,11 @@ namespace CityHorizon
             CockpitScale = d.CockpitScale;
             HideHud = d.HideHud;
             ExitViewMode = d.ExitViewMode;
+            MinimapEnabled = d.MinimapEnabled;
+            MinimapHeadingUp = d.MinimapHeadingUp;
+            MinimapAutoZoom = d.MinimapAutoZoom;
+            MapShowBuildings = d.MapShowBuildings;
+            MinimapScale = d.MinimapScale;
             Dirty = true;
         }
     }

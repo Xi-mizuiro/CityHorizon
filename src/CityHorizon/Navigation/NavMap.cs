@@ -1,0 +1,414 @@
+using System;
+using System.Collections.Generic;
+using ColossalFramework;
+using ColossalFramework.Math;
+using UnityEngine;
+
+namespace CityHorizon
+{
+    /// <summary>One nearest-point result on the drivable road network.</summary>
+    public struct NavRoadHit
+    {
+        public bool Valid;
+        public int Edge;
+        public Vector2 Point;   // world XZ
+        public float U;         // 0..1 along Edge.Pts (start node -> end node)
+        public float Dist;      // world metres from the queried point to the road centreline
+    }
+
+    /// <summary>A road segment's centreline and drivable directions (read-only snapshot of NetManager).</summary>
+    public class NavEdge
+    {
+        public int Index;
+        public ushort StartNode, EndNode;
+        public Vector2[] Pts;      // oriented start node -> end node, world XZ
+        public float[] Cum;        // cumulative polyline length per point
+        public float Length;
+        public Vector2 Min, Max;   // world XZ bounding box
+        public bool Drivable;      // has at least one car lane
+        public bool AllowF;        // start -> end is drivable
+        public bool AllowB;        // end -> start is drivable
+        public float Speed;        // effective speed used for routing & ETA (m/s)
+        public int Tier;           // 0 local road, 1 arterial, 2 highway, 3 pedestrian / path
+        public int ArcF = -1;      // arc index travelling StartNode -> EndNode
+        public int ArcB = -1;      // arc index travelling EndNode -> StartNode
+    }
+
+    /// <summary>One directed traversal of a NavEdge. A* states are arcs.</summary>
+    public class NavArc
+    {
+        public int Edge;
+        public bool Forward;
+        public int FromNode;
+        public int ToNode;
+        public float Length;
+        public float Time;
+        public Vector2 DirStart;   // unit travel direction leaving FromNode
+        public Vector2 DirEnd;     // unit travel direction arriving at ToNode
+    }
+
+    public class NavNode
+    {
+        public ushort NetId;
+        public Vector2 Pos;
+        public List<int> Out = new List<int>();
+    }
+
+    /// <summary>
+    /// City road snapshot used for the map texture, mouse picking and A* routing.
+    /// Built on the main thread from NetManager (read-only; never touches the simulation).
+    /// </summary>
+    public class NavMap
+    {
+        public const float WorldHalf = 5760f;   // map texture covers [-5760, 5760] in X and Z
+        public const float WorldSize = WorldHalf * 2f;
+        public const int MapTexSize = 4096;
+
+        public NavEdge[] Edges;
+        public int DrivableEdges;
+        public NavArc[] Arcs;
+        public NavNode[] Nodes;
+        public bool Ready;
+
+        private static float SampleSpeed(NetInfo info, int carLanes, float laneSpeed)
+        {
+            float s = laneSpeed > 0.05f ? laneSpeed : info.m_averageVehicleLaneSpeed;
+            if (s <= 0.05f) s = 0.5f;
+            return Mathf.Clamp(22f * s, 9f, 29f);
+        }
+
+        private static int SampleCount(float length)
+        {
+            int n = Mathf.CeilToInt(length / 16f);
+            return Mathf.Clamp(n, 2, 12);
+        }
+
+        private static void BuildCum(NavEdge e)
+        {
+            int n = e.Pts.Length;
+            e.Cum = new float[n];
+            float total = 0f;
+            for (int i = 1; i < n; i++)
+                total += Vector2.Distance(e.Pts[i - 1], e.Pts[i]);
+            e.Length = Mathf.Max(0.01f, total);
+            float acc = 0f;
+            for (int i = 1; i < n; i++)
+            {
+                acc += Vector2.Distance(e.Pts[i - 1], e.Pts[i]);
+                e.Cum[i] = acc;
+            }
+            Vector2 mn = e.Pts[0], mx = e.Pts[0];
+            for (int i = 1; i < n; i++)
+            {
+                Vector2 p = e.Pts[i];
+                if (p.x < mn.x) mn.x = p.x;
+                if (p.y < mn.y) mn.y = p.y;
+                if (p.x > mx.x) mx.x = p.x;
+                if (p.y > mx.y) mx.y = p.y;
+            }
+            e.Min = mn;
+            e.Max = mx;
+        }
+
+        public static NavMap Build()
+        {
+            NavMap map = new NavMap();
+            List<NavEdge> edges = new List<NavEdge>(4096);
+            try
+            {
+                NetManager nm = Singleton<NetManager>.instance;
+                if (nm == null)
+                {
+                    map.Edges = new NavEdge[0];
+                    map.Arcs = new NavArc[0];
+                    map.Nodes = new NavNode[0];
+                    map.Ready = true;
+                    return map;
+                }
+                NetSegment[] segs = nm.m_segments.m_buffer;
+                NetNode[] netNodes = nm.m_nodes.m_buffer;
+                NetLane[] lanesBuf = nm.m_lanes.m_buffer;
+
+                for (int id = 1; id < segs.Length; id++)
+                {
+                    NetSegment seg = segs[id];
+                    if ((seg.m_flags & NetSegment.Flags.Created) == 0) continue;
+                    if ((seg.m_flags & (NetSegment.Flags.Deleted | NetSegment.Flags.Collapsed)) != 0) continue;
+                    NetInfo info = seg.Info;
+                    if (info == null) continue;
+                    if (info.m_class == null || info.m_class.m_service != ItemClass.Service.Road) continue;
+                    if (!info.m_requireSegmentRenderers) continue;
+                    if (seg.m_startNode == 0 || seg.m_endNode == 0) continue;
+                    if ((netNodes[seg.m_startNode].m_flags & NetNode.Flags.Created) == 0) continue;
+                    if ((netNodes[seg.m_endNode].m_flags & NetNode.Flags.Created) == 0) continue;
+
+                    // ---- lane analysis: drivable directions + speed ----
+                    NetInfo.Lane[] laneInfos = info.m_lanes;
+                    int carLanes = 0;
+                    bool allowF = false, allowB = false;
+                    float maxSpeed = 0f;
+                    bool inverted = (seg.m_flags & NetSegment.Flags.Invert) != 0;
+                    if (laneInfos != null && laneInfos.Length > 0)
+                    {
+                        uint laneId = seg.m_lanes;
+                        int li = 0;
+                        while (laneId != 0 && li < laneInfos.Length)
+                        {
+                            NetInfo.Lane lane = laneInfos[li];
+                            if (lane != null
+                                && (lane.m_laneType & (NetInfo.LaneType.Vehicle | NetInfo.LaneType.TransportVehicle)) != 0
+                                && (lane.m_vehicleType & VehicleInfo.VehicleType.Car) != 0)
+                            {
+                                carLanes++;
+                                NetInfo.Direction dir = lane.m_finalDirection;
+                                if (dir == NetInfo.Direction.Both || dir == NetInfo.Direction.AvoidBoth)
+                                {
+                                    // shared / bidirectional lane: usable in both directions
+                                    allowF = true; allowB = true;
+                                }
+                                else
+                                {
+                                    bool backward = ((dir & NetInfo.Direction.Both) == NetInfo.Direction.Backward)
+                                                    || ((dir & NetInfo.Direction.AvoidBoth) == NetInfo.Direction.AvoidForward);
+                                    // Same XOR the game uses when laying out lane props (NetLane.RefreshInstance).
+                                    if (backward != inverted) allowB = true; else allowF = true;
+                                }
+                                if (lane.m_speedLimit > maxSpeed) maxSpeed = lane.m_speedLimit;
+                            }
+                            laneId = lanesBuf[laneId].m_nextLane;
+                            li++;
+                        }
+                    }
+
+                    // ---- centreline ----
+                    Vector2[] pts;
+                    try
+                    {
+                        Bezier3 bz = seg.GenerateBezier((ushort)id, seg.m_startNode);
+                        int n = SampleCount(seg.m_averageLength > 0.1f ? seg.m_averageLength : 12f);
+                        pts = new Vector2[n + 1];
+                        for (int i = 0; i <= n; i++)
+                        {
+                            Vector3 p = bz.Position(i / (float)n);
+                            pts[i] = new Vector2(p.x, p.z);
+                        }
+                    }
+                    catch
+                    {
+                        Vector3 a = netNodes[seg.m_startNode].m_position;
+                        Vector3 b = netNodes[seg.m_endNode].m_position;
+                        pts = new Vector2[] { new Vector2(a.x, a.z), new Vector2(b.x, b.z) };
+                    }
+
+                    NavEdge edge = new NavEdge();
+                    edge.Index = edges.Count;
+                    edge.StartNode = seg.m_startNode;
+                    edge.EndNode = seg.m_endNode;
+                    edge.Pts = pts;
+                    BuildCum(edge);
+                    edge.Drivable = carLanes > 0 && (allowF || allowB);
+                    edge.AllowF = allowF && carLanes > 0;
+                    edge.AllowB = allowB && carLanes > 0;
+
+                    int tier;
+                    if (carLanes == 0)
+                    {
+                        tier = 3;
+                    }
+                    else
+                    {
+                        bool highwayName = !string.IsNullOrEmpty(info.name)
+                                           && info.name.IndexOf("highway", StringComparison.OrdinalIgnoreCase) >= 0;
+                        float avgSpd = maxSpeed > 0.05f ? maxSpeed : info.m_averageVehicleLaneSpeed;
+                        if (highwayName || avgSpd >= 0.9f || (carLanes >= 4 && info.m_halfWidth >= 14f && avgSpd >= 0.75f))
+                            tier = 2;
+                        else if (carLanes >= 4 || avgSpd >= 0.7f || info.m_halfWidth >= 14f)
+                            tier = 1;
+                        else
+                            tier = 0;
+                    }
+                    edge.Tier = tier;
+                    edge.Speed = SampleSpeed(info, carLanes, maxSpeed);
+                    edges.Add(edge);
+                }
+            }
+            catch (Exception e)
+            {
+                CHLog.Warn("NavMap build: " + e.Message);
+            }
+
+            map.Edges = edges.ToArray();
+            int drivable = 0;
+            for (int i = 0; i < edges.Count; i++) if (edges[i].Drivable) drivable++;
+            map.DrivableEdges = drivable;
+            map.BuildGraph();
+            map.Ready = true;
+            return map;
+        }
+
+        private void BuildGraph()
+        {
+            List<NavNode> nodes = new List<NavNode>(1024);
+            List<NavArc> arcs = new List<NavArc>(4096);
+            int maxNetNodes = 32768;
+            try { maxNetNodes = Mathf.Max(maxNetNodes, Singleton<NetManager>.instance.m_nodes.m_buffer.Length); } catch { }
+            int[] nodeMap = new int[maxNetNodes];
+            for (int i = 0; i < nodeMap.Length; i++) nodeMap[i] = -1;
+
+            NetManager nm = null;
+            try { nm = Singleton<NetManager>.instance; } catch { }
+            if (nm == null)
+            {
+                Nodes = nodes.ToArray();
+                Arcs = arcs.ToArray();
+                return;
+            }
+            NetNode[] netNodes = nm.m_nodes.m_buffer;
+
+            for (int ei2 = 0; ei2 < Edges.Length; ei2++)
+            {
+                NavEdge e = Edges[ei2];
+                if (!e.Drivable) continue;
+                ushort sNode = e.StartNode, eNode = e.EndNode;
+                if (sNode >= nodeMap.Length || eNode >= nodeMap.Length) continue;
+                if ((netNodes[sNode].m_flags & NetNode.Flags.Created) == 0) continue;
+                if ((netNodes[eNode].m_flags & NetNode.Flags.Created) == 0) continue;
+                int si = nodeMap[sNode];
+                if (si < 0)
+                {
+                    si = nodes.Count;
+                    nodeMap[sNode] = si;
+                    NavNode nn = new NavNode();
+                    nn.NetId = sNode;
+                    Vector3 p = netNodes[sNode].m_position;
+                    nn.Pos = new Vector2(p.x, p.z);
+                    nodes.Add(nn);
+                }
+                int ei = nodeMap[eNode];
+                if (ei < 0)
+                {
+                    ei = nodes.Count;
+                    nodeMap[eNode] = ei;
+                    NavNode nn = new NavNode();
+                    nn.NetId = eNode;
+                    Vector3 p = netNodes[eNode].m_position;
+                    nn.Pos = new Vector2(p.x, p.z);
+                    nodes.Add(nn);
+                }
+
+                Vector2 dirStart = TangentFwd(e, true);
+                Vector2 dirEnd = TangentFwd(e, false);
+                if (e.AllowF)
+                {
+                    NavArc a = new NavArc();
+                    a.Edge = e.Index;
+                    a.Forward = true;
+                    a.FromNode = si;
+                    a.ToNode = ei;
+                    a.Length = e.Length;
+                    a.Time = e.Length / Mathf.Max(1f, e.Speed);
+                    a.DirStart = dirStart;
+                    a.DirEnd = dirEnd;
+                    e.ArcF = arcs.Count;
+                    nodes[si].Out.Add(arcs.Count);
+                    arcs.Add(a);
+                }
+                if (e.AllowB)
+                {
+                    NavArc a = new NavArc();
+                    a.Edge = e.Index;
+                    a.Forward = false;
+                    a.FromNode = ei;
+                    a.ToNode = si;
+                    a.Length = e.Length;
+                    a.Time = e.Length / Mathf.Max(1f, e.Speed);
+                    a.DirStart = -dirEnd;
+                    a.DirEnd = -dirStart;
+                    e.ArcB = arcs.Count;
+                    nodes[ei].Out.Add(arcs.Count);
+                    arcs.Add(a);
+                }
+            }
+
+            Nodes = nodes.ToArray();
+            Arcs = arcs.ToArray();
+        }
+
+        private static Vector2 TangentFwd(NavEdge e, bool atStart)
+        {
+            Vector2[] p = e.Pts;
+            if (p.Length < 2) return new Vector2(0f, 1f);
+            Vector2 d;
+            if (atStart)
+            {
+                int k = 1;
+                while (k < p.Length - 1 && Vector2.Distance(p[0], p[k]) < 0.05f) k++;
+                d = p[k] - p[0];
+            }
+            else
+            {
+                int k = p.Length - 2;
+                while (k > 0 && Vector2.Distance(p[p.Length - 1], p[k]) < 0.05f) k--;
+                d = p[p.Length - 1] - p[k];
+            }
+            float m = d.magnitude;
+            return m > 0.0001f ? d / m : new Vector2(0f, 1f);
+        }
+
+        /// <summary>Nearest point on any drivable road centreline within maxDist.</summary>
+        public bool TryPick(Vector2 p, float maxDist, out NavRoadHit hit)
+        {
+            hit = new NavRoadHit();
+            if (Edges == null || Edges.Length == 0) return false;
+            float best = maxDist > 0f ? maxDist : float.MaxValue;
+            bool found = false;
+            for (int i = 0; i < Edges.Length; i++)
+            {
+                NavEdge e = Edges[i];
+                if (!e.Drivable) continue;
+                if (p.x < e.Min.x - best || p.x > e.Max.x + best || p.y < e.Min.y - best || p.y > e.Max.y + best) continue;
+                Vector2[] pts = e.Pts;
+                for (int k = 1; k < pts.Length; k++)
+                {
+                    Vector2 a = pts[k - 1], b = pts[k];
+                    Vector2 ab = b - a;
+                    float len2 = ab.x * ab.x + ab.y * ab.y;
+                    float t = len2 > 0.00001f ? Mathf.Clamp01(((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / len2) : 0f;
+                    Vector2 q = a + ab * t;
+                    float dx = p.x - q.x, dy = p.y - q.y;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (d < best)
+                    {
+                        best = d;
+                        found = true;
+                        hit.Valid = true;
+                        hit.Edge = i;
+                        hit.Point = q;
+                        hit.U = Mathf.Clamp01((e.Cum[k - 1] + Mathf.Sqrt(len2) * t) / e.Length);
+                        hit.Dist = d;
+                    }
+                }
+            }
+            return found;
+        }
+
+        /// <summary>Point on edge e at fraction u along the polyline (0 = start node, 1 = end node).</summary>
+        public static Vector2 PointAt(NavEdge e, float u)
+        {
+            u = Mathf.Clamp01(u);
+            float d = u * e.Length;
+            Vector2[] pts = e.Pts;
+            if (pts.Length == 1) return pts[0];
+            for (int k = 1; k < pts.Length; k++)
+            {
+                if (e.Cum[k] >= d || k == pts.Length - 1)
+                {
+                    float segLen = e.Cum[k] - e.Cum[k - 1];
+                    float t = segLen > 0.00001f ? Mathf.Clamp01((d - e.Cum[k - 1]) / segLen) : 0f;
+                    return Vector2.Lerp(pts[k - 1], pts[k], t);
+                }
+            }
+            return pts[pts.Length - 1];
+        }
+    }
+}
