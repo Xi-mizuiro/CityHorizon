@@ -26,6 +26,13 @@ namespace CityHorizon
         private float m_miniView = 470f;
         private bool m_miniInit;
         private int m_miniFrame = -1;
+        private const int MiniTexSize = 256;
+        private Texture2D m_miniTex;
+        private Color32[] m_miniPx;
+        private Vector2 m_miniTexCenter;
+        private float m_miniTexYaw, m_miniTexView;
+        private int m_miniTexMapVer = -1;
+        private int m_miniTexFrame = -1;
 
         // Palette shortcuts (initialised in EnsureMapInit)
         private Color m_cTextMain, m_cTextSoft, m_cTextMuted, m_cAccent, m_cAccentLight, m_cAmber;
@@ -36,9 +43,10 @@ namespace CityHorizon
         private Texture2D m_iconTurnSharpLeft, m_iconTurnSharpRight, m_iconTurnUturn, m_iconTurnArrive;
 
         // Extra styles
-        private GUIStyle m_boxFrameLine;
+        private GUIStyle m_boxFrameLine, m_boxCompass;
         private GUIStyle m_mapCornerStyle;
         private GUIStyle m_navDist, m_navTurn, m_navSub, m_mapStat, m_mapBig, m_mapBody, m_mapBodyDim, m_mapLegend;
+        private GUIStyle m_scaleTxt, m_northLabel;
 
         private static float SdArrowHead(float x, float y, float tipX, float tipY, float dirX, float dirY, float len, float halfW, float thick)
         {
@@ -51,12 +59,13 @@ namespace CityHorizon
 
         private void EnsureMapInit()
         {
-            m_cTextMain = new Color(0.87f, 0.91f, 0.94f, 1f);
-            m_cTextSoft = new Color(0.67f, 0.74f, 0.79f, 1f);
-            m_cTextMuted = new Color(0.50f, 0.58f, 0.63f, 1f);
-            m_cAccent = new Color(0.31f, 0.61f, 0.80f, 1f);
-            m_cAccentLight = new Color(0.61f, 0.84f, 0.95f, 1f);
-            m_cAmber = new Color(0.98f, 0.73f, 0.34f, 1f);
+            // v3 modern charcoal palette
+            m_cTextMain = new Color(0.929f, 0.953f, 0.965f, 1f);
+            m_cTextSoft = new Color(0.659f, 0.722f, 0.761f, 1f);
+            m_cTextMuted = new Color(0.431f, 0.506f, 0.553f, 1f);
+            m_cAccent = new Color(0.286f, 0.776f, 0.933f, 1f);
+            m_cAccentLight = new Color(0.510f, 0.878f, 0.988f, 1f);
+            m_cAmber = new Color(0.898f, 0.647f, 0.294f, 1f);
 
             // ---- folded map glyph ----
             m_iconMap = MakeIcon(18, delegate(float x, float y)
@@ -157,24 +166,32 @@ namespace CityHorizon
             });
 
             // ---- styles ----
-            m_boxFrameLine = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0.16f), 1, 7), 8);
-            m_mapCornerStyle = BoxStyle(MakeCornerMaskTex(5f, new Color(0.078f, 0.110f, 0.135f, 1f)), 8);
+            m_boxFrameLine = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0.10f), 1, 4), 8);
+            m_mapCornerStyle = BoxStyle(MakeCornerMaskTex(4f, new Color(31f / 255f, 39f / 255f, 44f / 255f, 1f)), 8);
+            m_boxCompass = BoxStyle(RoundTex(new Color(16f / 255f, 23f / 255f, 28f / 255f, 0.72f), new Color(16f / 255f, 23f / 255f, 28f / 255f, 0.72f),
+                new Color(1f, 1f, 1f, 0.14f), 1, 6), 8);
 
-            m_navDist = BaseLabel(22, new Color(0.95f, 0.975f, 0.985f, 1f));
+            m_navDist = NumLabel(18, new Color(0.965f, 0.980f, 0.988f, 1f));
             m_navDist.fontStyle = FontStyle.Bold;
-            m_navTurn = BaseLabel(13, new Color(0.88f, 0.93f, 0.96f, 1f));
-            m_navTurn.fontStyle = FontStyle.Bold;
-            m_navSub = BaseLabel(11, new Color(0.58f, 0.67f, 0.73f, 1f));
-            m_mapStat = BaseLabel(28, new Color(0.95f, 0.975f, 0.985f, 1f));
+            m_navTurn = BaseLabel(12, new Color(0.769f, 0.827f, 0.867f, 1f));
+            m_navSub = BaseLabel(11, m_cTextMuted);
+            m_mapStat = NumLabel(28, new Color(0.965f, 0.980f, 0.988f, 1f));
             m_mapStat.fontStyle = FontStyle.Bold;
-            m_mapBig = BaseLabel(16, new Color(0.93f, 0.96f, 0.98f, 1f));
+            m_mapBig = BaseLabel(15, m_cTextMain);
             m_mapBig.fontStyle = FontStyle.Bold;
             m_mapBig.wordWrap = true;
-            m_mapBody = BaseLabel(12, new Color(0.78f, 0.84f, 0.88f, 1f));
+            m_mapBig.alignment = TextAnchor.UpperLeft;
+            m_mapBody = BaseLabel(12, m_cTextSoft);
             m_mapBody.wordWrap = true;
-            m_mapBodyDim = BaseLabel(11, new Color(0.55f, 0.63f, 0.69f, 1f));
+            m_mapBody.alignment = TextAnchor.UpperLeft;
+            m_mapBodyDim = BaseLabel(12, new Color(0.553f, 0.624f, 0.663f, 1f));
             m_mapBodyDim.wordWrap = true;
-            m_mapLegend = BaseLabel(12, new Color(0.72f, 0.79f, 0.84f, 1f));
+            m_mapBodyDim.alignment = TextAnchor.UpperLeft;
+            m_mapLegend = BaseLabel(12, m_cTextSoft);
+            m_scaleTxt = NumLabel(9, new Color(0.816f, 0.878f, 0.918f, 0.92f));
+            m_northLabel = NumLabel(8, new Color(0.824f, 0.882f, 0.918f, 1f));
+            m_northLabel.fontStyle = FontStyle.Bold;
+            m_northLabel.alignment = TextAnchor.MiddleCenter;
         }
 
         // =================================================================== open / close
@@ -290,7 +307,30 @@ namespace CityHorizon
             return t;
         }
 
-        private static void DrawRotatedLine(Vector2 p0, Vector2 p1, float thickness, Color color, Texture2D tex)
+        /// <summary>
+        /// Rotates subsequent drawing around a pivot given in the current GUI coordinate space
+        /// (local to the active GUI.BeginClip when one is open).
+        /// <para>
+        /// Do not use <see cref="GUIUtility.RotateAroundPivot"/> here: the mod scales GUI.matrix for the
+        /// city's UI scale, and RotateAroundPivot converts the pivot with GUI.matrix temporarily reset to
+        /// identity. That mixes unscaled pivot units with the scaled matrix, so rotated content (the
+        /// heading-up minimap, route lines, vehicle arrow, compass) orbits far outside its panel and the
+        /// clip rectangle no longer holds it. Building the matrix in the same space as the pivot keeps
+        /// the pivot fixed and leaves the clip rect exactly where it was.
+        /// </para>
+        /// </summary>
+        private static void RotateGui(float angleDeg, Vector2 pivot, Matrix4x4 baseMatrix, Vector2 clipOrigin)
+        {
+            // Coordinates inside GUI.BeginClip are translated by the clip's top-left *before* the
+            // matrix is applied. The rotation pivot therefore has to live in that shifted space.
+            Vector2 p = new Vector2(pivot.x + clipOrigin.x, pivot.y + clipOrigin.y);
+            Matrix4x4 toPivot = Matrix4x4.TRS(new Vector3(p.x, p.y, 0f), Quaternion.identity, Vector3.one);
+            Matrix4x4 fromPivot = Matrix4x4.TRS(new Vector3(-p.x, -p.y, 0f), Quaternion.identity, Vector3.one);
+            Matrix4x4 rot = Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(0f, 0f, angleDeg), Vector3.one);
+            GUI.matrix = baseMatrix * toPivot * rot * fromPivot;
+        }
+
+        private static void DrawRotatedLine(Vector2 p0, Vector2 p1, float thickness, Color color, Texture2D tex, Vector2 clipOrigin)
         {
             float dx = p1.x - p0.x, dy = p1.y - p0.y;
             float len = Mathf.Sqrt(dx * dx + dy * dy);
@@ -298,11 +338,60 @@ namespace CityHorizon
             float ang = Mathf.Atan2(dy, dx) * Mathf.Rad2Deg;
             Matrix4x4 saved = GUI.matrix;
             Color old = GUI.color;
-            GUIUtility.RotateAroundPivot(ang, p0);
+            RotateGui(ang, p0, saved, clipOrigin);
             GUI.color = color;
             GUI.DrawTexture(new Rect(p0.x, p0.y - thickness * 0.5f, len + thickness * 0.35f, thickness), tex);
             GUI.color = old;
             GUI.matrix = saved;
+        }
+
+        /// <summary>
+        /// Matrix-free thick line for content inside a GUI clip. Rotating GUI.matrix inside a clip
+        /// also rotates the clip rectangle in Unity 5.6, so 2D overlays inside clips use overlapping
+        /// discs instead of rotated quads.
+        /// </summary>
+        private static bool ClipSegmentRect(Vector2 a, Vector2 b, Rect r, out Vector2 ca, out Vector2 cb)
+        {
+            ca = a; cb = b;
+            float t0 = 0f, t1 = 1f;
+            float dx = b.x - a.x, dy = b.y - a.y;
+            float[] p = { -dx, dx, -dy, dy };
+            float[] q = { a.x - r.xMin, r.xMax - a.x, a.y - r.yMin, r.yMax - a.y };
+            for (int i = 0; i < 4; i++)
+            {
+                if (Mathf.Abs(p[i]) < 0.00001f)
+                {
+                    if (q[i] < 0f) return false;
+                }
+                else
+                {
+                    float t = q[i] / p[i];
+                    if (p[i] < 0f) { if (t > t1) return false; if (t > t0) t0 = t; }
+                    else { if (t < t0) return false; if (t < t1) t1 = t; }
+                }
+            }
+            ca = new Vector2(a.x + dx * t0, a.y + dy * t0);
+            cb = new Vector2(a.x + dx * t1, a.y + dy * t1);
+            return true;
+        }
+
+        private static void DrawDotLine(Vector2 p0, Vector2 p1, float thickness, Color color, Texture2D disc)
+        {
+            float dx = p1.x - p0.x, dy = p1.y - p0.y;
+            float len = Mathf.Sqrt(dx * dx + dy * dy);
+            if (len < 0.05f) return;
+            float step = Mathf.Max(0.8f, thickness * 0.42f);
+            int n = Mathf.Max(1, Mathf.CeilToInt(len / step));
+            Color old = GUI.color;
+            GUI.color = color;
+            float r = thickness * 0.5f;
+            for (int i = 0; i <= n; i++)
+            {
+                float t = i / (float)n;
+                float x = p0.x + dx * t, y = p0.y + dy * t;
+                GUI.DrawTexture(new Rect(x - r, y - r, thickness, thickness), disc, ScaleMode.StretchToFill, true);
+            }
+            GUI.color = old;
         }
 
         private static void DrawDisc(Vector2 center, float size, Color color, Texture2D disc)
@@ -317,21 +406,23 @@ namespace CityHorizon
         private void DrawNavigation(ModSettings s, HudData h)
         {
             if (Nav == null || !s.MinimapEnabled) return;
+            const float inset = 6f;
             float inner = Mathf.Round(196f * Mathf.Clamp(s.MinimapScale, 0.8f, 1.4f));
-            const float pad = 7f;
-            float outer = inner + pad * 2f;
-            float ox = 22f;
-            float oy = m_vh - 22f - outer;
+            float outer = inner + inset * 2f;
+            float ox = 16f;
+            float oy = m_vh - 26f - 12f - outer;
             float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0.001f, 0.05f);
 
             // ---------------- turn card above minimap ----------------
             if (Nav.HasDestination)
-                DrawTurnCard(s, ox, oy - 12f, Mathf.Max(outer, 282f));
+                DrawTurnCard(s, ox, oy - 10f, Mathf.Max(outer, 286f));
 
-            // ---------------- minimap frame ----------------
-            GUI.Box(new Rect(ox - 9f, oy - 7f, outer + 18f, outer + 20f), GUIContent.none, m_boxShadow);
-            GUI.Box(new Rect(ox, oy, outer, outer), GUIContent.none, m_boxWindow);
-            Rect ir = new Rect(ox + pad, oy + pad, inner, inner);
+            // ---------------- minimap panel ----------------
+            Color oldCol = GUI.color;
+            GUI.color = Color.white;
+            GUI.Box(new Rect(ox - 8f, oy - 5f, outer + 16f, outer + 16f), GUIContent.none, m_boxShadow);
+            GUI.Box(new Rect(ox, oy, outer, outer), GUIContent.none, m_boxHud);
+            Rect ir = new Rect(ox + inset, oy + inset, inner, inner);
             GUI.Box(ir, GUIContent.none, m_boxDeep);
 
             if (Nav.MapTexture != null)
@@ -365,58 +456,77 @@ namespace CityHorizon
                 float shownYaw = s.MinimapHeadingUp ? m_miniYaw : 0f;
                 float rot = -shownYaw; // map rotates opposite to heading so heading points up
 
+                // Small upright/rotated minimap texture sampled on the CPU. Using GUI.matrix to
+                // rotate the big map inside a clip also rotates the clip rect in Unity 5.6, which
+                // made the minimap spill outside its panel and orbit around the wrong point.
+                if (m_miniTex == null)
+                {
+                    m_miniTex = new Texture2D(MiniTexSize, MiniTexSize, TextureFormat.RGBA32, false);
+                    m_miniTex.hideFlags = HideFlags.HideAndDontSave;
+                    m_miniTex.name = "CityHorizonMiniMap";
+                    m_miniTex.wrapMode = TextureWrapMode.Clamp;
+                    m_miniTex.filterMode = FilterMode.Bilinear;
+                    m_miniPx = new Color32[MiniTexSize * MiniTexSize];
+                }
+                bool miniDirty = m_miniTexMapVer != Nav.MapVersion
+                                 || (vpos - m_miniTexCenter).sqrMagnitude > 0.02f
+                                 || Mathf.Abs(Mathf.DeltaAngle(m_miniTexYaw, shownYaw)) > 0.25f
+                                 || Mathf.Abs(m_miniTexView - m_miniView) > 0.8f;
+                if (miniDirty && m_miniTexFrame != Time.frameCount)
+                {
+                    m_miniTexFrame = Time.frameCount;
+                    if (Nav.SampleMinimap(m_miniPx, MiniTexSize, vpos, m_miniView, shownYaw))
+                    {
+                        m_miniTex.SetPixels32(m_miniPx);
+                        m_miniTex.Apply(false, false);
+                        m_miniTexCenter = vpos;
+                        m_miniTexYaw = shownYaw;
+                        m_miniTexView = m_miniView;
+                        m_miniTexMapVer = Nav.MapVersion;
+                    }
+                }
+
                 Vector2 half = new Vector2(inner * 0.5f, inner * 0.5f);
+                Vector2 mapClip = new Vector2(ir.x, ir.y);
                 GUI.BeginClip(ir);
                 try
                 {
-                    // ---- map texture (rotated) ----
-                    float sidePx = inner * 1.46f;
-                    float du = (sidePx / ppm) / NavMap.WorldSize;
-                    float u = (vpos.x + NavMap.WorldHalf) / NavMap.WorldSize;
-                    float v = (vpos.y + NavMap.WorldHalf) / NavMap.WorldSize;
-                    Matrix4x4 saved = GUI.matrix;
-                    if (s.MinimapHeadingUp) GUIUtility.RotateAroundPivot(rot, half);
+                    // ---- map texture (already rotated on the CPU, drawn unrotated) ----
                     Color oc = GUI.color;
                     GUI.color = Color.white;
-                    GUI.DrawTextureWithTexCoords(
-                        new Rect(half.x - sidePx * 0.5f, half.y - sidePx * 0.5f, sidePx, sidePx),
-                        Nav.MapTexture, new Rect(u - du * 0.5f, v - du * 0.5f, du, du), true);
+                    GUI.DrawTexture(new Rect(0f, 0f, inner, inner), m_miniTex, ScaleMode.StretchToFill, false);
                     GUI.color = oc;
-                    GUI.matrix = saved;
 
                     // world -> minimap local coordinates (heading-up aware)
                     float cosR = Mathf.Cos(rot * Mathf.Deg2Rad), sinR = Mathf.Sin(rot * Mathf.Deg2Rad);
 
-                    // ---- route polyline ----
+                    // ---- route polyline (two passes so casings never notch the previous segment) ----
                     if (Nav.HasGuidance && Nav.Route != null && Nav.Route.Points != null && Nav.Route.Points.Length >= 2)
                     {
                         Vector2[] pts = Nav.Route.Points;
-                        Vector2 prevL = Vector2.zero;
-                        bool hasPrev = false;
-                        for (int i = 0; i < pts.Length; i++)
+                        for (int pass = 0; pass < 2; pass++)
                         {
-                            float dx = (pts[i].x - vpos.x) * ppm;
-                            float dy = -(pts[i].y - vpos.y) * ppm;
-                            Vector2 cur = new Vector2(half.x + dx * cosR - dy * sinR, half.y + dx * sinR + dy * cosR);
-                            if (hasPrev)
+                            float th = pass == 0 ? 7.4f : 4.2f;
+                            Color col = pass == 0 ? new Color(0.03f, 0.06f, 0.09f, 0.86f) : new Color(0.286f, 0.776f, 0.933f, 1f);
+                            Vector2 prevL = Vector2.zero;
+                            bool hasPrev = false;
+                            for (int i = 0; i < pts.Length; i++)
                             {
-                                // The already-driven part of the route fades away so the minimap stays clean.
-                                if (RouteSegPassed(Nav.Route, i, Nav.Progress))
+                                float dx = (pts[i].x - vpos.x) * ppm;
+                                float dy = -(pts[i].y - vpos.y) * ppm;
+                                Vector2 cur = new Vector2(half.x + dx * cosR - dy * sinR, half.y + dx * sinR + dy * cosR);
+                                if (hasPrev)
                                 {
-                                    prevL = cur;
-                                    continue;
+                                    if (!RouteSegPassed(Nav.Route, i, Nav.Progress)
+                                        && !((prevL.x < -10f || prevL.x > inner + 10f || prevL.y < -10f || prevL.y > inner + 10f)
+                                             && (cur.x < -10f || cur.x > inner + 10f || cur.y < -10f || cur.y > inner + 10f)))
+                                    {
+                                        DrawDotLine(prevL, cur, th, col, m_iconDisc);
+                                    }
                                 }
-                                if ((prevL.x < -24f || prevL.x > inner + 24f || prevL.y < -24f || prevL.y > inner + 24f)
-                                    && (cur.x < -24f || cur.x > inner + 24f || cur.y < -24f || cur.y > inner + 24f))
-                                {
-                                    prevL = cur;
-                                    continue;
-                                }
-                                DrawRotatedLine(prevL, cur, 8f, new Color(0.03f, 0.06f, 0.09f, 0.72f), m_texWhite);
-                                DrawRotatedLine(prevL, cur, 4.4f, new Color(0.42f, 0.80f, 1.0f, 0.98f), m_texWhite);
+                                prevL = cur;
+                                hasPrev = true;
                             }
-                            prevL = cur;
-                            hasPrev = true;
                         }
                     }
 
@@ -438,7 +548,7 @@ namespace CityHorizon
                         Vector2 dp = half + rel;
                         DrawDisc(dp + new Vector2(0f, 2f), 30f, new Color(0f, 0f, 0f, 0.38f), m_iconDisc);
                         Color oldPin = GUI.color;
-                        GUI.color = clamped ? new Color(0.98f, 0.73f, 0.34f, 0.72f) : m_cAmber;
+                        GUI.color = clamped ? new Color(0.898f, 0.647f, 0.294f, 0.72f) : m_cAmber;
                         float ps = clamped ? 20f : 27f;
                         GUI.DrawTexture(new Rect(dp.x - ps * 0.5f, dp.y - ps * 0.5f - 1f, ps, ps), m_iconPin, ScaleMode.StretchToFill, true);
                         GUI.color = oldPin;
@@ -446,31 +556,46 @@ namespace CityHorizon
 
                     // ---- vehicle arrow ----
                     Matrix4x4 savedArrow = GUI.matrix;
-                    if (!s.MinimapHeadingUp) GUIUtility.RotateAroundPivot(yaw, half);
+                    if (!s.MinimapHeadingUp) RotateGui(yaw, half, savedArrow, mapClip);
                     DrawDisc(half, 30f, new Color(0.03f, 0.05f, 0.075f, 0.72f), m_iconDisc);
                     Color oldArr = GUI.color;
-                    GUI.color = new Color(0.80f, 0.93f, 1.0f, 1f);
+                    GUI.color = new Color(0.964f, 0.988f, 1.0f, 1f);
                     GUI.DrawTexture(new Rect(half.x - 10f, half.y - 10f, 20f, 20f), m_iconNavArrow, ScaleMode.StretchToFill, true);
                     GUI.color = oldArr;
                     GUI.matrix = savedArrow;
+
+                    // ---- scale text (bottom-left, follows live zoom) ----
+                    float scaleDist = 80f / Mathf.Max(0.0001f, ppm);
+                    string scaleTxt;
+                    if (scaleDist >= 950f)
+                        scaleTxt = (Mathf.Round(scaleDist / 100f) / 10f).ToString("0.0", CultureInfo.InvariantCulture) + " km";
+                    else
+                        scaleTxt = Mathf.Max(50, Mathf.RoundToInt(scaleDist / 50f) * 50) + " m";
+                    Rect sr = new Rect(9f, inner - 22f, 92f, 14f);
+                    Color oldContent = GUI.contentColor;
+                    GUI.contentColor = new Color(0f, 0f, 0f, 0.55f);
+                    GUI.Label(new Rect(sr.x + 1f, sr.y + 1f, sr.width, sr.height), scaleTxt, m_scaleTxt);
+                    GUI.contentColor = Color.white;
+                    GUI.Label(sr, scaleTxt, m_scaleTxt);
+                    GUI.contentColor = oldContent;
                 }
                 finally
                 {
                     GUI.EndClip();
                 }
 
-                // ---- compass chip (top-right of minimap) ----
-                Rect nr = new Rect(ir.x + inner - 34f, ir.y + 9f, 26f, 26f);
-                Vector2 nc = new Vector2(nr.center.x, nr.center.y);
-                DrawDisc(nc, 28f, new Color(0.52f, 0.62f, 0.70f, 0.42f), m_iconDisc);
-                DrawDisc(nc, 25f, new Color(0.045f, 0.070f, 0.092f, 0.86f), m_iconDisc);
+                // ---- compass block (top-right of minimap) ----
+                Rect nr = new Rect(ir.x + inner - 6f - 26f, ir.y + 6f, 26f, 26f);
+                GUI.Box(nr, GUIContent.none, m_boxCompass);
+                Vector2 nc = new Vector2(nr.center.x, nr.center.y - 3f);
                 Matrix4x4 savedN = GUI.matrix;
-                if (s.MinimapHeadingUp) GUIUtility.RotateAroundPivot(-m_miniYaw, nc);
+                if (s.MinimapHeadingUp) RotateGui(-m_miniYaw, nc, savedN, Vector2.zero);
                 Color oldN = GUI.color;
-                GUI.color = new Color(0.76f, 0.89f, 0.96f, 1f);
-                GUI.DrawTexture(new Rect(nc.x - 7f, nc.y - 7f, 14f, 14f), m_iconNorth, ScaleMode.StretchToFill, true);
+                GUI.color = new Color(0.949f, 0.973f, 0.984f, 1f);
+                GUI.DrawTexture(new Rect(nc.x - 7f, nc.y - 7f, 14f, 14f), m_iconNorth, ScaleMode.ScaleToFit, true);
                 GUI.color = oldN;
                 GUI.matrix = savedN;
+                GUI.Label(new Rect(nr.x, nr.y + 14f, nr.width, 10f), "N", m_northLabel);
             }
             else
             {
@@ -478,24 +603,24 @@ namespace CityHorizon
                 string loadTxt = I18n.T("地图生成中 ", "Building map ") + Mathf.RoundToInt(Mathf.Clamp01(Nav.MapProgress) * 100f) + "%";
                 GUI.Label(new Rect(ir.x, ir.y + inner * 0.5f - 10f, inner, 20f), loadTxt, m_centerTiny);
             }
-            // ---- rounded corners mask (keeps the minimap a rounded square, not a square cut-out) ----
+            // ---- rounded corners mask + hairline frame ----
             GUI.Box(ir, GUIContent.none, m_mapCornerStyle);
             GUI.Box(new Rect(ir.x, ir.y, ir.width, ir.height), GUIContent.none, m_boxFrameLine);
+            GUI.color = oldCol;
         }
 
         private void DrawTurnCard(ModSettings s, float x, float bottom, float width)
         {
-            float hcard = 78f;
+            const float hcard = 62f;
             float y = bottom - hcard;
-            GUI.Box(new Rect(x - 9f, y - 7f, width + 18f, hcard + 20f), GUIContent.none, m_boxShadow);
-            GUI.Box(new Rect(x, y, width, hcard), GUIContent.none, m_boxWindow);
+            Color oldCol = GUI.color;
+            GUI.color = Color.white;
+            GUI.Box(new Rect(x - 8f, y - 5f, width + 16f, hcard + 14f), GUIContent.none, m_boxShadow);
+            GUI.Box(new Rect(x, y, width, hcard), GUIContent.none, m_boxHud);
 
-            // icon tile
-            Rect tile = new Rect(x + 12f, y + 12f, 54f, 54f);
-            GUI.Box(tile, GUIContent.none, m_boxDeep);
             Texture2D icon;
-            string line1, line2, line3;
-            Color tileTint = m_cAccentLight;
+            string line1, line2;
+            Color iconCol = m_cAmber;
             if (Nav.HasGuidance && Nav.Route != null)
             {
                 TurnKind kind = Nav.NextTurn.Kind;
@@ -504,43 +629,56 @@ namespace CityHorizon
                 if (kind == TurnKind.Arrive)
                 {
                     line1 = NavSystem.FormatDist(Nav.RemainingDistance);
-                    line2 = straightToDest ? TurnText(TurnKind.Continue) : TurnText(kind);
+                    line2 = straightToDest
+                        ? TurnText(TurnKind.Continue) + " · " + EtaText(Nav.EtaSeconds)
+                        : TurnText(kind);
                 }
                 else
                 {
                     line1 = TurnDistText(Nav.NextTurnDistance);
-                    line2 = TurnText(kind);
+                    line2 = TurnText(kind) + " · " + EtaText(Nav.EtaSeconds);
                 }
-                line3 = I18n.T("剩余 ", "Rem ") + NavSystem.FormatDist(Nav.RemainingDistance) + " · " + EtaText(Nav.EtaSeconds);
-                tileTint = (!straightToDest && kind == TurnKind.Arrive) ? m_cAmber : new Color(0.66f, 0.86f, 0.98f, 1f);
+                iconCol = m_cAmber;
             }
             else if (Nav.RouteFailed)
             {
                 icon = m_iconTurnArrive;
                 line1 = I18n.T("路线中断", "Route lost");
                 line2 = I18n.T("无法到达该目的地", "Destination unreachable");
-                line3 = I18n.T("道路不连通 · 自动重试中", "Not connected · retrying");
-                tileTint = new Color(0.96f, 0.62f, 0.48f, 1f);
+                iconCol = new Color(0.816f, 0.396f, 0.345f, 1f);
             }
             else
             {
                 icon = m_iconPin;
                 line1 = I18n.T("正在规划路线…", "Planning route…");
                 line2 = I18n.T("请稍候", "One moment");
-                line3 = I18n.T("", "");
-                tileTint = m_cAmber;
+                iconCol = m_cAmber;
             }
-            Color old = GUI.color;
-            GUI.color = tileTint;
-            float isz = icon == m_iconPin ? 26f : 36f;
-            GUI.DrawTexture(new Rect(tile.x + (tile.width - isz) * 0.5f, tile.y + (tile.height - isz) * 0.5f, isz, isz), icon, ScaleMode.StretchToFill, true);
-            GUI.color = old;
+            Color oc = GUI.color;
+            GUI.color = iconCol;
+            GUI.DrawTexture(new Rect(x + 14f, y + 17f, 28f, 28f), icon, ScaleMode.ScaleToFit, true);
+            GUI.color = oc;
 
-            float tx = x + 78f, tw = width - 90f;
-            GUI.Label(new Rect(tx, y + 8f, tw, 26f), line1, m_navDist);
-            GUI.Label(new Rect(tx, y + 35f, tw, 19f), line2, m_navTurn);
-            if (!string.IsNullOrEmpty(line3))
-                GUI.Label(new Rect(tx, y + 55f, tw, 16f), line3, m_navSub);
+            GUI.Label(new Rect(x + 56f, y + 6f, width - 66f, 25f), line1, m_navDist);
+            GUI.Label(new Rect(x + 56f, y + 30f, width - 66f, 18f), line2, m_navTurn);
+
+            // subtle route progress line
+            float pw = width - 28f;
+            if (pw > 4f)
+            {
+                Color pc = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, 0.12f);
+                GUI.DrawTexture(new Rect(x + 14f, y + hcard - 6f, pw, 2f), m_texWhite);
+                float frac = (Nav.HasGuidance && Nav.Route != null && Nav.Route.Length > 0.1f)
+                    ? Mathf.Clamp01(1f - Nav.RemainingDistance / Nav.Route.Length) : 0f;
+                if (frac > 0.003f)
+                {
+                    GUI.color = m_cAccent;
+                    GUI.DrawTexture(new Rect(x + 14f, y + hcard - 6f, Mathf.Max(2f, pw * frac), 2f), m_texWhite);
+                }
+                GUI.color = pc;
+            }
+            GUI.color = oldCol;
         }
 
         // =================================================================== full city map panel
@@ -550,41 +688,41 @@ namespace CityHorizon
             float pw = Mathf.Min(1020f, m_vw - 48f);
             float ph = Mathf.Min(760f, m_vh - 40f);
             float px = (m_vw - pw) * 0.5f, py = (m_vh - ph) * 0.5f;
-            GUI.Box(new Rect(px - 10f, py - 8f, pw + 20f, ph + 22f), GUIContent.none, m_boxShadow);
-            GUI.Box(new Rect(px, py, pw, ph), GUIContent.none, m_boxWindow);
+            if (WindowChrome(px, py, pw, ph, I18n.T("城市地图 · 导航", "City Map · Navigation")))
+            {
+                CloseMap();
+                return;
+            }
 
             string keyMap = GameKeys.Display(GameKeys.Get(s, GameAction.Map));
-            GUI.Label(new Rect(px + 28f, py + 12f, 560f, 34f), I18n.T("城市地图 · 导航", "City Map · Navigation"), m_title);
-            GUI.Label(new Rect(px + 30f, py + 46f, 660f, 20f),
-                I18n.T("点击道路设置目的地 · 滚轮缩放 · 左键拖拽平移 · 右键清除目的地", "Click a road to set a destination · scroll to zoom · drag to pan · RMB clears"), m_subtitle);
-            if (GUI.Button(new Rect(px + pw - 58f, py + 18f, 32f, 32f), "×", m_btnClose)) { CloseMap(); return; }
-            GUI.DrawTexture(new Rect(px + 28f, py + 76f, pw - 56f, 1f), m_texHairline);
-
+            float ix0 = px + 30f, ix1 = px + pw - 30f, iw = ix1 - ix0;
             float bodyY = py + 88f;
-            float bodyH = ph - 88f - 58f;
-            const float gap = 14f;
+            float fy = py + ph - 58f;
+            float bodyH = Mathf.Max(120f, fy - 14f - bodyY);
+
+            const float gap = 20f;
             float rightW = 252f;
-            float mapX = px + 28f;
-            float mapW = pw - 56f - rightW - gap;
-            Rect mapCard = new Rect(mapX, bodyY, mapW, bodyH);
-            Rect infoCard = new Rect(mapX + mapW + gap, bodyY, rightW, bodyH);
-            GUI.Box(mapCard, GUIContent.none, m_boxDeep);
-            GUI.Box(infoCard, GUIContent.none, m_boxDeep);
-            Rect canvas = new Rect(mapCard.x + 8f, mapCard.y + 8f, mapCard.width - 16f, mapCard.height - 16f);
+            float mapW = iw - rightW - gap;
+            Rect mapRect = new Rect(ix0, bodyY, mapW, bodyH);
+            Rect infoRect = new Rect(ix0 + mapW + gap, bodyY, rightW, bodyH);
+            GUI.Box(mapRect, GUIContent.none, m_boxDeep);
+            Rect canvas = new Rect(mapRect.x + 6f, mapRect.y + 6f, mapRect.width - 12f, mapRect.height - 12f);
             m_mapCanvasSize = new Vector2(canvas.width, canvas.height);
 
             HandleMapInput(s, canvas);
             DrawMapCanvas(s, canvas);
-            DrawMapInfo(s, infoCard, canvas);
+            DrawMapInfo(s, infoRect, canvas);
 
             // ---- footer ----
-            float fy = py + ph - 46f;
-            GUI.DrawTexture(new Rect(px + 28f, fy - 6f, pw - 56f, 1f), m_texHairline);
-            GUI.Label(new Rect(px + 30f, fy, pw - 360f, 32f),
+            Color oc = GUI.color;
+            GUI.color = Color.white;
+            GUI.DrawTexture(new Rect(ix0, fy, iw, 1f), m_texHairline);
+            GUI.color = oc;
+            GUI.Label(new Rect(ix0, fy, iw - 150f, 54f),
                 I18n.T("提示：右键点击地图可快速清除目的地 · " + keyMap + " / Esc 关闭地图", "Tip: right-click the map to clear · " + keyMap + " / Esc closes the map"), m_lblTiny);
             string closeLabel = I18n.T("关闭 (" + keyMap + ")", "Close (" + keyMap + ")");
-            float closeW = Mathf.Max(140f, m_btnAccent.CalcSize(new GUIContent(closeLabel)).x + 26f);
-            if (GUI.Button(new Rect(px + pw - 28f - closeW, fy - 1f, closeW, 32f), closeLabel, m_btnAccent))
+            float closeW = Mathf.Max(120f, m_btn.CalcSize(new GUIContent(closeLabel)).x + 28f);
+            if (GUI.Button(new Rect(ix1 - closeW, fy + 11f, closeW, 32f), closeLabel, m_btn))
             {
                 CloseMap();
                 return;
@@ -685,7 +823,9 @@ namespace CityHorizon
                         if (!m_mapDragged && d.sqrMagnitude > 16f) m_mapDragged = true;
                         if (m_mapDragged)
                         {
-                            m_mapCenter = ClampMapCenter(m_mapDragCenter - d / m_mapZoom);
+                            // Screen Y grows downward while map world Z grows upward: dragging the mouse up
+                            // must decrease the world centre so the map pans with the pointer.
+                            m_mapCenter = ClampMapCenter(m_mapDragCenter - new Vector2(d.x, -d.y) / m_mapZoom);
                         }
                         e.Use();
                     }
@@ -726,77 +866,84 @@ namespace CityHorizon
                     I18n.T("正在生成城市地图…", "Building city map…"), m_center);
                 GUI.Label(new Rect(canvas.x + 20f, canvas.y + canvas.height * 0.5f - 2f, canvas.width - 40f, 20f),
                     Mathf.RoundToInt(prog * 100f) + "%", m_centerTiny);
-                Rect bar = new Rect(canvas.center.x - 120f, canvas.y + canvas.height * 0.5f + 28f, 240f, 6f);
-                GUI.Box(bar, GUIContent.none, m_boxTrack);
-                GUI.color = new Color(0.56f, 0.83f, 0.95f, 1f);
-                GUI.DrawTexture(new Rect(bar.x + 3f, bar.y + 2f, Mathf.Max(0f, (bar.width - 6f) * prog), 2f), m_texWhite);
+                Rect bar = new Rect(canvas.center.x - 120f, canvas.y + canvas.height * 0.5f + 28f, 240f, 3f);
+                GUI.color = new Color(1f, 1f, 1f, 0.12f);
+                GUI.DrawTexture(bar, m_texWhite);
+                GUI.color = m_cAccent;
+                GUI.DrawTexture(new Rect(bar.x, bar.y, Mathf.Max(1f, bar.width * prog), bar.height), m_texWhite);
                 GUI.color = old;
                 return;
             }
 
             const float HALF = NavMap.WorldHalf;
             const float WS = NavMap.WorldSize;
+            float halfWc = canvas.width * 0.5f, halfHc = canvas.height * 0.5f;
 
             // ---- base texture (only the visible part of the world) ----
-            float halfW = canvas.width * 0.5f, halfH = canvas.height * 0.5f;
-            float wx0 = m_mapCenter.x - halfW / m_mapZoom, wx1 = m_mapCenter.x + halfW / m_mapZoom;
-            float wz0 = m_mapCenter.y - halfH / m_mapZoom, wz1 = m_mapCenter.y + halfH / m_mapZoom;
-            float cx0 = Mathf.Max(wx0, -HALF), cx1 = Mathf.Min(wx1, HALF);
-            float cz0 = Mathf.Max(wz0, -HALF), cz1 = Mathf.Min(wz1, HALF);
-            if (cx1 > cx0 && cz1 > cz0)
-            {
-                Rect dst = new Rect(canvas.center.x + (cx0 - m_mapCenter.x) * m_mapZoom,
-                                    canvas.center.y - (cz1 - m_mapCenter.y) * m_mapZoom,
-                                    (cx1 - cx0) * m_mapZoom, (cz1 - cz0) * m_mapZoom);
-                Rect uv = new Rect((cx0 + HALF) / WS, (cz0 + HALF) / WS, (cx1 - cx0) / WS, (cz1 - cz0) / WS);
-                GUI.color = Color.white;
-                GUI.DrawTextureWithTexCoords(dst, Nav.MapTexture, uv, true);
-                GUI.color = old;
-            }
-
             GUI.BeginClip(canvas);
             try
             {
-                float halfWc = canvas.width * 0.5f, halfHc = canvas.height * 0.5f;
-
-                // ---- route ----
-                if (Nav.HasGuidance && Nav.Route != null && Nav.Route.Points != null && Nav.Route.Points.Length >= 2)
+                float halfW = canvas.width * 0.5f, halfH = canvas.height * 0.5f;
+                float wx0 = m_mapCenter.x - halfW / m_mapZoom, wx1 = m_mapCenter.x + halfW / m_mapZoom;
+                float wz0 = m_mapCenter.y - halfH / m_mapZoom, wz1 = m_mapCenter.y + halfH / m_mapZoom;
+                float cx0 = Mathf.Max(wx0, -HALF), cx1 = Mathf.Min(wx1, HALF);
+                float cz0 = Mathf.Max(wz0, -HALF), cz1 = Mathf.Min(wz1, HALF);
+                if (cx1 > cx0 && cz1 > cz0)
                 {
-                    Vector2[] pts = Nav.Route.Points;
-                    Vector2 prevL = Vector2.zero;
-                    bool hasPrev = false;
-                    for (int i = 0; i < pts.Length; i++)
-                    {
-                        Vector2 cur = new Vector2(halfWc + (pts[i].x - m_mapCenter.x) * m_mapZoom,
-                                                  halfHc - (pts[i].y - m_mapCenter.y) * m_mapZoom);
-                        if (hasPrev)
-                        {
-                            if (RouteSegPassed(Nav.Route, i, Nav.Progress))
-                            {
-                                prevL = cur;
-                                continue;
-                            }
-                            if ((prevL.x < -30f || prevL.x > canvas.width + 30f || prevL.y < -30f || prevL.y > canvas.height + 30f)
-                                && (cur.x < -30f || cur.x > canvas.width + 30f || cur.y < -30f || cur.y > canvas.height + 30f))
-                            {
-                                prevL = cur;
-                                continue;
-                            }
-                            DrawRotatedLine(prevL, cur, 7.5f, new Color(0.025f, 0.05f, 0.075f, 0.78f), m_texWhite);
-                            DrawRotatedLine(prevL, cur, 4.6f, new Color(0.42f, 0.80f, 1.0f, 0.98f), m_texWhite);
-                        }
-                        prevL = cur;
-                        hasPrev = true;
-                    }
+                    Rect dst = new Rect(halfW + (cx0 - m_mapCenter.x) * m_mapZoom,
+                                        halfH - (cz1 - m_mapCenter.y) * m_mapZoom,
+                                        (cx1 - cx0) * m_mapZoom, (cz1 - cz0) * m_mapZoom);
+                    Rect uv = new Rect((cx0 + HALF) / WS, (cz0 + HALF) / WS, (cx1 - cx0) / WS, (cz1 - cz0) / WS);
+                    GUI.color = Color.white;
+                    GUI.DrawTextureWithTexCoords(dst, Nav.MapTexture, uv, true);
+                    GUI.color = old;
                 }
+            }
+            finally
+            {
+                GUI.EndClip();
+            }
 
+            // ---- route (drawn outside the clip with pre-clipped segments: rotating GUI.matrix
+            // inside a clip rotates the clip rect in Unity 5.6 and breaks the line into pieces) ----
+            if (Nav.HasGuidance && Nav.Route != null && Nav.Route.Points != null && Nav.Route.Points.Length >= 2)
+            {
+                Vector2[] pts = Nav.Route.Points;
+                Rect cr = new Rect(canvas.x, canvas.y, canvas.width, canvas.height);
+                Vector2 prevG = Vector2.zero;
+                bool hasPrev = false;
+                for (int i = 0; i < pts.Length; i++)
+                {
+                    Vector2 curG = new Vector2(canvas.x + halfWc + (pts[i].x - m_mapCenter.x) * m_mapZoom,
+                                               canvas.y + halfHc - (pts[i].y - m_mapCenter.y) * m_mapZoom);
+                    if (hasPrev)
+                    {
+                        if (!RouteSegPassed(Nav.Route, i, Nav.Progress))
+                        {
+                            Vector2 ca, cb;
+                            if (ClipSegmentRect(prevG, curG, cr, out ca, out cb))
+                            {
+                                DrawRotatedLine(ca, cb, 7.5f, new Color(0.025f, 0.05f, 0.075f, 0.82f), m_texWhite, Vector2.zero);
+                                DrawRotatedLine(ca, cb, 4.4f, new Color(0.286f, 0.776f, 0.933f, 1f), m_texWhite, Vector2.zero);
+                            }
+                        }
+                    }
+                    prevG = curG;
+                    hasPrev = true;
+                }
+            }
+
+            Vector2 mapClip = new Vector2(canvas.x, canvas.y);
+            GUI.BeginClip(canvas);
+            try
+            {
                 // ---- hovered road marker ----
                 if (m_mapHoverValid && !m_mapDragged)
                 {
                     Vector2 hp = new Vector2(halfWc + (m_mapHoverWorld.x - m_mapCenter.x) * m_mapZoom,
                                              halfHc - (m_mapHoverWorld.y - m_mapCenter.y) * m_mapZoom);
                     DrawDisc(hp, 22f, new Color(0f, 0f, 0f, 0.35f), m_iconDisc);
-                    DrawDisc(hp, 13f, new Color(0.50f, 0.86f, 1.0f, 0.95f), m_iconDisc);
+                    DrawDisc(hp, 13f, new Color(0.286f, 0.776f, 0.933f, 0.95f), m_iconDisc);
                     DrawDisc(hp, 6f, new Color(0.04f, 0.07f, 0.10f, 0.95f), m_iconDisc);
                 }
 
@@ -820,10 +967,10 @@ namespace CityHorizon
                     Vector2 vp = new Vector2(halfWc + (Nav.VehiclePos.x - m_mapCenter.x) * m_mapZoom,
                                              halfHc - (Nav.VehiclePos.y - m_mapCenter.y) * m_mapZoom);
                     Matrix4x4 savedA = GUI.matrix;
-                    GUIUtility.RotateAroundPivot(Nav.VehicleYaw, vp);
+                    RotateGui(Nav.VehicleYaw, vp, savedA, mapClip);
                     DrawDisc(vp, 32f, new Color(0.035f, 0.065f, 0.095f, 0.88f), m_iconDisc);
                     Color oa = GUI.color;
-                    GUI.color = new Color(0.82f, 0.94f, 1.0f, 1f);
+                    GUI.color = new Color(0.964f, 0.988f, 1.0f, 1f);
                     GUI.DrawTexture(new Rect(vp.x - 10f, vp.y - 10f, 20f, 20f), m_iconNavArrow, ScaleMode.StretchToFill, true);
                     GUI.color = oa;
                     GUI.matrix = savedA;
@@ -874,74 +1021,85 @@ namespace CityHorizon
             y += 19f;
         }
 
-        private void DrawMapInfo(ModSettings s, Rect card, Rect canvas)
+        private float MapSideSection(float x, float y, float w, string title)
         {
-            float x = card.x + 16f;
-            float w = card.width - 32f;
-            float y = card.y + 12f;
+            Color old = GUI.color;
+            GUI.color = Color.white;
+            GUI.DrawTexture(new Rect(x, y + 4f, 3f, 12f), m_texAccent);
+            GUI.color = old;
+            GUI.Label(new Rect(x + 12f, y, w - 12f, 20f), title, m_section);
+            return y + 28f;
+        }
 
-            GUI.Label(new Rect(x, y, w, 16f), I18n.T("导航", "NAVIGATION"), m_section);
-            y += 21f;
+        private void DrawMapInfo(ModSettings s, Rect area, Rect canvas)
+        {
+            float x = area.x;
+            float w = area.width;
+            float y = area.y;
+
+            y = MapSideSection(x, y, w, I18n.T("导航", "NAVIGATION"));
 
             if (Nav != null && Nav.HasDestination)
             {
                 if (Nav.HasGuidance && Nav.Route != null)
                 {
-                    GUI.Label(new Rect(x, y, w, 36f), NavSystem.FormatDist(Nav.RemainingDistance), m_mapStat);
-                    y += 37f;
+                    GUI.Label(new Rect(x, y, w, 34f), NavSystem.FormatDist(Nav.RemainingDistance), m_mapStat);
+                    y += 35f;
                     GUI.Label(new Rect(x, y, w, 18f), I18n.T("预计 ", "ETA ") + EtaText(Nav.EtaSeconds) + I18n.T(" · 全程 ", " · total ") + NavSystem.FormatDist(Nav.Route.Length), m_lblSmall);
-                    y += 23f;
+                    y += 24f;
 
                     Rect chip = new Rect(x, y, w, 42f);
                     GUI.Box(chip, GUIContent.none, m_boxChip);
                     bool straightToDest = Nav.NextTurn.Kind == TurnKind.Arrive && Nav.RemainingDistance > 40f;
                     TurnKind chipKind = straightToDest ? TurnKind.Continue : Nav.NextTurn.Kind;
                     Color oc = GUI.color;
-                    GUI.color = chipKind == TurnKind.Arrive ? m_cAmber : new Color(0.66f, 0.86f, 0.98f, 1f);
-                    GUI.DrawTexture(new Rect(chip.x + 9f, chip.y + 9f, 24f, 24f), TurnTex(chipKind), ScaleMode.StretchToFill, true);
+                    GUI.color = m_cAmber;
+                    GUI.DrawTexture(new Rect(chip.x + 10f, chip.y + 9f, 24f, 24f), TurnTex(chipKind), ScaleMode.ScaleToFit, true);
                     GUI.color = oc;
                     string nextLbl;
                     if (chipKind == TurnKind.Arrive) nextLbl = TurnText(TurnKind.Arrive);
-                    else if (straightToDest) nextLbl = I18n.T("直行至目的地", "Go straight to destination");
+                    else if (straightToDest) nextLbl = I18n.T("直行至目的地", "Go straight to destination") + " · " + TurnDistText(Nav.NextTurnDistance);
                     else nextLbl = TurnText(Nav.NextTurn.Kind) + " · " + TurnDistText(Nav.NextTurnDistance);
-                    GUI.Label(new Rect(chip.x + 40f, chip.y, chip.width - 46f, chip.height), nextLbl, m_lblSmall);
-                    y += 50f;
+                    GUI.Label(new Rect(chip.x + 42f, chip.y, chip.width - 50f, chip.height), nextLbl, m_lblSmall);
+                    y += 52f;
                 }
                 else if (Nav.RouteFailed)
                 {
-                    Color oc = GUI.color;
-                    GUI.contentColor = new Color(0.97f, 0.68f, 0.52f, 1f);
-                    GUI.Label(new Rect(x, y, w, 48f), I18n.T("无法到达该目的地", "Destination unreachable"), m_mapBig);
+                    Color oc = GUI.contentColor;
+                    GUI.contentColor = new Color(0.816f, 0.396f, 0.345f, 1f);
+                    GUI.Label(new Rect(x, y, w, 24f), I18n.T("无法到达该目的地", "Destination unreachable"), m_mapBig);
                     GUI.contentColor = oc;
-                    y += 34f;
-                    GUI.Label(new Rect(x, y, w, 32f), I18n.T("道路不连通或方向受限，已自动重试中。", "Roads are not connected or direction-restricted; retrying."), m_mapBodyDim);
-                    y += 38f;
+                    y += 30f;
+                    GUI.Label(new Rect(x, y, w, 48f), I18n.T("道路不连通或方向受限，已自动重试中。", "Roads are not connected or direction-restricted; retrying."), m_mapBodyDim);
+                    y += 54f;
                 }
                 else
                 {
                     string t1 = Nav.HasVehicle ? I18n.T("正在规划路线…", "Planning route…") : I18n.T("尚未开始驾驶", "Not driving yet");
                     string t2 = Nav.HasVehicle ? I18n.T("路网正在生成或更新，请稍候。", "Network is updating, one moment.") : I18n.T("进入驾驶后会自动规划路线并开始导航。", "Route is planned automatically when you start driving.");
                     GUI.Label(new Rect(x, y, w, 24f), t1, m_mapBig);
-                    y += 26f;
-                    GUI.Label(new Rect(x, y, w, 32f), t2, m_mapBodyDim);
-                    y += 36f;
+                    y += 30f;
+                    GUI.Label(new Rect(x, y, w, 42f), t2, m_mapBodyDim);
+                    y += 48f;
                 }
-                if (GUI.Button(new Rect(x, y, w, 30f), I18n.T("清除目的地", "Clear destination"), m_btnOutlineSmall))
+                if (GUI.Button(new Rect(x, y, w, 32f), I18n.T("清除目的地", "Clear destination"), m_btnOutlineSmall))
                     Nav.ClearDestination(true);
-                y += 40f;
+                y += 44f;
             }
             else
             {
-                GUI.Label(new Rect(x, y, w, 40f), I18n.T("点击地图上的道路，设为导航目的地。", "Click any road on the map to set a destination."), m_mapBody);
-                y += 42f;
-                GUI.Label(new Rect(x, y, w, 32f), I18n.T("点击道路中心线附近可精确选取；可随时在驾驶中打开此地图。", "Click near a road centreline to pick it. Open this map anytime while driving."), m_mapBodyDim);
-                y += 40f;
+                GUI.Label(new Rect(x, y, w, 44f), I18n.T("点击地图上的道路，设为导航目的地。", "Click any road on the map to set a destination."), m_mapBody);
+                y += 48f;
+                GUI.Label(new Rect(x, y, w, 40f), I18n.T("点击道路中心线附近可精确选取；可随时在驾驶中打开此地图。", "Click near a road centreline to pick it. Open this map anytime while driving."), m_mapBodyDim);
+                y += 46f;
             }
 
+            Color lc = GUI.color;
+            GUI.color = Color.white;
             GUI.DrawTexture(new Rect(x, y, w, 1f), m_texHairline);
-            y += 10f;
-            GUI.Label(new Rect(x, y, w, 16f), I18n.T("地图控制", "MAP CONTROLS"), m_section);
-            y += 22f;
+            GUI.color = lc;
+            y += 14f;
+            y = MapSideSection(x, y, w, I18n.T("地图控制", "MAP CONTROLS"));
 
             float bw = Mathf.Floor((w - 6f) * 0.5f);
             if (GUI.Button(new Rect(x, y, bw, 30f), I18n.T("回到车辆", "Center car"), m_btnSmall))
@@ -973,21 +1131,22 @@ namespace CityHorizon
             if (newM != oldM) { s.MinimapEnabled = newM; s.Dirty = true; }
             y += 32f;
 
+            GUI.color = Color.white;
             GUI.DrawTexture(new Rect(x, y, w, 1f), m_texHairline);
-            y += 10f;
-            GUI.Label(new Rect(x, y, w, 16f), I18n.T("图例", "LEGEND"), m_section);
-            y += 21f;
+            GUI.color = lc;
+            y += 14f;
+            y = MapSideSection(x, y, w, I18n.T("图例", "LEGEND"));
 
             LegendRow(x, ref y, new Color(0.86f, 0.91f, 0.95f, 1f), I18n.T("高速公路", "Highway"), 0);
             LegendRow(x, ref y, new Color(0.64f, 0.73f, 0.79f, 1f), I18n.T("主干道", "Arterial road"), 0);
             LegendRow(x, ref y, new Color(0.44f, 0.52f, 0.58f, 1f), I18n.T("次干道与支路", "Local street"), 0);
             LegendRow(x, ref y, new Color(0.27f, 0.34f, 0.40f, 1f), I18n.T("步行路径", "Pedestrian path"), 0);
-            LegendRow(x, ref y, new Color(0.42f, 0.80f, 1.0f, 1f), I18n.T("导航路线", "Route"), 3);
+            LegendRow(x, ref y, new Color(0.286f, 0.776f, 0.933f, 1f), I18n.T("导航路线", "Route"), 3);
             LegendRow(x, ref y, m_cAmber, I18n.T("目的地", "Destination"), 1);
-            LegendRow(x, ref y, new Color(0.82f, 0.94f, 1.0f, 1f), I18n.T("你的车辆", "Your vehicle"), 2);
+            LegendRow(x, ref y, new Color(0.964f, 0.988f, 1.0f, 1f), I18n.T("你的车辆", "Your vehicle"), 2);
             y += 4f;
 
-            // road network stats / build progress at the bottom of the card
+            // road network stats / build progress at the bottom of the sidebar
             string stat;
             if (Nav != null && Nav.Map != null)
             {
@@ -1000,7 +1159,7 @@ namespace CityHorizon
             {
                 stat = I18n.T("正在读取城市路网…", "Reading road network…");
             }
-            GUI.Label(new Rect(x, card.y + card.height - 24f, w, 16f), stat, m_lblTiny);
+            GUI.Label(new Rect(x, area.y + area.height - 20f, w, 16f), stat, m_lblTiny);
         }
     }
 }

@@ -19,14 +19,14 @@ namespace CityHorizon
     public class GuideRenderer
     {
         // ---- look ----
-        private const float Lift = 0.12f;              // metres above the lane surface
-        private const float RibbonHalfWidth = 0.32f;   // 0.64 m wide soft band
+        private const float Lift = 0.07f;              // metres above the rendered road surface
+        private const float RibbonHalfWidth = 0.42f;   // 0.84 m wide soft band
         private const float ChevronSpacing = 6.6f;     // metres between flowing chevrons
         private const float ChevronFlowSpeed = 4.6f;   // metres / second
-        private const float ChevronHalfWidth = 0.72f;
-        private const float ChevronHalfLength = 0.78f;
-        private const float StartOffset = 4.0f;        // ribbon starts this far ahead of the car
-        private const float FadeInLen = 6.5f;
+        private const float ChevronHalfWidth = 0.86f;
+        private const float ChevronHalfLength = 0.88f;
+        private const float StartOffset = 2.6f;        // ribbon starts this far ahead of the car
+        private const float FadeInLen = 4.5f;
         private const float FadeOutLen = 17f;
         private const float TurnZoneBefore = 30f;      // amber ramps in over the last 30 m before a turn
         private const float TurnZoneAfter = 6f;
@@ -95,8 +95,8 @@ namespace CityHorizon
 
             if (!visible || s == null || !s.GuidelineEnabled || nav == null || !nav.HasGuidance) return;
             NavRoute route = nav.Route;
-            if (route == null || route.Points == null || route.Path3 == null || route.Cum == null) return;
-            if (route.Points.Length < 2 || route.Path3.Length != route.Points.Length || route.Cum.Length != route.Path3.Length) return;
+            if (route == null || route.Path3 == null || route.Cum3 == null) return;
+            if (route.Path3.Length < 2 || route.Cum3.Length != route.Path3.Length) return;
 
             try
             {
@@ -128,6 +128,7 @@ namespace CityHorizon
                         m_curveLen = ResampleCurve();
                         if (m_curveLen > 2f)
                         {
+                            ConformCurveToSurface(route);
                             float vis = opacity * offFade;
                             BuildRibbon(startD, vis);
                             if (s.GuidelineChevrons) BuildChevrons(startD, vis);
@@ -160,16 +161,16 @@ namespace CityHorizon
         private static Vector3 SamplePath(NavRoute r, float dist)
         {
             int n = r.Path3.Length;
-            if (n == 1 || dist <= r.Cum[0]) return r.Path3[0];
-            if (dist >= r.Cum[n - 1]) return r.Path3[n - 1];
+            if (n == 1 || dist <= r.Cum3[0]) return r.Path3[0];
+            if (dist >= r.Cum3[n - 1]) return r.Path3[n - 1];
             int lo = 1, hi = n - 1;
             while (lo < hi)
             {
                 int mid = (lo + hi) >> 1;
-                if (r.Cum[mid] < dist) lo = mid + 1; else hi = mid;
+                if (r.Cum3[mid] < dist) lo = mid + 1; else hi = mid;
             }
-            float seg = r.Cum[lo] - r.Cum[lo - 1];
-            float t = seg > 0.00001f ? Mathf.Clamp01((dist - r.Cum[lo - 1]) / seg) : 0f;
+            float seg = r.Cum3[lo] - r.Cum3[lo - 1];
+            float t = seg > 0.00001f ? Mathf.Clamp01((dist - r.Cum3[lo - 1]) / seg) : 0f;
             return Vector3.Lerp(r.Path3[lo - 1], r.Path3[lo], t);
         }
 
@@ -180,7 +181,7 @@ namespace CityHorizon
             int n = r.Path3.Length;
             for (int i = 1; i < n - 1; i++)
             {
-                float c = r.Cum[i];
+                float c = r.Cum3[i];
                 if (c > startD + 0.12f && c < endD - 0.12f) m_ctrl.Add(r.Path3[i]);
             }
             m_ctrl.Add(SamplePath(r, endD));
@@ -246,6 +247,42 @@ namespace CityHorizon
                 if (nextS > total) nextS = total;
             }
             return m_sampleDist[m_sampleDist.Count - 1];
+        }
+
+        /// <summary>
+        /// Samples the real rendered road surface height under every resampled point. The route's
+        /// 3D samples are ~16 m apart, so on crests/dips linear interpolation dips below the road
+        /// and the ribbon gets depth-occluded midway. Per-sample conforming keeps the whole strip
+        /// just above the asphalt.
+        /// </summary>
+        private void ConformCurveToSurface(NavRoute r)
+        {
+            if (r == null || r.SegIds == null) return;
+            int pn = r.Path3.Length;
+            if (pn == 0 || r.SegIds.Length != pn) return;
+            int n = m_samples.Count;
+            int pi = 0;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 s = m_samples[i];
+                int lo = pi > 0 ? pi - 1 : 0;
+                int hi = Mathf.Min(pn - 1, pi + 10);
+                float best = float.MaxValue;
+                int bi = pi;
+                for (int j = lo; j <= hi; j++)
+                {
+                    Vector3 q = r.Path3[j];
+                    float dx = q.x - s.x, dz = q.z - s.z;
+                    float d2 = dx * dx + dz * dz;
+                    if (d2 < best) { best = d2; bi = j; }
+                }
+                pi = bi;
+                ushort sid = r.SegIds[bi];
+                if (sid == 0) continue; // junction connector: keep interpolated height
+                float sy;
+                if (RoadSurface.TrySampleY(sid, s.x, s.z, s.y, s.y + 1.6f, s.y - 1.6f, out sy))
+                    m_samples[i] = new Vector3(s.x, sy, s.z);
+            }
         }
 
         private Vector3 TangentAt(int i)
@@ -436,8 +473,8 @@ namespace CityHorizon
             m_duv.Add(new Vector2(u1, 0f));
             m_duv.Add(new Vector2(u1, 1f));
             m_duv.Add(new Vector2(u0, 1f));
-            m_dt.Add(b); m_dt.Add(b + 1); m_dt.Add(b + 2);
-            m_dt.Add(b); m_dt.Add(b + 2); m_dt.Add(b + 3);
+            m_dt.Add(b); m_dt.Add(b + 2); m_dt.Add(b + 1);
+            m_dt.Add(b); m_dt.Add(b + 3); m_dt.Add(b + 2);
         }
 
         // =================================================================== mesh + material setup

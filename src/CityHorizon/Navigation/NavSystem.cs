@@ -261,6 +261,12 @@ namespace CityHorizon
                 + " in " + LastBuildMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms");
         }
 
+        public bool SampleMinimap(Color32[] dst, int outSize, Vector2 center, float viewMeters, float yawDeg)
+        {
+            if (m_builder == null) return false;
+            return m_builder.SampleMinimap(dst, outSize, center.x, center.y, viewMeters, yawDeg);
+        }
+
         // =================================================================== navigation logic
         private void UpdateNavigation(float dt)
         {

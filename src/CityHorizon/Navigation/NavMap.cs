@@ -20,6 +20,7 @@ namespace CityHorizon
     public class NavEdge
     {
         public int Index;
+        public ushort SegId;
         public ushort StartNode, EndNode;
         public Vector2[] Pts;      // oriented start node -> end node, world XZ
         public Vector3[] Pts3;     // centreline in 3D (x, road height, z), aligned with Pts
@@ -33,6 +34,7 @@ namespace CityHorizon
         public bool AllowB;        // end -> start is drivable
         public float Speed;        // effective speed used for routing & ETA (m/s)
         public int Tier;           // 0 local road, 1 arterial, 2 highway, 3 pedestrian / path
+        public Vector2 StartPos, EndPos; // node centres; Pts[] starts/ends at the node boundary, so the map joins these to close junctions
         public int ArcF = -1;      // arc index travelling StartNode -> EndNode
         public int ArcB = -1;      // arc index travelling EndNode -> StartNode
     }
@@ -259,8 +261,13 @@ namespace CityHorizon
 
                     NavEdge edge = new NavEdge();
                     edge.Index = edges.Count;
+                    edge.SegId = (ushort)id;
                     edge.StartNode = seg.m_startNode;
                     edge.EndNode = seg.m_endNode;
+                    Vector3 sn = netNodes[seg.m_startNode].m_position;
+                    Vector3 en = netNodes[seg.m_endNode].m_position;
+                    edge.StartPos = new Vector2(sn.x, sn.z);
+                    edge.EndPos = new Vector2(en.x, en.z);
                     edge.Pts = pts;
                     edge.Pts3 = pts3;
                     edge.LaneF = laneF;

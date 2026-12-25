@@ -117,6 +117,54 @@ namespace CityHorizon
             return t;
         }
 
+        /// <summary>
+        /// CPU-samples a rotated minimap crop straight from the finished map pixels.
+        /// Drawing the 4096 map with a rotated IMGUI matrix would also rotate the clip rect and
+        /// let the minimap spill over the world, so the minimap gets its own small upright texture.
+        /// Row 0 of the output is the bottom (south when yaw = 0).
+        /// </summary>
+        public bool SampleMinimap(Color32[] dst, int outSize, float centerX, float centerZ, float viewMeters, float yawDeg)
+        {
+            if (m_px == null || m_px.Length != Size * Size) return false;
+            if (dst == null || dst.Length < outSize * outSize) return false;
+            float ppm = outSize / Mathf.Max(1f, viewMeters);
+            float half = outSize * 0.5f;
+            float a = yawDeg * Mathf.Deg2Rad;
+            float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+            float invTexel = 1f / TEXEL;
+            float lim = Size - 1.001f;
+            for (int y = 0; y < outSize; y++)
+            {
+                float dy = (y + 0.5f - half) / ppm;
+                int row = y * outSize;
+                for (int x = 0; x < outSize; x++)
+                {
+                    float dx = (x + 0.5f - half) / ppm;
+                    float wx = centerX + dx * ca + dy * sa;
+                    float wz = centerZ - dx * sa + dy * ca;
+                    float fx = (wx + HALF) * invTexel - 0.5f;
+                    float fy = (wz + HALF) * invTexel - 0.5f;
+                    if (fx < 0f) fx = 0f; else if (fx > lim) fx = lim;
+                    if (fy < 0f) fy = 0f; else if (fy > lim) fy = lim;
+                    int x0 = (int)fx, y0 = (int)fy;
+                    int x1 = x0 + 1 < Size ? x0 + 1 : Size - 1;
+                    int y1 = y0 + 1 < Size ? y0 + 1 : Size - 1;
+                    float tx = fx - x0, ty = fy - y0;
+                    int i00 = y0 * Size + x0, i10 = y0 * Size + x1;
+                    int i01 = y1 * Size + x0, i11 = y1 * Size + x1;
+                    Color32 c00 = m_px[i00], c10 = m_px[i10], c01 = m_px[i01], c11 = m_px[i11];
+                    float w00 = (1f - tx) * (1f - ty), w10 = tx * (1f - ty);
+                    float w01 = (1f - tx) * ty, w11 = tx * ty;
+                    dst[row + x] = new Color32(
+                        (byte)(c00.r * w00 + c10.r * w10 + c01.r * w01 + c11.r * w11 + 0.5f),
+                        (byte)(c00.g * w00 + c10.g * w10 + c01.g * w01 + c11.g * w11 + 0.5f),
+                        (byte)(c00.b * w00 + c10.b * w10 + c01.b * w01 + c11.b * w11 + 0.5f),
+                        255);
+                }
+            }
+            return true;
+        }
+
         public void Dispose()
         {
             m_px = null;
@@ -428,6 +476,11 @@ namespace CityHorizon
                     Color32 col = TierColor[Mathf.Clamp(e.Tier, 0, 3)];
                     DrawCapsule(ca, cb, da, db, baseW * 0.5f, col, e.Tier == 3 ? 0.82f : 1f);
                 }
+                // NetSegment beziers stop at the node boundary (the midpoint between the node's left/right
+                // corners), so every segment used to end a few metres short of an intersection and the
+                // map looked like a pile of dashes. Bridge each end to the node centre to close junctions.
+                if (k == 0) DrawNodeLink(e.Pts[0], e.StartPos, e, baseW, casing);
+                if (k == n - 2) DrawNodeLink(e.Pts[n - 1], e.EndPos, e, baseW, casing);
                 m_segCursor++;
             }
             if (m_edgeCursor >= edges.Length)
@@ -447,6 +500,27 @@ namespace CityHorizon
                 return;
             }
             m_progress = 0.68f + (casing ? 0.08f : 0.16f) * Mathf.Clamp01(m_edgeCursor / (float)Mathf.Max(1, edges.Length));
+        }
+
+        /// <summary>Draws the short stub between a segment's node-boundary endpoint and the node centre.</summary>
+        private void DrawNodeLink(Vector2 end, Vector2 node, NavEdge e, float baseW, bool casing)
+        {
+            float wx = node.x - end.x, wz = node.y - end.y;
+            if (wx * wx + wz * wz < 0.04f) return;
+            float ax = ((end.x + HALF) / TEXEL) - 0.5f;
+            float ay = ((end.y + HALF) / TEXEL) - 0.5f;
+            float bx = ((node.x + HALF) / TEXEL) - 0.5f;
+            float by = ((node.y + HALF) / TEXEL) - 0.5f;
+            if (casing)
+            {
+                if (e.Tier < 3)
+                    DrawCapsule(ax, ay, bx, by, baseW * 0.5f + 1.05f, new Color32(8, 13, 18, 255), 0.92f);
+            }
+            else
+            {
+                Color32 col = TierColor[Mathf.Clamp(e.Tier, 0, 3)];
+                DrawCapsule(ax, ay, bx, by, baseW * 0.5f, col, e.Tier == 3 ? 0.82f : 1f);
+            }
         }
 
         private void DrawCapsule(float ax, float ay, float bx, float by, float radius, Color32 col, float alpha)

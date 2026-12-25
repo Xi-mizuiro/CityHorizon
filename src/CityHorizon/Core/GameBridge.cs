@@ -1483,8 +1483,12 @@ namespace CityHorizon
                 }
                 else
                 {
+                    // Follow the lane's real travel direction. Snapping the heading to the camera
+                    // forward used to drop cars into the nearest lane facing against traffic (wrong
+                    // side of a divided road), which made the navigation guide start on the opposite
+                    // carriageway and look like it was running away from the car. Q/E still rotates
+                    // the heading afterwards when a custom direction is wanted.
                     t.Normalize();
-                    if (Vector3.Dot(t, pref) < 0f) t = -t;
                     dir = t;
                 }
                 return true;
