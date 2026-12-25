@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src="docs/icon.png" width="108" alt="City Horizon icon">
-
 # City Horizon · 城市地平线
 
 **在《城市：天际线 1》里，开你自己的车。**
