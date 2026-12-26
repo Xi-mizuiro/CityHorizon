@@ -74,6 +74,7 @@ namespace CityHorizon
         public bool MinimapHeadingUp = true;   // default: car-up rotating minimap
         public bool MinimapAutoZoom = true;    // pull the minimap out at speed
         public bool MapShowBuildings = true;   // vector building footprints on the full map (fade out when zoomed far)
+        public bool MapColorBuildings = true;  // colour footprints by building type (off = neutral slate)
         public float MinimapScale = 1.0f;      // 0.8 .. 1.4
 
         // ---- 3D route guide ----
@@ -305,6 +306,7 @@ namespace CityHorizon
             MinimapHeadingUp = d.MinimapHeadingUp;
             MinimapAutoZoom = d.MinimapAutoZoom;
             MapShowBuildings = d.MapShowBuildings;
+            MapColorBuildings = d.MapColorBuildings;
             MinimapScale = d.MinimapScale;
             GuidelineEnabled = d.GuidelineEnabled;
             GuidelineChevrons = d.GuidelineChevrons;

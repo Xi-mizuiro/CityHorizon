@@ -137,6 +137,7 @@ namespace CityHorizon
         private Color32[] m_bldPx;
         private int m_bldW, m_bldH;
         private bool m_bldValid;
+        private bool m_bldColored = true;              // cached layer used the per-type palette
         private int m_bldSnapVer = -1;
         private int m_bldMapVer = -1;
         private Vector2 m_bldCenter;
@@ -1232,13 +1233,14 @@ namespace CityHorizon
                 int bth = Mathf.Max(1, Mathf.CeilToInt(bCoverH * bScale));
                 bool hasCache = m_bldValid && m_bldTex != null;
                 bool cacheFresh = hasCache
+                    && m_bldColored == s.MapColorBuildings
                     && m_bldSnapVer == m_bSnapVer && m_bldMapVer == Nav.MapVersion
                     && m_bldZoom == m_mapZoom && m_bldPhys == bPhys
                     && m_bldCanvasW == bCoverW && m_bldCanvasH == bCoverH;
                 bool covers = cacheFresh && LayerCoversViewport(m_bldCenter, m_bldZoom, bCoverW, bCoverH, canvas);
                 if (!covers && (viewSettled || !hasCache))
                 {
-                    RebuildBuildingLayer(btw, bth, bPhys, bCoverW, bCoverH);
+                    RebuildBuildingLayer(btw, bth, bPhys, bCoverW, bCoverH, s.MapColorBuildings);
                     rebuiltBuilding = true;
                 }
                 if (m_bldValid && m_bldTex != null)
@@ -1744,7 +1746,7 @@ namespace CityHorizon
         /// visited. The cached texture is reused across pans via <see cref="DrawCachedLayer"/> and
         /// rebuilt at full resolution once the view settles.
         /// </summary>
-        private void RebuildBuildingLayer(int tw, int th, float phys, float coverW, float coverH)
+        private void RebuildBuildingLayer(int tw, int th, float phys, float coverW, float coverH, bool colored)
         {
             int n = tw * th;
             if (m_bldPx == null || m_bldPx.Length != n) m_bldPx = new Color32[n];
@@ -1755,8 +1757,9 @@ namespace CityHorizon
             for (int k = 0; k < m_bFootCount; k++)
             {
                 BuildingFoot f = m_bFoot[k];
-                Color32 fill = BuildingFills[(int)f.kind];
-                Color32 line = BuildingLines[(int)f.kind];
+                int kindIdx = colored ? (int)f.kind : (int)BuildingKind.Other;
+                Color32 fill = BuildingFills[kindIdx];
+                Color32 line = BuildingLines[kindIdx];
                 float cx = f.x * phys + offX;
                 float cy = f.z * phys + offY;
                 float hw = f.hw * phys;
@@ -1827,6 +1830,7 @@ namespace CityHorizon
             m_bldTex.SetPixels32(m_bldPx);
             m_bldTex.Apply(false, false);
             m_bldValid = true;
+            m_bldColored = colored;
             m_bldSnapVer = m_bSnapVer;
             m_bldMapVer = Nav.MapVersion;
             m_bldW = tw;
@@ -2065,6 +2069,13 @@ namespace CityHorizon
             bool newB = CheckBox(new Rect(x, y, w, 26f), s.MapShowBuildings, I18n.T("显示建筑轮廓", "Building footprints"));
             if (newB != oldB) { s.MapShowBuildings = newB; s.Dirty = true; }
             y += 27f;
+            if (s.MapShowBuildings)
+            {
+                bool oldCol = s.MapColorBuildings;
+                bool newCol = CheckBox(new Rect(x + 12f, y, w - 12f, 26f), s.MapColorBuildings, I18n.T("建筑按类型着色", "Colour buildings by type"));
+                if (newCol != oldCol) { s.MapColorBuildings = newCol; s.Dirty = true; }
+                y += 27f;
+            }
             bool oldH = s.MinimapHeadingUp;
             bool newH = CheckBox(new Rect(x, y, w, 26f), s.MinimapHeadingUp, I18n.T("小地图车头朝上", "Minimap heading up"));
             if (newH != oldH) { s.MinimapHeadingUp = newH; s.Dirty = true; }

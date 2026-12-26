@@ -2011,7 +2011,15 @@ namespace CityHorizon
                     bool oldB = s.MapShowBuildings;
                     bool newB = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.MapShowBuildings, I18n.T("显示建筑轮廓（关闭后地图更简洁）", "Show building footprints (cleaner map when off)"));
                     if (newB != oldB) { s.MapShowBuildings = newB; s.Dirty = true; }
-                    y += 36f;
+                    y += 34f;
+                    if (s.MapShowBuildings)
+                    {
+                        bool oldCol = s.MapColorBuildings;
+                        bool newCol = CheckBox(new Rect(32f, y + 2f, rowW - 32f, 28f), s.MapColorBuildings, I18n.T("按建筑类型着色（关闭后统一为中性蓝灰）", "Colour buildings by type (off = neutral slate)"));
+                        if (newCol != oldCol) { s.MapColorBuildings = newCol; s.Dirty = true; }
+                        y += 34f;
+                    }
+                    y += 2f;
                     string note = I18n.T("快捷操作：按 " + GameKeys.Display(GameKeys.Get(s, GameAction.Map)) + " 打开 / 关闭城市地图（驾驶时打开会自动刹停）；左键点击道路设为目的地；滚轮缩放、中键拖拽平移、右键清除目的地。偏离路线约 30 米会自动重算，接近目的地自动结束导航。",
                         "Shortcuts: " + GameKeys.Display(GameKeys.Get(s, GameAction.Map)) + " opens / closes the city map (the car brakes automatically while open). Left-click a road to set the destination; scroll to zoom, middle-drag to pan, right-click to clear. Deviating ~30 m reroutes automatically; arriving ends guidance.");
                     float noteH = Mathf.Max(20f, m_noteSmall.CalcHeight(new GUIContent(note), rowW - 26f));
