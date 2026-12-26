@@ -41,6 +41,17 @@ namespace CityHorizon
         private const float MapFsButtonSize = 34f;
         private const float MapFsButtonInset = 12f;
 
+        // Turn card motion cache (lets the card slide/fade out after the destination is cleared)
+        private SmoothVal m_turnCardAnim;
+        private SmoothVal m_turnCardSlide;
+        private Texture2D m_turnIcon;
+        private string m_turnLine1 = "";
+        private string m_turnLine2 = "";
+        private Color m_turnIconCol = Color.white;
+        private bool m_turnIconError;
+        private bool m_turnCacheValid;
+        private int m_turnSig = -1;
+
         // Minimap smoothing
         private float m_miniYaw;
         private float m_miniView = 470f;
@@ -340,8 +351,11 @@ namespace CityHorizon
             // ---- styles ----
             m_boxFrameLine = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0.10f), 1, 4), 8);
             Color fsBg = new Color(0.047f, 0.071f, 0.086f, 0.86f);
-            Color fsBgHover = new Color(0.102f, 0.145f, 0.169f, 0.95f);
-            Color fsBgPressed = new Color(0.031f, 0.047f, 0.059f, 0.96f);
+            // Hover/pressed fills are fully opaque: with the layered transition below the
+            // button stays at its normal translucency and solidifies smoothly on hover,
+            // instead of dipping in opacity mid-crossfade.
+            Color fsBgHover = new Color(0.102f, 0.145f, 0.169f, 1f);
+            Color fsBgPressed = new Color(0.031f, 0.047f, 0.059f, 1f);
             m_boxMapFs = BoxStyle(RoundTex(fsBg, fsBg, new Color(1f, 1f, 1f, 0.16f), 1, 5), 8);
             m_boxMapFsHover = BoxStyle(RoundTex(fsBgHover, fsBgHover, new Color(1f, 1f, 1f, 0.30f), 1, 5), 8);
             m_boxMapFsPressed = BoxStyle(RoundTex(fsBgPressed, fsBgPressed, new Color(1f, 1f, 1f, 0.20f), 1, 5), 8);
@@ -383,12 +397,14 @@ namespace CityHorizon
 
         public void OpenMap(Vector2 centerWorld)
         {
+            bool wasOpen = MapOpen || GarageOpen || SettingsOpen;
             // Switching from another panel: run its close hooks (settings save, cursor state).
             if (SettingsOpen) CloseSettings();
             if (GarageOpen) CloseGarage();
             MapOpen = true;
             m_mapFullscreen = false;
             m_mapFsPressed = false;
+            RestartPanelIntro(wasOpen || m_panelAnimNow > 0.05f);
             m_mapCenter = ClampMapCenter(centerWorld);
             m_mapZoom = 0.34f;
             m_mapZoomTarget = 0.34f;
@@ -413,6 +429,16 @@ namespace CityHorizon
             m_mapZoomAnimating = false;
             m_mapZoomTarget = m_mapZoom;
             m_mapHoverValid = false;
+            m_mapHoverPickZoom = -1f;
+            if (Nav == null || !Nav.HasDestination)
+            {
+                m_turnCardAnim.V = 0f;
+                m_turnCardAnim.Frame = -1;
+                m_turnCardSlide.V = 1f;
+                m_turnCardSlide.Frame = -1;
+                m_turnCacheValid = false;
+                m_turnSig = -1;
+            }
             try
             {
                 ModSettings cur = ModSettings.Current;
@@ -612,10 +638,14 @@ namespace CityHorizon
         }
 
         /// <summary>Rounded amber (or error-red for a broken route) badge holding a manoeuvre icon.</summary>
-        private void DrawTurnBadge(Rect r, Texture2D icon, Color iconColor, bool error)
+        private void DrawTurnBadge(Rect r, Texture2D icon, Color iconColor, bool error, float alpha = 1f)
         {
+            if (alpha <= 0.002f) return;
+            Color old = GUI.color;
+            if (alpha < 0.999f) GUI.color = new Color(1f, 1f, 1f, alpha);
             GUI.Box(r, GUIContent.none, error ? m_boxTurnBadgeRed : m_boxTurnBadge);
-            DrawIcon(icon, r.center, r.height * 0.64f, iconColor);
+            GUI.color = old;
+            DrawIcon(icon, r.center, r.height * 0.64f, new Color(iconColor.r, iconColor.g, iconColor.b, iconColor.a * alpha));
         }
 
         /// <summary>Draws the driving minimap (bottom-left) and the turn-by-turn card above it.</summary>
@@ -630,8 +660,10 @@ namespace CityHorizon
             float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0.001f, 0.05f);
 
             // ---------------- turn card above minimap ----------------
-            if (Nav.HasDestination)
-                DrawTurnCard(s, ox, oy - 10f, Mathf.Max(outer, 286f));
+            float turnTarget = Nav.HasDestination ? 1f : 0f;
+            float turnAlpha = StepSmooth(ref m_turnCardAnim, turnTarget, 0.065f);
+            if (Nav.HasDestination || (turnAlpha > 0.002f && m_turnCacheValid))
+                DrawTurnCard(s, ox, oy - 10f, Mathf.Max(outer, 286f), turnAlpha);
 
             // ---------------- minimap panel ----------------
             Color oldCol = GUI.color;
@@ -833,54 +865,97 @@ namespace CityHorizon
             GUI.color = oldCol;
         }
 
-        private void DrawTurnCard(ModSettings s, float x, float bottom, float width)
+        private void DrawTurnCard(ModSettings s, float x, float bottom, float width, float alpha)
         {
+            if (alpha <= 0.002f) return;
             const float hcard = 62f;
             float y = bottom - hcard;
             Color oldCol = GUI.color;
-            GUI.color = Color.white;
-            GUI.Box(new Rect(x - 8f, y - 5f, width + 16f, hcard + 14f), GUIContent.none, m_boxShadow);
-            GUI.Box(new Rect(x, y, width, hcard), GUIContent.none, m_boxHud);
-
             Texture2D icon;
             string line1, line2;
             Color iconCol = m_cAmberLight;
             bool iconError = false;
-            if (Nav.HasGuidance && Nav.Route != null)
+            if (Nav.HasDestination)
             {
-                TurnKind kind = Nav.NextTurn.Kind;
-                bool straightToDest = kind == TurnKind.Arrive && Nav.RemainingDistance > 40f;
-                icon = straightToDest ? m_iconTurnStraight : TurnTex(kind);
-                if (kind == TurnKind.Arrive)
+                int sigState = 0;
+                TurnKind sigKind = TurnKind.Continue;
+                float sigCum = 0f;
+                if (Nav.HasGuidance && Nav.Route != null)
                 {
-                    line1 = NavSystem.FormatDist(Nav.RemainingDistance);
-                    line2 = straightToDest
-                        ? TurnText(TurnKind.Continue) + " · " + EtaText(Nav.EtaSeconds)
-                        : TurnText(kind);
+                    TurnKind kind = Nav.NextTurn.Kind;
+                    sigKind = kind;
+                    sigCum = Nav.NextTurn.Cum;
+                    bool straightToDest = kind == TurnKind.Arrive && Nav.RemainingDistance > 40f;
+                    icon = straightToDest ? m_iconTurnStraight : TurnTex(kind);
+                    if (kind == TurnKind.Arrive)
+                    {
+                        line1 = NavSystem.FormatDist(Nav.RemainingDistance);
+                        line2 = straightToDest
+                            ? TurnText(TurnKind.Continue) + " · " + EtaText(Nav.EtaSeconds)
+                            : TurnText(kind);
+                    }
+                    else
+                    {
+                        line1 = TurnDistText(Nav.NextTurnDistance);
+                        line2 = TurnText(kind) + " · " + EtaText(Nav.EtaSeconds);
+                    }
+                    iconCol = m_cAmberLight;
+                }
+                else if (Nav.RouteFailed)
+                {
+                    sigState = 1;
+                    icon = m_iconTurnArrive;
+                    line1 = I18n.T("路线中断", "Route lost");
+                    line2 = I18n.T("无法到达该目的地", "Destination unreachable");
+                    iconCol = new Color(0.902f, 0.435f, 0.384f, 1f);
+                    iconError = true;
                 }
                 else
                 {
-                    line1 = TurnDistText(Nav.NextTurnDistance);
-                    line2 = TurnText(kind) + " · " + EtaText(Nav.EtaSeconds);
+                    sigState = 2;
+                    icon = m_iconPin;
+                    line1 = I18n.T("正在规划路线…", "Planning route…");
+                    line2 = I18n.T("请稍候", "One moment");
+                    iconCol = m_cAmberLight;
                 }
-                iconCol = m_cAmberLight;
-            }
-            else if (Nav.RouteFailed)
-            {
-                icon = m_iconTurnArrive;
-                line1 = I18n.T("路线中断", "Route lost");
-                line2 = I18n.T("无法到达该目的地", "Destination unreachable");
-                iconCol = new Color(0.902f, 0.435f, 0.384f, 1f);
-                iconError = true;
+                m_turnIcon = icon;
+                m_turnLine1 = line1;
+                m_turnLine2 = line2;
+                m_turnIconCol = iconCol;
+                m_turnIconError = iconError;
+                m_turnCacheValid = true;
+                int sig = sigState * 73856093;
+                sig = sig * 31 + (int)sigKind;
+                sig = sig * 31 + Mathf.RoundToInt(sigCum * 4f);
+                sig = sig * 31 + (icon != null ? icon.GetHashCode() : 0);
+                if (sig != m_turnSig)
+                {
+                    m_turnSig = sig;
+                    m_turnCardSlide.V = m_animEnabled ? 0f : 1f;
+                    m_turnCardSlide.Frame = -1;
+                }
+                StepSmooth(ref m_turnCardSlide, 1f, 0.055f);
+                y += (1f - Mathf.Clamp01(m_turnCardSlide.V)) * 7f;
             }
             else
             {
-                icon = m_iconPin;
-                line1 = I18n.T("正在规划路线…", "Planning route…");
-                line2 = I18n.T("请稍候", "One moment");
-                iconCol = m_cAmberLight;
+                m_turnSig = -1;
+                if (!m_turnCacheValid)
+                {
+                    GUI.color = oldCol;
+                    return;
+                }
+                icon = m_turnIcon;
+                line1 = m_turnLine1;
+                line2 = m_turnLine2;
+                iconCol = m_turnIconCol;
+                iconError = m_turnIconError;
             }
-            DrawTurnBadge(new Rect(x + 13f, y + 13f, 36f, 36f), icon, iconCol, iconError);
+
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            GUI.Box(new Rect(x - 8f, y - 5f, width + 16f, hcard + 14f), GUIContent.none, m_boxShadow);
+            GUI.Box(new Rect(x, y, width, hcard), GUIContent.none, m_boxHud);
+            DrawTurnBadge(new Rect(x + 13f, y + 13f, 36f, 36f), icon, iconCol, iconError, alpha);
 
             GUI.Label(new Rect(x + 58f, y + 6f, width - 68f, 25f), line1, m_navDist);
             GUI.Label(new Rect(x + 58f, y + 30f, width - 68f, 18f), line2, m_navTurn);
@@ -890,13 +965,13 @@ namespace CityHorizon
             if (pw > 4f)
             {
                 Color pc = GUI.color;
-                GUI.color = new Color(1f, 1f, 1f, 0.12f);
+                GUI.color = new Color(1f, 1f, 1f, 0.12f * alpha);
                 GUI.DrawTexture(new Rect(x + 14f, y + hcard - 6f, pw, 2f), m_texWhite);
                 float frac = (Nav.HasGuidance && Nav.Route != null && Nav.Route.Length > 0.1f)
                     ? Mathf.Clamp01(1f - Nav.RemainingDistance / Nav.Route.Length) : 0f;
                 if (frac > 0.003f)
                 {
-                    GUI.color = m_cAccent;
+                    GUI.color = new Color(m_cAccent.r, m_cAccent.g, m_cAccent.b, alpha);
                     GUI.DrawTexture(new Rect(x + 14f, y + hcard - 6f, Mathf.Max(2f, pw * frac), 2f), m_texWhite);
                 }
                 GUI.color = pc;
@@ -980,15 +1055,20 @@ namespace CityHorizon
         {
             Event e = Event.current;
             bool hover = e != null && r.Contains(e.mousePosition);
-            GUIStyle bg = m_mapFsPressed ? m_boxMapFsPressed : (hover ? m_boxMapFsHover : m_boxMapFs);
+            float hv = StepHover(unchecked((int)0x4D617046), hover, AnimHoverTau);
+            float pv = StepHover(unchecked((int)(0x4D617046 ^ 0x5BD1E995)), m_mapFsPressed, AnimPressTau);
             Color oc = GUI.color;
+            float hoverA = hv * (1f - pv);
+            // Keep the normal translucent plate fully drawn and lay the opaque hover/press
+            // plates on top. Alpha then rises .86 → 1.0 monotonically (no transparent dip).
             GUI.color = Color.white;
-            GUI.Box(r, GUIContent.none, bg);
+            GUI.Box(r, GUIContent.none, m_boxMapFs);
+            if (hoverA > 0.002f) DrawBgTex(r, m_boxMapFs, m_boxMapFsHover.normal.background, hoverA);
+            if (pv > 0.002f) DrawBgTex(r, m_boxMapFs, m_boxMapFsPressed.normal.background, pv);
             GUI.color = oc;
             Texture2D icon = m_mapFullscreen ? m_iconFullscreenExit : m_iconFullscreen;
-            Color iconCol = m_mapFsPressed
-                ? new Color(1f, 1f, 1f, 0.76f)
-                : (hover ? Color.white : new Color(0.929f, 0.953f, 0.965f, 0.96f));
+            Color iconCol = Color.Lerp(new Color(0.929f, 0.953f, 0.965f, 0.96f), Color.white, hv);
+            iconCol = Color.Lerp(iconCol, new Color(1f, 1f, 1f, 0.76f), pv);
             DrawIcon(icon, r.center, 20f, iconCol);
         }
 
@@ -1009,10 +1089,10 @@ namespace CityHorizon
                 return;
             }
 
-            GUI.DrawTexture(new Rect(0f, 0f, m_vw, m_vh), m_texDim, ScaleMode.StretchToFill, true);
+            DrawDimBackdrop();
             float pw = Mathf.Min(1020f, m_vw - 48f);
             float ph = Mathf.Min(760f, m_vh - 40f);
-            float px = (m_vw - pw) * 0.5f, py = (m_vh - ph) * 0.5f;
+            float px = (m_vw - pw) * 0.5f, py = (m_vh - ph) * 0.5f + PanelSlideOffset();
             if (WindowChrome(px, py, pw, ph, I18n.T("城市地图 · 导航", "City Map · Navigation")))
             {
                 CloseMap();
@@ -1054,7 +1134,7 @@ namespace CityHorizon
                 I18n.T("提示：左键点击道路设目的地 · 中键拖拽平移 · 右键清除 · " + keyMap + " / Esc 关闭地图", "Tip: left-click a road for destination · middle-drag to pan · right-click to clear · " + keyMap + " / Esc closes the map"), m_lblTiny);
             string closeLabel = I18n.T("关闭 (" + keyMap + ")", "Close (" + keyMap + ")");
             float closeW = Mathf.Max(120f, m_btn.CalcSize(new GUIContent(closeLabel)).x + 28f);
-            if (GUI.Button(new Rect(ix1 - closeW, fy + 11f, closeW, 32f), closeLabel, m_btn))
+            if (AnimButton(new Rect(ix1 - closeW, fy + 11f, closeW, 32f), closeLabel, m_btn))
             {
                 CloseMap();
                 return;
@@ -2328,7 +2408,7 @@ namespace CityHorizon
                     GUI.Label(new Rect(x, y, w, 42f), t2, m_mapBodyDim);
                     y += 48f;
                 }
-                if (GUI.Button(new Rect(x, y, w, 32f), I18n.T("清除目的地", "Clear destination"), m_btnOutlineSmall))
+                if (AnimButton(new Rect(x, y, w, 32f), I18n.T("清除目的地", "Clear destination"), m_btnOutlineSmall))
                     Nav.ClearDestination(true);
                 y += 44f;
             }
@@ -2348,7 +2428,7 @@ namespace CityHorizon
             y = MapSideSection(x, y, w, I18n.T("地图控制", "MAP CONTROLS"));
 
             float bw = Mathf.Floor((w - 6f) * 0.5f);
-            if (GUI.Button(new Rect(x, y, bw, 30f), I18n.T("回到车辆", "Center car"), m_btnSmall))
+            if (AnimButton(new Rect(x, y, bw, 30f), I18n.T("回到车辆", "Center car"), m_btnSmall))
             {
                 if (Nav != null && Nav.HasVehicle)
                 {
@@ -2356,7 +2436,7 @@ namespace CityHorizon
                     SetMapZoomImmediate(Mathf.Max(m_mapZoom, 0.34f));
                 }
             }
-            if (GUI.Button(new Rect(x + bw + 6f, y, w - bw - 6f, 30f), I18n.T("全城", "Whole city"), m_btnSmall))
+            if (AnimButton(new Rect(x + bw + 6f, y, w - bw - 6f, 30f), I18n.T("全城", "Whole city"), m_btnSmall))
             {
                 m_mapCenter = Vector2.zero;
                 SetMapZoomImmediate(Mathf.Min(canvas.width, canvas.height) / (NavMap.WorldSize * 1.06f));

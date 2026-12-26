@@ -66,6 +66,8 @@ namespace CityHorizon
         public bool HideHud = false;
         public bool SpeedNumberAnim = true;
         public bool GearNumberAnim = true;
+        // Smooth transition animations for the mod UI (buttons, checkboxes, panels, tabs, toasts, turn card).
+        public bool UiAnimations = true;
         // ---- Tire effects (skid marks + light tire smoke) ----
         public bool SkidMarksEnabled = true;
         public float SkidMarkStrength = 70f;   // 20 .. 100 (%)
@@ -334,6 +336,7 @@ namespace CityHorizon
             HideHud = d.HideHud;
             SpeedNumberAnim = d.SpeedNumberAnim;
             GearNumberAnim = d.GearNumberAnim;
+            UiAnimations = d.UiAnimations;
             SkidMarksEnabled = d.SkidMarksEnabled;
             SkidMarkStrength = d.SkidMarkStrength;
             TireSmokeEnabled = d.TireSmokeEnabled;
