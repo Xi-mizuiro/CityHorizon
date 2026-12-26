@@ -167,7 +167,7 @@ namespace CityHorizon
         private GUIStyle m_boxToggle, m_boxToggleOn;
 
         // Controls
-        private GUIStyle m_btn, m_btnSmall, m_btnAccent, m_btnAccentSmall, m_btnOutlineSmall, m_btnClose, m_btnDanger;
+        private GUIStyle m_btn, m_btnSmall, m_btnAccent, m_btnAccentSmall, m_btnClose, m_btnDanger;
         private GUIStyle m_btnGhost, m_btnText, m_btnKey, m_btnKeyCapture, m_btnGhostHit, m_btnLabel;
         private GUIStyle m_searchField, m_toggleLabel;
         private Texture2D m_texSliderKnob;
@@ -314,76 +314,76 @@ namespace CityHorizon
             catch { m_fontNum = null; }
             if (m_fontNum == null) m_fontNum = m_font;
 
-            // ---------------------------------------------------------------- v3 palette
+            // ---------------------------------------------------------------- v5 palette — neutral slate, closer to vanilla CS1
             Color textMain = new Color(0.929f, 0.953f, 0.965f, 1f);      // #EDF3F6
-            Color textSoft = new Color(0.659f, 0.722f, 0.761f, 1f);      // #A8B8C2
-            Color textMuted = new Color(0.431f, 0.506f, 0.553f, 1f);     // #6E818D
-            Color textDim = new Color(0.322f, 0.392f, 0.439f, 1f);       // #526470
+            Color textSoft = new Color(0.722f, 0.788f, 0.824f, 1f);      // #B8C9D2
+            Color textMuted = new Color(0.557f, 0.635f, 0.678f, 1f);     // #8EA2AD
+            Color textDim = new Color(0.396f, 0.478f, 0.525f, 1f);       // #657A86
             Color accent = new Color(0.286f, 0.776f, 0.933f, 1f);        // #49C6EE
             Color accentHi = new Color(0.510f, 0.878f, 0.988f, 1f);      // #82E0FC
-            Color green = new Color(79f / 255f, 156f / 255f, 85f / 255f, 1f);
-            Color greenH = new Color(94f / 255f, 174f / 255f, 100f / 255f, 1f);
-            Color greenA = new Color(66f / 255f, 132f / 255f, 72f / 255f, 1f);
+            Color green = new Color(60f / 255f, 127f / 255f, 70f / 255f, 1f);   // #3C7F46, enough contrast for white text
+            Color greenH = new Color(69f / 255f, 141f / 255f, 79f / 255f, 1f);  // #458D4F
+            Color greenA = new Color(52f / 255f, 111f / 255f, 61f / 255f, 1f);  // #346F3D
             Color amber = new Color(0.898f, 0.647f, 0.294f, 1f);         // #E5A54B
             Color red = new Color(0.816f, 0.396f, 0.345f, 1f);           // #D06558
             Color clear = new Color(0f, 0f, 0f, 0f);
 
             m_texWhite = Tex(Color.white);
-            m_texHairline = Tex(new Color(1f, 1f, 1f, 0.085f));
-            m_texSoftHairline = Tex(new Color(1f, 1f, 1f, 0.05f));
+            m_texHairline = Tex(new Color(1f, 1f, 1f, 0.11f));
+            m_texSoftHairline = Tex(new Color(1f, 1f, 1f, 0.065f));
             m_texAccent = Tex(accent);
-            m_texDim = GradientTex(new Color(0.025f, 0.038f, 0.047f, 0.60f), new Color(0.015f, 0.024f, 0.031f, 0.72f));
+            // Slightly more translucent than the original slate proposal so gameplay shows through.
+            m_texDim = GradientTex(new Color(10f / 255f, 17f / 255f, 21f / 255f, 0.36f),
+                new Color(10f / 255f, 17f / 255f, 21f / 255f, 0.48f));
             m_texDot = MakeIcon(16, delegate(float x, float y) { return SdCircle(x, y, 0f, 0f, 6.8f); });
 
-            // Panel & container sprites — flat modern charcoal, no bevels / gradients
-            Color winBg = new Color(25f / 255f, 33f / 255f, 38f / 255f, 0.975f);
-            Color hudBg = new Color(31f / 255f, 39f / 255f, 44f / 255f, 0.90f);
-            Color deepBg = new Color(12f / 255f, 18f / 255f, 22f / 255f, 0.72f);
-            Color hudBorder = new Color(1f, 1f, 1f, 0.10f);
+            // Panel & container sprites — neutral vanilla slate, flat with a faint top-to-bottom shift
+            Color winTop = new Color(53f / 255f, 63f / 255f, 67f / 255f, 0.88f);    // #353F43
+            Color winBottom = new Color(44f / 255f, 54f / 255f, 58f / 255f, 0.88f); // #2C363A
+            Color hudTop = new Color(51f / 255f, 61f / 255f, 65f / 255f, 0.83f);    // #333D41
+            Color hudBottom = new Color(42f / 255f, 52f / 255f, 56f / 255f, 0.83f); // #2A3438
+            Color deepBg = new Color(31f / 255f, 40f / 255f, 44f / 255f, 0.52f);    // #1F282C
+            Color hudBorder = new Color(1f, 1f, 1f, 0.13f);
 
-            m_boxWindow = BoxStyle(RoundTex(winBg, winBg, hudBorder, 1, 6), 8);
+            m_boxWindow = BoxStyle(RoundTex(winTop, winBottom, hudBorder, 1, 6), 8);
             m_boxShadow = BoxStyle(ShadowTex(64), 22);
-            m_boxDeep = BoxStyle(RoundTex(deepBg, deepBg, new Color(1f, 1f, 1f, 0.075f), 1, 5), 8);
-            m_boxHud = BoxStyle(RoundTex(hudBg, hudBg, hudBorder, 1, 6), 8);
-            m_boxRowHover = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.04f), new Color(1f, 1f, 1f, 0.04f), clear, 0, 4), 6);
-            m_boxRowSel = BoxStyle(RoundTex(new Color(accent.r, accent.g, accent.b, 0.13f), new Color(accent.r, accent.g, accent.b, 0.13f), clear, 0, 4), 6);
-            m_boxChip = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.045f), new Color(1f, 1f, 1f, 0.045f), new Color(1f, 1f, 1f, 0.07f), 1, 4), 6);
-            m_boxTrack = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.12f), new Color(1f, 1f, 1f, 0.12f), clear, 0, 2), 6);
-            m_boxToggle = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.04f), new Color(1f, 1f, 1f, 0.04f), new Color(1f, 1f, 1f, 0.20f), 1, 4), 6);
+            m_boxDeep = BoxStyle(RoundTex(deepBg, deepBg, new Color(1f, 1f, 1f, 0.10f), 1, 5), 8);
+            m_boxHud = BoxStyle(RoundTex(hudTop, hudBottom, hudBorder, 1, 6), 8);
+            m_boxRowHover = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.055f), clear, 0, 4), 6);
+            m_boxRowSel = BoxStyle(RoundTex(new Color(accent.r, accent.g, accent.b, 0.16f), new Color(accent.r, accent.g, accent.b, 0.16f), clear, 0, 4), 6);
+            m_boxChip = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.095f), 1, 4), 6);
+            m_boxTrack = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.14f), new Color(1f, 1f, 1f, 0.14f), clear, 0, 2), 6);
+            m_boxToggle = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.24f), 1, 4), 6);
             m_boxToggleOn = BoxStyle(RoundTex(accent, accent, clear, 0, 4), 6);
 
             // Buttons — flat small-radius fills
-            Texture2D btnN = RoundTex(new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.10f), 1, 4);
-            Texture2D btnH = RoundTex(new Color(1f, 1f, 1f, 0.10f), new Color(1f, 1f, 1f, 0.10f), new Color(1f, 1f, 1f, 0.16f), 1, 4);
-            Texture2D btnA = RoundTex(new Color(1f, 1f, 1f, 0.035f), new Color(1f, 1f, 1f, 0.035f), new Color(1f, 1f, 1f, 0.08f), 1, 4);
+            Texture2D btnN = RoundTex(new Color(1f, 1f, 1f, 0.075f), new Color(1f, 1f, 1f, 0.075f), new Color(1f, 1f, 1f, 0.13f), 1, 4);
+            Texture2D btnH = RoundTex(new Color(1f, 1f, 1f, 0.12f), new Color(1f, 1f, 1f, 0.12f), new Color(1f, 1f, 1f, 0.20f), 1, 4);
+            Texture2D btnA = RoundTex(new Color(1f, 1f, 1f, 0.045f), new Color(1f, 1f, 1f, 0.045f), new Color(1f, 1f, 1f, 0.10f), 1, 4);
             Texture2D priN = RoundTex(green, green, clear, 0, 4);
             Texture2D priH = RoundTex(greenH, greenH, clear, 0, 4);
             Texture2D priA = RoundTex(greenA, greenA, clear, 0, 4);
             Texture2D cyanN = RoundTex(accent, accent, clear, 0, 4);
             Texture2D cyanH = RoundTex(accentHi, accentHi, clear, 0, 4);
             Texture2D cyanA = RoundTex(new Color(0.24f, 0.68f, 0.82f, 1f), new Color(0.24f, 0.68f, 0.82f, 1f), clear, 0, 4);
-            Texture2D outN = RoundTex(new Color(1f, 1f, 1f, 0.045f), new Color(1f, 1f, 1f, 0.045f), new Color(1f, 1f, 1f, 0.09f), 1, 4);
-            Texture2D outH = RoundTex(new Color(1f, 1f, 1f, 0.095f), new Color(1f, 1f, 1f, 0.095f), new Color(1f, 1f, 1f, 0.16f), 1, 4);
             Texture2D dangerN = RoundTex(new Color(0.58f, 0.27f, 0.24f, 1f), new Color(0.58f, 0.27f, 0.24f, 1f), new Color(0.78f, 0.42f, 0.36f, 1f), 1, 4);
             Texture2D dangerH = RoundTex(new Color(0.65f, 0.31f, 0.27f, 1f), new Color(0.65f, 0.31f, 0.27f, 1f), new Color(0.86f, 0.48f, 0.42f, 1f), 1, 4);
-            Texture2D keyN = RoundTex(new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.12f), 1, 4);
-            Texture2D keyH = RoundTex(new Color(1f, 1f, 1f, 0.10f), new Color(1f, 1f, 1f, 0.10f), new Color(1f, 1f, 1f, 0.20f), 1, 4);
+            Texture2D keyN = RoundTex(new Color(1f, 1f, 1f, 0.065f), new Color(1f, 1f, 1f, 0.065f), new Color(1f, 1f, 1f, 0.15f), 1, 4);
+            Texture2D keyH = RoundTex(new Color(1f, 1f, 1f, 0.12f), new Color(1f, 1f, 1f, 0.12f), new Color(1f, 1f, 1f, 0.24f), 1, 4);
             Texture2D keyCap = RoundTex(new Color(amber.r, amber.g, amber.b, 0.22f), new Color(amber.r, amber.g, amber.b, 0.22f), new Color(amber.r, amber.g, amber.b, 0.85f), 1, 4);
-            Texture2D ghostH = RoundTex(new Color(1f, 1f, 1f, 0.05f), new Color(1f, 1f, 1f, 0.05f), clear, 0, 4);
-            Texture2D ghostA = RoundTex(new Color(1f, 1f, 1f, 0.03f), new Color(1f, 1f, 1f, 0.03f), clear, 0, 4);
+            Texture2D ghostH = RoundTex(new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.06f), clear, 0, 4);
+            Texture2D ghostA = RoundTex(new Color(1f, 1f, 1f, 0.035f), new Color(1f, 1f, 1f, 0.035f), clear, 0, 4);
 
             m_btn = MakeButton(btnN, btnH, btnA, 13, new Color(0.839f, 0.882f, 0.910f, 1f), TextAnchor.MiddleCenter, false);
             m_btnSmall = MakeButton(btnN, btnH, btnA, 12, textSoft, TextAnchor.MiddleCenter, false);
             m_btnAccent = MakeButton(priN, priH, priA, 13, new Color(0.965f, 0.984f, 0.965f, 1f), TextAnchor.MiddleCenter, true);
             m_btnAccentSmall = MakeButton(cyanN, cyanH, cyanA, 12, new Color(0.039f, 0.110f, 0.141f, 1f), TextAnchor.MiddleCenter, true);
-            m_btnOutlineSmall = MakeButton(outN, outH, btnA, 12, new Color(0.722f, 0.784f, 0.827f, 1f), TextAnchor.MiddleCenter, false);
             m_btnDanger = MakeButton(dangerN, dangerH, dangerN, 13, new Color(0.980f, 0.941f, 0.925f, 1f), TextAnchor.MiddleCenter, true);
             m_btnGhost = MakeButton(null, ghostH, ghostA, 13, textSoft, TextAnchor.MiddleCenter, false);
-            m_btnText = MakeButton(null, ghostH, ghostA, 12, new Color(0.545f, 0.624f, 0.671f, 1f), TextAnchor.MiddleRight, false);
+            m_btnText = MakeButton(null, ghostH, ghostA, 12, new Color(0.64f, 0.71f, 0.75f, 1f), TextAnchor.MiddleRight, false);
             m_btnText.padding = new RectOffset(8, 6, 4, 4);
-            m_btnClose = MakeButton(RoundTex(new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.05f), 1, 5),
-                RoundTex(new Color(1f, 1f, 1f, 0.10f), new Color(1f, 1f, 1f, 0.10f), new Color(1f, 1f, 1f, 0.10f), 1, 5), btnA,
-                16, new Color(0.690f, 0.745f, 0.780f, 1f), TextAnchor.MiddleCenter, false);
+            // All buttons share the same flat plate, border and 4px corner so panels, footers and icons feel like one family.
+            m_btnClose = MakeButton(btnN, btnH, btnA, 16, new Color(0.839f, 0.882f, 0.910f, 1f), TextAnchor.MiddleCenter, false);
             m_btnClose.padding = new RectOffset(0, 0, 0, 1);
             m_btnKey = MakeButton(keyN, keyH, btnA, 12, textMain, TextAnchor.MiddleCenter, true);
             m_btnKeyCapture = MakeButton(keyCap, keyCap, keyCap, 12, new Color(1f, 0.91f, 0.72f, 1f), TextAnchor.MiddleCenter, true);
@@ -399,7 +399,7 @@ namespace CityHorizon
             m_btnGhostHit.padding = new RectOffset(0, 0, 0, 0);
 
             m_searchField = new GUIStyle();
-            m_searchField.normal.background = RoundTex(deepBg, deepBg, new Color(1f, 1f, 1f, 0.09f), 1, 4);
+            m_searchField.normal.background = RoundTex(deepBg, deepBg, new Color(1f, 1f, 1f, 0.11f), 1, 4);
             m_searchField.focused.background = RoundTex(deepBg, deepBg, new Color(accent.r, accent.g, accent.b, 0.65f), 1, 4);
             m_searchField.hover.background = m_searchField.normal.background;
             m_searchField.border = new RectOffset(8, 8, 8, 8);
@@ -439,27 +439,27 @@ namespace CityHorizon
             m_texSliderKnob = MakeIcon(32, delegate(float x, float y) { return SdCircle(x, y, 0f, 0f, 15.2f); });
 
             // Typography — strong hierarchy, minimal sizes; numbers use Bahnschrift when available
-            m_brand = BaseLabel(9, new Color(0.404f, 0.561f, 0.639f, 1f));
+            m_brand = BaseLabel(9, new Color(0.50f, 0.65f, 0.73f, 1f));
             m_brand.fontStyle = FontStyle.Bold;
-            m_stripBrand = BaseLabel(9, new Color(0.471f, 0.580f, 0.651f, 1f));
+            m_stripBrand = BaseLabel(9, new Color(0.56f, 0.66f, 0.73f, 1f));
             m_stripBrand.fontStyle = FontStyle.Bold;
             m_title = BaseLabel(20, textMain);
             m_title.fontStyle = FontStyle.Bold;
             m_subtitle = BaseLabel(11, textMuted);
             m_section = BaseLabel(13, textMain);
             m_section.fontStyle = FontStyle.Bold;
-            m_tabColor = new Color(0.545f, 0.616f, 0.659f, 1f);
+            m_tabColor = new Color(0.62f, 0.69f, 0.73f, 1f);
             m_tabActiveColor = textMain;
             m_tab = BaseLabel(14, m_tabColor);
             m_tabActive = BaseLabel(14, m_tabActiveColor);
             m_tabActive.fontStyle = FontStyle.Bold;
-            m_ver = NumLabel(10, new Color(0.282f, 0.353f, 0.400f, 1f));
+            m_ver = NumLabel(10, new Color(0.48f, 0.56f, 0.61f, 1f));
             m_ver.alignment = TextAnchor.MiddleRight;
 
             m_lbl = BaseLabel(13, new Color(0.886f, 0.922f, 0.941f, 1f));
             m_lblDim = BaseLabel(13, textSoft);
             m_lblSmall = BaseLabel(11, textSoft);
-            m_lblTiny = BaseLabel(11, new Color(0.412f, 0.486f, 0.533f, 1f));
+            m_lblTiny = BaseLabel(11, textMuted);
             m_center = BaseLabel(13, textSoft);
             m_center.alignment = TextAnchor.MiddleCenter;
             m_centerTiny = BaseLabel(10, textMuted);
@@ -467,12 +467,12 @@ namespace CityHorizon
             m_rowName = BaseLabel(14, new Color(0.835f, 0.878f, 0.906f, 1f));
             m_rowNameSel = BaseLabel(14, textMain);
             m_rowNameSel.fontStyle = FontStyle.Bold;
-            m_rowSub = BaseLabel(12, new Color(0.471f, 0.549f, 0.600f, 1f));
+            m_rowSub = BaseLabel(12, new Color(0.58f, 0.655f, 0.70f, 1f));
             m_valueText = NumLabel(12, new Color(0.745f, 0.812f, 0.855f, 1f));
             m_valueText.alignment = TextAnchor.MiddleRight;
 
-            m_hint = BaseLabel(11, new Color(0.416f, 0.490f, 0.537f, 1f));
-            m_hintWrap = BaseLabel(11, new Color(0.416f, 0.490f, 0.537f, 1f));
+            m_hint = BaseLabel(11, new Color(0.53f, 0.605f, 0.65f, 1f));
+            m_hintWrap = BaseLabel(11, new Color(0.53f, 0.605f, 0.65f, 1f));
             m_hintWrap.wordWrap = true;
             m_hintWrap.alignment = TextAnchor.UpperLeft;
             m_noteWrap = BaseLabel(12, textSoft);
@@ -485,9 +485,9 @@ namespace CityHorizon
             m_speed = NumLabel(54, new Color(0.969f, 0.984f, 0.992f, 1f));
             m_speed.fontStyle = FontStyle.Bold;
             m_speed.alignment = TextAnchor.MiddleLeft;
-            m_unit = NumLabel(11, new Color(0.592f, 0.675f, 0.725f, 1f));
+            m_unit = NumLabel(11, new Color(0.68f, 0.75f, 0.79f, 1f));
             m_unit.alignment = TextAnchor.MiddleLeft;
-            m_gearLabel = BaseLabel(10, new Color(0.455f, 0.537f, 0.588f, 1f));
+            m_gearLabel = BaseLabel(10, new Color(0.60f, 0.67f, 0.71f, 1f));
             m_gearLabel.alignment = TextAnchor.MiddleCenter;
             m_gear = NumLabel(27, accentHi);
             m_gear.fontStyle = FontStyle.Bold;
@@ -501,18 +501,18 @@ namespace CityHorizon
             m_gearDigit.clipping = TextClipping.Overflow;
             m_gearPrefix = new GUIStyle(m_gear);
             m_gearPrefix.clipping = TextClipping.Overflow;
-            m_rpmText = NumLabel(10, new Color(0.471f, 0.553f, 0.604f, 1f));
+            m_rpmText = NumLabel(10, new Color(0.58f, 0.65f, 0.70f, 1f));
             m_rpmText.alignment = TextAnchor.MiddleRight;
-            m_statusTxt = BaseLabel(11, new Color(0.667f, 0.737f, 0.780f, 1f));
+            m_statusTxt = BaseLabel(11, new Color(0.73f, 0.80f, 0.84f, 1f));
             m_toastStyle = BaseLabel(13, textMain);
 
-            m_searchPlaceholder = BaseLabel(12, new Color(0.376f, 0.451f, 0.498f, 1f));
+            m_searchPlaceholder = BaseLabel(12, new Color(0.48f, 0.55f, 0.60f, 1f));
             m_placeTitle = BaseLabel(11, textSoft);
             m_placeStatus = BaseLabel(14, textMain);
             m_placeStatus.fontStyle = FontStyle.Bold;
             m_placeYaw = NumLabel(11, textSoft);
             m_placeYaw.alignment = TextAnchor.MiddleRight;
-            m_stripHint = BaseLabel(11, new Color(0.667f, 0.737f, 0.784f, 1f));
+            m_stripHint = BaseLabel(11, new Color(0.74f, 0.80f, 0.84f, 1f));
             m_stripHint.alignment = TextAnchor.MiddleCenter;
 
             // Icons
@@ -684,7 +684,10 @@ namespace CityHorizon
         // ------------------------------------------------------------ procedural textures
         private static Texture2D Tex(Color c)
         {
-            Texture2D t = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            // Linear upload: IMGUI writes shader output straight to the backbuffer in linear
+            // colour space, so sRGB-decoded UI textures looked near-black in game. Keeping the
+            // authored sRGB values untouched makes the palette above match what is on screen.
+            Texture2D t = new Texture2D(1, 1, TextureFormat.RGBA32, false, true);
             t.hideFlags = HideFlags.HideAndDontSave;
             t.SetPixel(0, 0, c);
             t.Apply();
@@ -693,7 +696,7 @@ namespace CityHorizon
 
         private static Texture2D GradientTex(Color top, Color bottom)
         {
-            Texture2D t = new Texture2D(1, 64, TextureFormat.RGBA32, false);
+            Texture2D t = new Texture2D(1, 64, TextureFormat.RGBA32, false, true);
             t.hideFlags = HideFlags.HideAndDontSave;
             t.wrapMode = TextureWrapMode.Clamp;
             t.filterMode = FilterMode.Bilinear;
@@ -733,7 +736,7 @@ namespace CityHorizon
         private static Texture2D RoundTex(Color top, Color bottom, Color border, int borderWidth, int radius)
         {
             const int S = 32;
-            Texture2D t = new Texture2D(S, S, TextureFormat.RGBA32, false);
+            Texture2D t = new Texture2D(S, S, TextureFormat.RGBA32, false, true);
             t.hideFlags = HideFlags.HideAndDontSave;
             t.wrapMode = TextureWrapMode.Clamp;
             t.filterMode = FilterMode.Bilinear;
@@ -783,7 +786,7 @@ namespace CityHorizon
 
         private static Texture2D ShadowTex(int size)
         {
-            Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false, true);
             t.hideFlags = HideFlags.HideAndDontSave;
             t.wrapMode = TextureWrapMode.Clamp;
             t.filterMode = FilterMode.Bilinear;
@@ -796,8 +799,9 @@ namespace CityHorizon
                     float px = x + 0.5f - half;
                     float sd = SdRoundBox(px, py, 0f, 0f, half - 14f, half - 14f, 9f);
                     float a = Mathf.Clamp01(1f - (sd + 4f) / 16f);
-                    a = a * a * 0.50f;
-                    t.SetPixel(x, y, new Color(0f, 0f, 0f, a));
+                    a = a * a * 0.46f;
+                    // Cool slate-black instead of pure black so the soft edge belongs to the palette.
+                    t.SetPixel(x, y, new Color(7f / 255f, 13f / 255f, 16f / 255f, a));
                 }
             }
             t.Apply();
@@ -1105,9 +1109,9 @@ namespace CityHorizon
             float hotAnim = StepSmooth(ref m_scrollAnim, hot ? 1f : 0f, 0.085f);
             float thumbW = 4f + 1.5f * hotAnim;
             Color old = GUI.color;
-            GUI.color = new Color(1f, 1f, 1f, Mathf.Lerp(0.05f, 0.085f, hotAnim));
+            GUI.color = new Color(1f, 1f, 1f, Mathf.Lerp(0.06f, 0.10f, hotAnim));
             GUI.DrawTexture(new Rect(area.x + area.width - 4f, area.y + 2f, 4f, area.height - 4f), m_texWhite);
-            GUI.color = new Color(1f, 1f, 1f, Mathf.Lerp(0.22f, 0.36f, hotAnim));
+            GUI.color = new Color(1f, 1f, 1f, Mathf.Lerp(0.26f, 0.40f, hotAnim));
             GUI.DrawTexture(new Rect(area.x + area.width - thumbW, thumbY, thumbW, thumbH), m_texWhite);
             GUI.color = old;
         }
@@ -1441,7 +1445,7 @@ namespace CityHorizon
             else if (!h.PlaceHasSpot)
             {
                 status = I18n.T("把鼠标移到道路或地面上选择位置", "Move the mouse onto a road or the ground");
-                statusCol = new Color(0.659f, 0.722f, 0.761f, 1f); // textSoft
+                statusCol = new Color(0.722f, 0.788f, 0.824f, 1f); // textSoft
             }
             else if (!h.PlaceValid)
             {
@@ -1464,7 +1468,7 @@ namespace CityHorizon
             float alpha = Mathf.Clamp01(m_placeAnimNow);
             if (alpha <= 0.002f) return;
 
-            float w = Mathf.Min(m_vw - 40f, 680f);
+            float w = Mathf.Min(m_vw - 40f, 520f);
             float ph = 66f;
             // Keep clear of the vanilla bottom toolbar (roughly ~60 design units tall):
             // bottom edge sits 104 units above the screen bottom.
@@ -1555,9 +1559,9 @@ namespace CityHorizon
             // Bottom full-width hint strip (sits 26px above the bottom edge)
             float stripH = 26f;
             float sy0 = m_vh - stripH;
-            GUI.color = new Color(13f / 255f, 19f / 255f, 23f / 255f, 0.88f);
+            GUI.color = new Color(36f / 255f, 45f / 255f, 49f / 255f, 0.74f); // #242D31, slightly translucent
             GUI.DrawTexture(new Rect(0f, sy0, m_vw, stripH), m_texWhite);
-            GUI.color = new Color(1f, 1f, 1f, 0.10f);
+            GUI.color = new Color(1f, 1f, 1f, 0.13f);
             GUI.DrawTexture(new Rect(0f, sy0, m_vw, 1f), m_texWhite);
             GUI.color = old;
             SpacedText(16f, sy0, stripH, "CITY HORIZON", m_stripBrand, 1.45f);
@@ -1928,7 +1932,7 @@ namespace CityHorizon
             }
             SearchFocused = GUI.GetNameOfFocusedControl() == "CH_Search";
             Color oc = GUI.color;
-            GUI.color = new Color(108f / 255f, 129f / 255f, 141f / 255f, 1f);
+            GUI.color = new Color(0.55f, 0.63f, 0.68f, 1f);
             GUI.DrawTexture(new Rect(searchX + 10f, searchY + 9f, 14f, 14f), m_iconSearch, ScaleMode.ScaleToFit, true);
             GUI.color = oc;
             if (m_search.Length == 0 && !SearchFocused)
@@ -2029,7 +2033,7 @@ namespace CityHorizon
 
                         float btnW = 84f, btnH = 25f;
                         Rect br = new Rect(rowW - 10f - btnW, rr.y + 8f, btnW, btnH);
-                        if (AnimButton(br, I18n.T("选择位置", "Place"), last ? m_btnAccentSmall : m_btnOutlineSmall))
+                        if (AnimButton(br, I18n.T("选择位置", "Place"), last ? m_btnAccentSmall : m_btnSmall))
                         {
                             spawnChosen = e;
                             spawnFailScroll = Mathf.Max(0f, y - 80f);

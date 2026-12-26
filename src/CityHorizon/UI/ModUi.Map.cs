@@ -38,7 +38,7 @@ namespace CityHorizon
         private Vector2 m_mapCanvasSize = new Vector2(690f, 598f);
         private bool m_mapFullscreen;
         private bool m_mapFsPressed;
-        private const float MapFsButtonSize = 34f;
+        private const float MapFsButtonSize = 32f;
         private const float MapFsButtonInset = 12f;
 
         // Turn card motion cache (lets the card slide/fade out after the destination is cleared)
@@ -321,10 +321,10 @@ namespace CityHorizon
 
         private void EnsureMapInit()
         {
-            // v3 modern charcoal palette
+            // v5 neutral vanilla slate palette (kept in step with ModUi.cs)
             m_cTextMain = new Color(0.929f, 0.953f, 0.965f, 1f);
-            m_cTextSoft = new Color(0.659f, 0.722f, 0.761f, 1f);
-            m_cTextMuted = new Color(0.431f, 0.506f, 0.553f, 1f);
+            m_cTextSoft = new Color(0.722f, 0.788f, 0.824f, 1f);
+            m_cTextMuted = new Color(0.557f, 0.635f, 0.678f, 1f);
             m_cAccent = new Color(0.286f, 0.776f, 0.933f, 1f);
             m_cAccentLight = new Color(0.510f, 0.878f, 0.988f, 1f);
             m_cAmber = new Color(0.898f, 0.647f, 0.294f, 1f);
@@ -349,17 +349,18 @@ namespace CityHorizon
             m_iconDisc = MakeIcon(64, delegate(float x, float y) { return SdCircle(x, y, 0f, 0f, 31f); });
 
             // ---- styles ----
-            m_boxFrameLine = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0.10f), 1, 4), 8);
-            Color fsBg = new Color(0.047f, 0.071f, 0.086f, 0.86f);
+            m_boxFrameLine = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0.13f), 1, 4), 8);
+            // Floating map control: same HUD plate/border/corner family as the rest of the map UI.
+            Color fsBg = new Color(42f / 255f, 52f / 255f, 56f / 255f, 0.83f);          // #2A3438
             // Hover/pressed fills are fully opaque: with the layered transition below the
             // button stays at its normal translucency and solidifies smoothly on hover,
             // instead of dipping in opacity mid-crossfade.
-            Color fsBgHover = new Color(0.102f, 0.145f, 0.169f, 1f);
-            Color fsBgPressed = new Color(0.031f, 0.047f, 0.059f, 1f);
-            m_boxMapFs = BoxStyle(RoundTex(fsBg, fsBg, new Color(1f, 1f, 1f, 0.16f), 1, 5), 8);
-            m_boxMapFsHover = BoxStyle(RoundTex(fsBgHover, fsBgHover, new Color(1f, 1f, 1f, 0.30f), 1, 5), 8);
-            m_boxMapFsPressed = BoxStyle(RoundTex(fsBgPressed, fsBgPressed, new Color(1f, 1f, 1f, 0.20f), 1, 5), 8);
-            m_mapCornerStyle = BoxStyle(MakeCornerMaskTex(4f, new Color(31f / 255f, 39f / 255f, 44f / 255f, 1f)), 8);
+            Color fsBgHover = new Color(57f / 255f, 71f / 255f, 77f / 255f, 1f);       // #39474D
+            Color fsBgPressed = new Color(31f / 255f, 40f / 255f, 44f / 255f, 1f);     // #1F282C
+            m_boxMapFs = BoxStyle(RoundTex(fsBg, fsBg, new Color(1f, 1f, 1f, 0.13f), 1, 4), 8);
+            m_boxMapFsHover = BoxStyle(RoundTex(fsBgHover, fsBgHover, new Color(1f, 1f, 1f, 0.26f), 1, 4), 8);
+            m_boxMapFsPressed = BoxStyle(RoundTex(fsBgPressed, fsBgPressed, new Color(1f, 1f, 1f, 0.22f), 1, 4), 8);
+            m_mapCornerStyle = BoxStyle(MakeCornerMaskTex(4f, new Color(42f / 255f, 52f / 255f, 56f / 255f, 0.83f)), 8);
             Color amberFill = new Color(0.898f, 0.647f, 0.294f, 0.14f);
             Color amberBorder = new Color(0.898f, 0.647f, 0.294f, 0.28f);
             m_boxTurnBadge = BoxStyle(RoundTex(amberFill, amberFill, amberBorder, 1, 10), 10);
@@ -369,7 +370,7 @@ namespace CityHorizon
 
             m_navDist = NumLabel(18, new Color(0.965f, 0.980f, 0.988f, 1f));
             m_navDist.fontStyle = FontStyle.Bold;
-            m_navTurn = BaseLabel(12, new Color(0.769f, 0.827f, 0.867f, 1f));
+            m_navTurn = BaseLabel(12, new Color(0.80f, 0.86f, 0.89f, 1f));
             m_navSub = BaseLabel(11, m_cTextMuted);
             m_mapStat = NumLabel(28, new Color(0.965f, 0.980f, 0.988f, 1f));
             m_mapStat.fontStyle = FontStyle.Bold;
@@ -380,7 +381,7 @@ namespace CityHorizon
             m_mapBody = BaseLabel(12, m_cTextSoft);
             m_mapBody.wordWrap = true;
             m_mapBody.alignment = TextAnchor.UpperLeft;
-            m_mapBodyDim = BaseLabel(12, new Color(0.553f, 0.624f, 0.663f, 1f));
+            m_mapBodyDim = BaseLabel(12, new Color(0.62f, 0.69f, 0.73f, 1f));
             m_mapBodyDim.wordWrap = true;
             m_mapBodyDim.alignment = TextAnchor.UpperLeft;
             m_mapLegend = BaseLabel(12, m_cTextSoft);
@@ -504,7 +505,7 @@ namespace CityHorizon
         private static Texture2D MakeCornerMaskTex(float radius, Color c)
         {
             const int S = 32;
-            Texture2D t = new Texture2D(S, S, TextureFormat.RGBA32, false);
+            Texture2D t = new Texture2D(S, S, TextureFormat.RGBA32, false, true);
             t.hideFlags = HideFlags.HideAndDontSave;
             t.wrapMode = TextureWrapMode.Clamp;
             t.filterMode = FilterMode.Bilinear;
@@ -517,7 +518,7 @@ namespace CityHorizon
                     float px = x + 0.5f - half;
                     float sd = SdRoundBox(px, py, 0f, 0f, half, half, radius);
                     float inside = Mathf.Clamp01(0.5f - sd);
-                    t.SetPixel(x, y, new Color(c.r, c.g, c.b, 1f - inside));
+                    t.SetPixel(x, y, new Color(c.r, c.g, c.b, c.a * (1f - inside)));
                 }
             }
             t.Apply();
@@ -1060,7 +1061,7 @@ namespace CityHorizon
             Color oc = GUI.color;
             float hoverA = hv * (1f - pv);
             // Keep the normal translucent plate fully drawn and lay the opaque hover/press
-            // plates on top. Alpha then rises .86 → 1.0 monotonically (no transparent dip).
+            // plates on top. Alpha then rises .83 → 1.0 monotonically (no transparent dip).
             GUI.color = Color.white;
             GUI.Box(r, GUIContent.none, m_boxMapFs);
             if (hoverA > 0.002f) DrawBgTex(r, m_boxMapFs, m_boxMapFsHover.normal.background, hoverA);
@@ -1069,7 +1070,7 @@ namespace CityHorizon
             Texture2D icon = m_mapFullscreen ? m_iconFullscreenExit : m_iconFullscreen;
             Color iconCol = Color.Lerp(new Color(0.929f, 0.953f, 0.965f, 0.96f), Color.white, hv);
             iconCol = Color.Lerp(iconCol, new Color(1f, 1f, 1f, 0.76f), pv);
-            DrawIcon(icon, r.center, 20f, iconCol);
+            DrawIcon(icon, r.center, 18f, iconCol);
         }
 
         private void DrawMapPanel(ModSettings s)
@@ -1125,16 +1126,18 @@ namespace CityHorizon
             DrawMapFullscreenButton(fsBtn);
             DrawMapInfo(s, infoRect, canvas);
 
-            // ---- footer ----
+            // ---- footer (same metrics and plate as the garage footer) ----
             Color oc = GUI.color;
             GUI.color = Color.white;
             GUI.DrawTexture(new Rect(ix0, fy, iw, 1f), m_texHairline);
             GUI.color = oc;
-            GUI.Label(new Rect(ix0, fy, iw - 150f, 54f),
-                I18n.T("提示：左键点击道路设目的地 · 中键拖拽平移 · 右键清除 · " + keyMap + " / Esc 关闭地图", "Tip: left-click a road for destination · middle-drag to pan · right-click to clear · " + keyMap + " / Esc closes the map"), m_lblTiny);
+            float by = fy + 11f;
             string closeLabel = I18n.T("关闭 (" + keyMap + ")", "Close (" + keyMap + ")");
-            float closeW = Mathf.Max(120f, m_btn.CalcSize(new GUIContent(closeLabel)).x + 28f);
-            if (AnimButton(new Rect(ix1 - closeW, fy + 11f, closeW, 32f), closeLabel, m_btn))
+            float closeW = Mathf.Max(104f, m_btn.CalcSize(new GUIContent(closeLabel)).x + 26f);
+            float closeX = ix1 - closeW;
+            GUI.Label(new Rect(ix0, fy, Mathf.Max(80f, closeX - 16f - ix0), 54f),
+                I18n.T("提示：左键点击道路设目的地 · 中键拖拽平移 · 右键清除 · " + keyMap + " / Esc 关闭地图", "Tip: left-click a road for destination · middle-drag to pan · right-click to clear · " + keyMap + " / Esc closes the map"), m_lblTiny);
+            if (AnimButton(new Rect(closeX, by, closeW, 32f), closeLabel, m_btn))
             {
                 CloseMap();
                 return;
@@ -1385,7 +1388,7 @@ namespace CityHorizon
             Color old = GUI.color;
             if (m_mapFullscreen)
             {
-                GUI.color = new Color(12f / 255f, 18f / 255f, 22f / 255f, 1f);
+                GUI.color = new Color(26f / 255f, 35f / 255f, 39f / 255f, 1f); // #1A2327 deep slate
                 GUI.DrawTexture(canvas, m_texWhite, ScaleMode.StretchToFill, true);
                 GUI.color = old;
             }
@@ -2273,7 +2276,7 @@ namespace CityHorizon
         /// </summary>
         private static Texture2D MakeHoverReticle(int size, float pxPerVirtual)
         {
-            Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false, true);
             t.hideFlags = HideFlags.HideAndDontSave;
             t.wrapMode = TextureWrapMode.Clamp;
             t.filterMode = FilterMode.Bilinear;
@@ -2408,7 +2411,7 @@ namespace CityHorizon
                     GUI.Label(new Rect(x, y, w, 42f), t2, m_mapBodyDim);
                     y += 48f;
                 }
-                if (AnimButton(new Rect(x, y, w, 32f), I18n.T("清除目的地", "Clear destination"), m_btnOutlineSmall))
+                if (AnimButton(new Rect(x, y, w, 32f), I18n.T("清除目的地", "Clear destination"), m_btnSmall))
                     Nav.ClearDestination(true);
                 y += 44f;
             }
@@ -2427,8 +2430,8 @@ namespace CityHorizon
             y += 14f;
             y = MapSideSection(x, y, w, I18n.T("地图控制", "MAP CONTROLS"));
 
-            float bw = Mathf.Floor((w - 6f) * 0.5f);
-            if (AnimButton(new Rect(x, y, bw, 30f), I18n.T("回到车辆", "Center car"), m_btnSmall))
+            float bw = Mathf.Floor((w - 8f) * 0.5f);
+            if (AnimButton(new Rect(x, y, bw, 32f), I18n.T("回到车辆", "Center car"), m_btnSmall))
             {
                 if (Nav != null && Nav.HasVehicle)
                 {
@@ -2436,12 +2439,12 @@ namespace CityHorizon
                     SetMapZoomImmediate(Mathf.Max(m_mapZoom, 0.34f));
                 }
             }
-            if (AnimButton(new Rect(x + bw + 6f, y, w - bw - 6f, 30f), I18n.T("全城", "Whole city"), m_btnSmall))
+            if (AnimButton(new Rect(x + bw + 8f, y, w - bw - 8f, 32f), I18n.T("全城", "Whole city"), m_btnSmall))
             {
                 m_mapCenter = Vector2.zero;
                 SetMapZoomImmediate(Mathf.Min(canvas.width, canvas.height) / (NavMap.WorldSize * 1.06f));
             }
-            y += 38f;
+            y += 42f;
 
             bool oldB = s.MapShowBuildings;
             bool newB = CheckBox(new Rect(x, y, w, 26f), s.MapShowBuildings, I18n.T("显示建筑轮廓", "Building footprints"));
