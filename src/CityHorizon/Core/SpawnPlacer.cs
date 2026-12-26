@@ -37,7 +37,7 @@ namespace CityHorizon
         // Beyond this camera-to-target distance the ghost preview shrinks to a few pixels and
         // placement becomes a guessing game, so the placer refuses with a clear "zoom in" hint
         // instead of letting the finite pick ray silently miss the ground.
-        public const float MaxPlaceDistance = 3000f;
+        public const float MaxPlaceDistance = 5000f;
         // The pick ray must reach the ground from any screen position while within MaxPlaceDistance.
         private const float RayLengthGroundFactor = 3f;
         private const float RayLengthPadding = 2500f;

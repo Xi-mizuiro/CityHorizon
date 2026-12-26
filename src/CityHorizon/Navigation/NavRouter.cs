@@ -124,11 +124,18 @@ namespace CityHorizon
         // centre). A lane change is made on the first arc after the previous turn that already
         // belongs to the new lane, but never right at the junction: the drift sits in the front
         // half of the block - a short straight run to settle after leaving the junction, a long
-        // gentle S-curve (about 5 s of driving at the road's speed), then a stretch of cruising
-        // in the new lane before the next junction. Short blocks squeeze the whole rhythm down.
-        private const float LaneBlendTime = 5.0f;         // seconds of driving the lane change takes
-        private const float LaneBlendMinLen = 55f;        // up to this length on slow city streets
-        private const float LaneBlendMaxLen = 120f;       // long highways: cap the length
+        // gentle S-curve, then a stretch of cruising in the new lane before the next junction.
+        // The S-curve is sized by its actual sideways travel, not a fixed clock: one lane takes
+        // about 6 s (sideways speed stays under ~0.8 m/s), crossing two lanes takes twice as long.
+        // Roomy blocks stretch the change further - it may use about half the free straight after
+        // the two buffers (up to LaneBlendStretchMax times its base length) instead of sitting
+        // briefly in a long empty block. Short blocks squeeze the whole rhythm down.
+        private const float LaneBlendPeakLatSpeed = 0.8f; // m/s, peak sideways speed of the S-curve
+        private const float LaneBlendMinTime = 5.6f;      // seconds, lower bound for a single-lane shift
+        private const float LaneBlendStretch = 0.55f;     // share of the free straight a roomy block may use
+        private const float LaneBlendStretchMax = 2.2f;   // the stretch never exceeds base length * this
+        private const float LaneBlendMaxLen = 240f;       // hard cap in metres (keeps curves readable)
+        private const float LaneBlendFallbackWidth = 2.6f; // metres per lane when lane geometry is unavailable
         private const float LaneLeadFrac = 0.20f;         // settle run after the junction (share of the range)
         private const float LaneLeadMin = 10f;            // ... clamped to these metres
         private const float LaneLeadMax = 30f;
@@ -774,9 +781,11 @@ namespace CityHorizon
 
             // Lane change window: sits in the front half of the range, with a settle run after the
             // junction we left (so the drift never starts at the junction) and a cruise stretch in
-            // the new lane before the next one. The drift itself is a long S-curve of roughly
-            // LaneBlendTime seconds; on short blocks both buffers shrink proportionally (together
-            // never more than LaneBufferMaxShare of the range) so the change is compressed evenly.
+            // the new lane before the next one. The drift itself is a long S-curve whose length
+            // follows the sideways distance it has to cover (one lane ≈ 6 s, two lanes ≈ 12 s), and
+            // a roomy block stretches it to use more of the free straight; on short blocks both
+            // buffers shrink proportionally (together never more than LaneBufferMaxShare) so the
+            // change is compressed evenly instead of snapping across.
             float blendStart = toM, blendEnd = toM;
             if (laneIn != laneOut && span > 0.001f)
             {
@@ -790,7 +799,26 @@ namespace CityHorizon
                     trail *= k;
                 }
                 float avail = Mathf.Max(0f, span - lead - trail);
-                float want = Mathf.Clamp(e.Speed * LaneBlendTime, LaneBlendMinLen, LaneBlendMaxLen);
+
+                // Sideways distance actually travelled between the two lane centrelines.
+                float midQ = fromM + span * 0.5f;
+                float midD = forward ? midQ : e.Length - midQ;
+                Vector3 pa = LaneRaw(e, forward, laneIn, midD);
+                Vector3 pb = LaneRaw(e, forward, laneOut, midD);
+                float lat = Vector2.Distance(new Vector2(pa.x, pa.z), new Vector2(pb.x, pb.z));
+                float lanes = Mathf.Abs(laneIn - laneOut);
+                float minLat = lanes * LaneBlendFallbackWidth;
+                if (lat < minLat) lat = minLat;
+                if (lat < 0.5f) lat = 0.5f;
+
+                // smoothstep's peak sideways speed is 1.5 * lat / T, so pick T from the peak speed.
+                float tBase = 1.5f * lat / LaneBlendPeakLatSpeed;
+                if (tBase < LaneBlendMinTime) tBase = LaneBlendMinTime;
+                float baseLen = e.Speed * tBase;
+                float want = Mathf.Max(baseLen, avail * LaneBlendStretch);
+                want = Mathf.Min(want, baseLen * LaneBlendStretchMax);
+                want = Mathf.Min(want, LaneBlendMaxLen);
+
                 float w = Mathf.Min(want, avail);
                 if (w < 0.3f) w = avail;
                 blendStart = fromM + lead;
