@@ -748,18 +748,21 @@ namespace CityHorizon
                 float effectPitchDeg = Mathf.Clamp(m_pitchSmoothed * 0.20f, -3.0f, 3.0f) * s.CameraPitchEffect;
                 float effectRollDeg = Mathf.Clamp(m_rollSmoothed * 0.28f, -4.0f, 4.0f) * s.CameraRollEffect;
 
-                // Shake: road surface + speed, stronger off-road
+                // Shake: road surface + speed, stronger off-road.
+                // Scale: new 1.0 == old 0.5 feel; the settings value is doubled and the
+                // internal amplitude is halved so the slider reads 1.0 for the old 0.5 shake.
+                float shakeScale = s.CameraShake * 0.5f;
                 float shakeAmp = 0f;
-                if (s.CameraShake > 0.001f)
+                if (shakeScale > 0.0005f)
                 {
                     float speedK = Mathf.Clamp01(v.SpeedKmh / 60f);
                     float roughness = v.OnRoad ? 1f : 2.6f;
-                    shakeAmp = (0.0012f + 0.012f * speedK * roughness) * s.CameraShake * (0.4f + 0.6f * speedRatio);
+                    shakeAmp = (0.0012f + 0.012f * speedK * roughness) * shakeScale * (0.4f + 0.6f * speedRatio);
                 }
                 float t = Time.unscaledTime;
                 float shakeX = (Mathf.PerlinNoise(t * 27.3f, 1.7f) - 0.5f) * 2f * shakeAmp;
                 float shakeY = (Mathf.PerlinNoise(t * 31.1f, 8.3f) - 0.5f) * 2f * shakeAmp;
-                float shakeRoll = (Mathf.PerlinNoise(t * 23.7f, 4.1f) - 0.5f) * 2f * shakeAmp * 55f * s.CameraShake;
+                float shakeRoll = (Mathf.PerlinNoise(t * 23.7f, 4.1f) - 0.5f) * 2f * shakeAmp * 55f * shakeScale;
 
                 // Look-into-turn (mainstream racing-game chase camera behaviour): the chase-family
                 // cameras lean toward the corner the front wheels are pointing into.

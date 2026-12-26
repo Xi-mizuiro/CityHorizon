@@ -52,7 +52,10 @@ namespace CityHorizon
         public float MouseSensitivity = 2.0f;
         public float GamepadLookSensitivity = 150f;
         public float ArrowLookSensitivity = 120f;
+        // Rescaled so the old 0.5 feel is now 1.0 (new value = old value * 2, internal amplitude halved).
         public float CameraShake = 1.0f;
+        // Bumped when camera defaults change so old XML configs migrate once.
+        public int CameraDefaultsVersion = 0;
         public float CameraPitchEffect = 1.0f;
         public float CameraRollEffect = 1.0f;
         public float LookRecenterTime = 0.35f;
@@ -159,20 +162,43 @@ namespace CityHorizon
             if (s == null)
                 s = new ModSettings();
 
+            if (loaded)
+            {
+                bool migrated = false;
+                if (s.CollisionDefaultsVersion < 2)
+                {
+                    // One-time migration to the split collision switches: buildings ON, vehicles OFF, pedestrians OFF.
+                    s.CollisionDefaultsVersion = 2;
+                    s.CollideBuildings = true;
+                    s.CollideVehicles = false;
+                    s.CollidePedestrians = false;
+                    migrated = true;
+                    CHLog.Info("Migrated collision switches to split defaults (buildings ON, vehicles OFF, pedestrians OFF).");
+                }
+                if (s.CameraDefaultsVersion < 2)
+                {
+                    // Camera shake scale was rebased: old 0.5 feel is now 1.0 (new = old * 2).
+                    // Old untouched default 1.0 lands on the new default 1.0 instead of 2.0;
+                    // custom values are doubled to keep their original feel.
+                    float v = s.CameraShake;
+                    if (!float.IsNaN(v) && !float.IsInfinity(v))
+                    {
+                        if (Math.Abs(v - 1.0f) < 0.0001f)
+                            s.CameraShake = 1.0f;
+                        else
+                            s.CameraShake = Mathf.Clamp(v * 2f, 0f, 4f);
+                    }
+                    s.CameraDefaultsVersion = 2;
+                    migrated = true;
+                    CHLog.Info("Migrated camera shake to the rebased scale (old 0.5 = new 1.0, max 4).");
+                }
+                if (migrated) s.Dirty = true;
+            }
             s.Sanitize();
             if (!loaded)
             {
                 s.CollisionDefaultsVersion = 2;
-            }
-            else if (s.CollisionDefaultsVersion < 2)
-            {
-                // One-time migration to the split collision switches: buildings ON, vehicles OFF, pedestrians OFF.
-                s.CollisionDefaultsVersion = 2;
-                s.CollideBuildings = true;
-                s.CollideVehicles = false;
-                s.CollidePedestrians = false;
-                s.Dirty = true;
-                CHLog.Info("Migrated collision switches to split defaults (buildings ON, vehicles OFF, pedestrians OFF).");
+                s.CameraDefaultsVersion = 2;
             }
             return s;
         }
@@ -210,7 +236,7 @@ namespace CityHorizon
             MouseSensitivity = Clamp(MouseSensitivity, 0.2f, 8f, 2.0f);
             GamepadLookSensitivity = Clamp(GamepadLookSensitivity, 30f, 360f, 150f);
             ArrowLookSensitivity = Clamp(ArrowLookSensitivity, 30f, 360f, 120f);
-            CameraShake = Clamp(CameraShake, 0f, 2.5f, 1.0f);
+            CameraShake = Clamp(CameraShake, 0f, 4f, 1.0f);
             CameraPitchEffect = Clamp(CameraPitchEffect, 0f, 2.5f, 1.0f);
             CameraRollEffect = Clamp(CameraRollEffect, 0f, 2.5f, 1.0f);
             LookRecenterTime = Clamp(LookRecenterTime, 0.05f, 2.0f, 0.35f);
@@ -266,6 +292,7 @@ namespace CityHorizon
             CollideVehicles = d.CollideVehicles;
             CollidePedestrians = d.CollidePedestrians;
             CollisionDefaultsVersion = 2;
+            CameraDefaultsVersion = 2;
             SteeringSensitivity = d.SteeringSensitivity;
             SteeringMaxAngle = d.SteeringMaxAngle;
             SteeringSpeedFactor = d.SteeringSpeedFactor;

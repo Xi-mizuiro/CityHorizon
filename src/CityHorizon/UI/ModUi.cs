@@ -1870,7 +1870,7 @@ namespace CityHorizon
                     if (newTurn != oldTurn) { s.LookIntoTurn = newTurn; s.Dirty = true; }
                     y += 34f;
                     Slider(rowW, ref y, I18n.T("速度感 FOV", "Speed FOV boost"), I18n.T("越快视野越广，增加速度感", "Wider FOV at high speed"), ref s.SpeedFov, 0f, 30f, "0.0", "°", s);
-                    Slider(rowW, ref y, I18n.T("镜头颠簸", "Camera shake"), I18n.T("路面与高速震动强度", "Road/speed vibration"), ref s.CameraShake, 0f, 2.5f, "0.00", "", s);
+                    Slider(rowW, ref y, I18n.T("镜头颠簸", "Camera shake"), I18n.T("路面与高速震动强度（1 = 旧版 0.5 的手感）", "Road/speed vibration (1 = old 0.5 feel)"), ref s.CameraShake, 0f, 4f, "0.00", "", s);
                     Slider(rowW, ref y, I18n.T("加减速俯仰", "Accel pitch effect"), I18n.T("加速抬头/刹车点头幅度", "Nose lift/dive feel"), ref s.CameraPitchEffect, 0f, 2.5f, "0.00", "", s);
                     Slider(rowW, ref y, I18n.T("过弯侧倾", "Cornering roll"), I18n.T("过弯时镜头额外倾斜", "Extra camera lean in turns"), ref s.CameraRollEffect, 0f, 2.5f, "0.00", "", s);
                     y += 10f;
