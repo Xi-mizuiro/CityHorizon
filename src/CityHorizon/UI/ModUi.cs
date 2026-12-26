@@ -104,11 +104,15 @@ namespace CityHorizon
         private float m_animDt = 0.016f;
         private SmoothVal m_panelAnim;
         private float m_panelAnimNow = 1f;
+        private SmoothVal m_placeAnim;
+        private float m_placeAnimNow;
+        private bool m_placeActive;
         private SmoothVal m_scrollAnim;
         private const float AnimHoverTau = 0.075f;
         private const float AnimPressTau = 0.04f;
         private const float AnimPanelTau = 0.075f;
         private const float AnimToggleTau = 0.055f;
+        private const float AnimPlaceTau = 0.09f;
 
         /// <summary>True while the settings panel waits for a new key press.</summary>
         public bool CapturingKey { get { return m_captureAction >= 0; } }
@@ -1133,6 +1137,24 @@ namespace CityHorizon
                     // button behind the fullscreen map toggle when not driving).
                     try { ColossalFramework.UI.UIInput.MouseUsed(); } catch { }
                 }
+                bool placingNow = !anyPanel && hud != null && !hud.Driving && hud.Placing;
+                if (placingNow && !m_placeActive)
+                {
+                    // Fresh placement session: start fully transparent so every entry fades in.
+                    m_placeAnim.V = 0f;
+                    m_placeAnim.Frame = -1;
+                }
+                m_placeActive = placingNow;
+                if (placingNow)
+                {
+                    m_placeAnimNow = StepSmooth(ref m_placeAnim, 1f, AnimPlaceTau);
+                }
+                else
+                {
+                    m_placeAnim.V = 0f;
+                    m_placeAnim.Frame = -1;
+                    m_placeAnimNow = 0f;
+                }
                 m_panelAnimNow = StepSmooth(ref m_panelAnim, anyPanel ? 1f : 0f, AnimPanelTau);
                 Matrix4x4 old = GUI.matrix;
                 GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
@@ -1439,17 +1461,22 @@ namespace CityHorizon
                 statusCol = new Color(108f / 255f, 184f / 255f, 112f / 255f, 1f); // HUD status green
             }
             string yaw = string.Format(I18n.T("车头 {0:+0;-0;0}°", "Heading {0:+0;-0;0}°"), h.PlaceYawOffset);
+            float alpha = Mathf.Clamp01(m_placeAnimNow);
+            if (alpha <= 0.002f) return;
 
             float w = Mathf.Min(m_vw - 40f, 680f);
             float ph = 66f;
-            float rx = (m_vw - w) * 0.5f, ry = m_vh - 128f;
+            // Keep clear of the vanilla bottom toolbar (roughly ~60 design units tall):
+            // bottom edge sits 104 units above the screen bottom.
+            float rx = (m_vw - w) * 0.5f, ry = m_vh - 170f;
             Color old = GUI.color;
-            GUI.color = Color.white;
+            // One alpha for shadow, surface, accent bar, dot and labels so the card fades in together.
+            GUI.color = new Color(1f, 1f, 1f, alpha);
             GUI.Box(new Rect(rx - 7f, ry - 3f, w + 14f, ph + 12f), GUIContent.none, m_boxShadow);
             GUI.Box(new Rect(rx, ry, w, ph), GUIContent.none, m_boxHud);
             GUI.DrawTexture(new Rect(rx, ry + 4f, 3f, ph - 8f), m_texAccent);
             GUI.Label(new Rect(rx + 22f, ry + 7f, w - 44f, 18f), title, m_placeTitle);
-            DrawDot(rx + 22f, ry + 42f, 7f, statusCol);
+            DrawDot(rx + 22f, ry + 42f, 7f, new Color(statusCol.r, statusCol.g, statusCol.b, statusCol.a * alpha));
             GUI.Label(new Rect(rx + 36f, ry + 29f, w - 190f, 30f), status, m_placeStatus);
             GUI.Label(new Rect(rx + w - 166f, ry + 29f, 146f, 30f), yaw, m_placeYaw);
             GUI.color = old;
