@@ -37,6 +37,10 @@ namespace CityHorizon
         private Vector2 m_mapHoverPickCenter;
         private float m_mapHoverPickZoom = -1f;
         private Vector2 m_mapCanvasSize = new Vector2(690f, 598f);
+        private bool m_mapFullscreen;
+        private bool m_mapFsPressed;
+        private const float MapFsButtonSize = 34f;
+        private const float MapFsButtonInset = 12f;
 
         // Minimap smoothing
         private float m_miniYaw;
@@ -59,6 +63,7 @@ namespace CityHorizon
         // or the road snapshot changes.
         private const float MapTexel = NavMap.WorldSize / NavMap.MapTexSize;
         private const int MapLayerMaxTexels = 1920;    // resting vector layer long side (1.25x overscan keeps a 1536 px visible core)
+        private const int MapFullscreenLayerMaxTexels = 2560; // larger fullscreen viewport keeps its own crisp cache budget
         private const float MapLayerOverscan = 1.25f;  // cached margin around the viewport for zero-rebuild panning
         private const float MapSettleDelay = 0.10f;    // seconds to wait after the last pan/zoom step before a crisp rebuild
         private static readonly int[] DetailFillOrder = { 3, 0, 1, 2 }; // paths, local, arterial, highway
@@ -224,9 +229,11 @@ namespace CityHorizon
         private Texture2D m_iconPin, m_iconNavArrow, m_iconCompass, m_iconCompassNorth, m_iconDisc, m_iconTurnStraight;
         private Texture2D m_iconTurnLeft, m_iconTurnRight, m_iconTurnSlightLeft, m_iconTurnSlightRight;
         private Texture2D m_iconTurnSharpLeft, m_iconTurnSharpRight, m_iconTurnUturn, m_iconTurnArrive;
+        private Texture2D m_iconFullscreen, m_iconFullscreenExit;
 
         // Extra styles
         private GUIStyle m_boxFrameLine, m_boxTurnBadge, m_boxTurnBadgeRed;
+        private GUIStyle m_boxMapFs, m_boxMapFsHover, m_boxMapFsPressed;
         private GUIStyle m_mapCornerStyle;
         private GUIStyle m_navDist, m_navTurn, m_navSub, m_mapStat, m_mapBig, m_mapBody, m_mapBodyDim, m_mapLegend;
         private GUIStyle m_scaleTxt;
@@ -297,10 +304,18 @@ namespace CityHorizon
             m_iconTurnSharpRight = LoadNavIcon("turn_sharp_right");
             m_iconTurnUturn = LoadNavIcon("turn_uturn");
             m_iconTurnArrive = LoadNavIcon("turn_arrive");
+            m_iconFullscreen = LoadNavIcon("fullscreen");
+            m_iconFullscreenExit = LoadNavIcon("fullscreen_exit");
             m_iconDisc = MakeIcon(64, delegate(float x, float y) { return SdCircle(x, y, 0f, 0f, 31f); });
 
             // ---- styles ----
             m_boxFrameLine = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0.10f), 1, 4), 8);
+            Color fsBg = new Color(0.047f, 0.071f, 0.086f, 0.86f);
+            Color fsBgHover = new Color(0.102f, 0.145f, 0.169f, 0.95f);
+            Color fsBgPressed = new Color(0.031f, 0.047f, 0.059f, 0.96f);
+            m_boxMapFs = BoxStyle(RoundTex(fsBg, fsBg, new Color(1f, 1f, 1f, 0.16f), 1, 5), 8);
+            m_boxMapFsHover = BoxStyle(RoundTex(fsBgHover, fsBgHover, new Color(1f, 1f, 1f, 0.30f), 1, 5), 8);
+            m_boxMapFsPressed = BoxStyle(RoundTex(fsBgPressed, fsBgPressed, new Color(1f, 1f, 1f, 0.20f), 1, 5), 8);
             m_mapCornerStyle = BoxStyle(MakeCornerMaskTex(4f, new Color(31f / 255f, 39f / 255f, 44f / 255f, 1f)), 8);
             Color amberFill = new Color(0.898f, 0.647f, 0.294f, 0.14f);
             Color amberBorder = new Color(0.898f, 0.647f, 0.294f, 0.28f);
@@ -343,6 +358,8 @@ namespace CityHorizon
             if (SettingsOpen) CloseSettings();
             if (GarageOpen) CloseGarage();
             MapOpen = true;
+            m_mapFullscreen = false;
+            m_mapFsPressed = false;
             m_mapCenter = ClampMapCenter(centerWorld);
             m_mapZoom = 0.34f;
             m_mapZoomTarget = 0.34f;
@@ -362,6 +379,8 @@ namespace CityHorizon
         {
             if (!MapOpen) return;
             MapOpen = false;
+            m_mapFullscreen = false;
+            m_mapFsPressed = false;
             m_mapDragging = false;
             m_mapZoomAnimating = false;
             m_mapZoomTarget = m_mapZoom;
@@ -858,8 +877,111 @@ namespace CityHorizon
         }
 
         // =================================================================== full city map panel
+        private static Rect MapFullscreenButtonRect(Rect canvas)
+        {
+            const float s = MapFsButtonSize;
+            return new Rect(canvas.xMax - MapFsButtonInset - s, canvas.yMax - MapFsButtonInset - s, s, s);
+        }
+
+        /// <summary>Toggles map fullscreen without moving the current world centre or zoom.</summary>
+        private void ToggleMapFullscreen()
+        {
+            m_mapFullscreen = !m_mapFullscreen;
+            m_mapFsPressed = false;
+            m_mapDragging = false;
+            CancelMapZoomAnimation();
+            m_mapSettleAt = 0f;
+            m_mapHoverValid = false;
+            m_mapHoverPickZoom = -1f;
+        }
+
+        /// <summary>Esc layer hook: leaves map fullscreen before the map itself is closed.</summary>
+        public bool TryExitMapFullscreen()
+        {
+            if (!MapOpen || !m_mapFullscreen) return false;
+            ToggleMapFullscreen();
+            return true;
+        }
+
+        /// <summary>Consumes pointer events over the floating fullscreen button so map picking never triggers through it.</summary>
+        private bool HandleMapFullscreenButton(Rect r)
+        {
+            Event e = Event.current;
+            if (e == null) return false;
+            Vector2 mp = e.mousePosition;
+            bool over = r.Contains(mp);
+            switch (e.type)
+            {
+                case EventType.MouseDown:
+                    if (!over && m_mapFsPressed) m_mapFsPressed = false;
+                    if (over)
+                    {
+                        if (e.button == 0) m_mapFsPressed = true;
+                        e.Use();
+                        return true;
+                    }
+                    break;
+                case EventType.MouseDrag:
+                    if (m_mapFsPressed)
+                    {
+                        e.Use();
+                        return true;
+                    }
+                    break;
+                case EventType.MouseUp:
+                    if (m_mapFsPressed)
+                    {
+                        bool click = e.button == 0 && over;
+                        m_mapFsPressed = false;
+                        e.Use();
+                        if (click) ToggleMapFullscreen();
+                        return true;
+                    }
+                    break;
+                case EventType.ScrollWheel:
+                    if (over)
+                    {
+                        e.Use();
+                        return true;
+                    }
+                    break;
+            }
+            return false;
+        }
+
+        private void DrawMapFullscreenButton(Rect r)
+        {
+            Event e = Event.current;
+            bool hover = e != null && r.Contains(e.mousePosition);
+            GUIStyle bg = m_mapFsPressed ? m_boxMapFsPressed : (hover ? m_boxMapFsHover : m_boxMapFs);
+            Color oc = GUI.color;
+            GUI.color = Color.white;
+            GUI.Box(r, GUIContent.none, bg);
+            GUI.color = oc;
+            Texture2D icon = m_mapFullscreen ? m_iconFullscreenExit : m_iconFullscreen;
+            Color iconCol = m_mapFsPressed
+                ? new Color(1f, 1f, 1f, 0.76f)
+                : (hover ? Color.white : new Color(0.929f, 0.953f, 0.965f, 0.96f));
+            DrawIcon(icon, r.center, 20f, iconCol);
+        }
+
         private void DrawMapPanel(ModSettings s)
         {
+            if (m_mapFullscreen)
+            {
+                // Edge-to-edge map: the canvas is the whole game viewport, chrome and sidebar hidden.
+                Rect fsCanvas = new Rect(0f, 0f, m_vw, m_vh);
+                m_mapCanvasSize = new Vector2(fsCanvas.width, fsCanvas.height);
+                Rect fsBtnFull = MapFullscreenButtonRect(fsCanvas);
+                if (Event.current == null || Event.current.type == EventType.Repaint)
+                    UpdateMapZoomAnimation(fsCanvas);
+                if (HandleMapFullscreenButton(fsBtnFull)) return;
+                HandleMapInput(s, fsCanvas, fsBtnFull);
+                DrawMapCanvas(s, fsCanvas);
+                DrawMapFullscreenButton(fsBtnFull);
+                return;
+            }
+
             GUI.DrawTexture(new Rect(0f, 0f, m_vw, m_vh), m_texDim, ScaleMode.StretchToFill, true);
             float pw = Mathf.Min(1020f, m_vw - 48f);
             float ph = Mathf.Min(760f, m_vh - 40f);
@@ -884,13 +1006,16 @@ namespace CityHorizon
             GUI.Box(mapRect, GUIContent.none, m_boxDeep);
             Rect canvas = new Rect(mapRect.x + 6f, mapRect.y + 6f, mapRect.width - 12f, mapRect.height - 12f);
             m_mapCanvasSize = new Vector2(canvas.width, canvas.height);
+            Rect fsBtn = MapFullscreenButtonRect(canvas);
 
             // Advance the eased wheel zoom once per painted frame, before hover picking / drawing,
             // so every overlay reads the same current transform.
             if (Event.current == null || Event.current.type == EventType.Repaint)
                 UpdateMapZoomAnimation(canvas);
-            HandleMapInput(s, canvas);
+            if (HandleMapFullscreenButton(fsBtn)) return;
+            HandleMapInput(s, canvas, fsBtn);
             DrawMapCanvas(s, canvas);
+            DrawMapFullscreenButton(fsBtn);
             DrawMapInfo(s, infoRect, canvas);
 
             // ---- footer ----
@@ -954,12 +1079,12 @@ namespace CityHorizon
             }
         }
 
-        private void HandleMapInput(ModSettings s, Rect canvas)
+        private void HandleMapInput(ModSettings s, Rect canvas, Rect fsButton)
         {
             Event e = Event.current;
             if (e == null) return;
             Vector2 mp = e.mousePosition;
-            bool inside = canvas.Contains(mp);
+            bool inside = canvas.Contains(mp) && !fsButton.Contains(mp);
             // While the very first texture is still rasterising there is nothing on screen to aim at.
             if (Nav == null || Nav.MapTexture == null)
             {
@@ -1160,6 +1285,12 @@ namespace CityHorizon
             // those passes wastes a full extra rebuild per frame. Paint only on Repaint.
             if (Event.current != null && Event.current.type != EventType.Repaint) return;
             Color old = GUI.color;
+            if (m_mapFullscreen)
+            {
+                GUI.color = new Color(12f / 255f, 18f / 255f, 22f / 255f, 1f);
+                GUI.DrawTexture(canvas, m_texWhite, ScaleMode.StretchToFill, true);
+                GUI.color = old;
+            }
             if (Nav == null || Nav.MapTexture == null)
             {
                 float prog = Nav != null ? Mathf.Clamp01(Nav.MapProgress) : 0f;
@@ -1227,7 +1358,8 @@ namespace CityHorizon
             {
                 float bCoverW = canvas.width * MapLayerOverscan;
                 float bCoverH = canvas.height * MapLayerOverscan;
-                float bScale = Mathf.Min(m_scale, MapLayerMaxTexels / Mathf.Max(bCoverW, bCoverH));
+                float layerMaxTexels = m_mapFullscreen ? MapFullscreenLayerMaxTexels : MapLayerMaxTexels;
+                float bScale = Mathf.Min(m_scale, layerMaxTexels / Mathf.Max(bCoverW, bCoverH));
                 float bPhys = m_mapZoom * bScale;
                 int btw = Mathf.Max(1, Mathf.CeilToInt(bCoverW * bScale));
                 int bth = Mathf.Max(1, Mathf.CeilToInt(bCoverH * bScale));
@@ -1266,7 +1398,8 @@ namespace CityHorizon
             {
                 float dCoverW = canvas.width * MapLayerOverscan;
                 float dCoverH = canvas.height * MapLayerOverscan;
-                float dScale = Mathf.Min(m_scale, MapLayerMaxTexels / Mathf.Max(dCoverW, dCoverH));
+                float layerMaxTexels = m_mapFullscreen ? MapFullscreenLayerMaxTexels : MapLayerMaxTexels;
+                float dScale = Mathf.Min(m_scale, layerMaxTexels / Mathf.Max(dCoverW, dCoverH));
                 float dPhys = m_mapZoom * dScale;
                 int tw = Mathf.Max(1, Mathf.CeilToInt(dCoverW * dScale));
                 int th = Mathf.Max(1, Mathf.CeilToInt(dCoverH * dScale));
@@ -1372,7 +1505,8 @@ namespace CityHorizon
             {
                 GUI.EndClip();
             }
-            GUI.Box(new Rect(canvas.x, canvas.y, canvas.width, canvas.height), GUIContent.none, m_boxFrameLine);
+            if (!m_mapFullscreen)
+                GUI.Box(new Rect(canvas.x, canvas.y, canvas.width, canvas.height), GUIContent.none, m_boxFrameLine);
         }
 
         // =================================================================== high-zoom vector road layer

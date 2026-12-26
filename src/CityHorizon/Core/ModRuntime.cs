@@ -294,6 +294,11 @@ namespace CityHorizon
                         CancelPlacement();
                         return;
                     }
+                    if (m_ui.TryExitMapFullscreen())
+                    {
+                        ApplyCursorState();
+                        return;
+                    }
                     if (m_ui.MapOpen)
                     {
                         m_ui.CloseMap();
