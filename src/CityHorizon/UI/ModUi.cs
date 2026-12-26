@@ -1125,6 +1125,14 @@ namespace CityHorizon
                     m_animDt = Mathf.Clamp(Time.unscaledDeltaTime, 0.001f, 0.05f);
                 }
                 bool anyPanel = MapOpen || GarageOpen || SettingsOpen;
+                if (anyPanel)
+                {
+                    // Our panels are IMGUI overlays on top of the native UGUI tree. Tell the
+                    // game's UIInput that the mouse is consumed so clicks never fall through to
+                    // native buttons behind the overlay (e.g. the bottom-right Free Camera
+                    // button behind the fullscreen map toggle when not driving).
+                    try { ColossalFramework.UI.UIInput.MouseUsed(); } catch { }
+                }
                 m_panelAnimNow = StepSmooth(ref m_panelAnim, anyPanel ? 1f : 0f, AnimPanelTau);
                 Matrix4x4 old = GUI.matrix;
                 GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));

@@ -90,7 +90,7 @@ namespace CityHorizon
 
         private bool m_savedNotif, m_savedBorders, m_savedDistrict, m_savedRoadNames;
         private bool m_savedTutorial, m_savedDisaster, m_savedProp;
-        private bool m_savedUiCamEnabled;
+        private bool m_uiHidden;
         private bool m_savedCursorVisible;
         private CursorLockMode m_savedCursorLock;
         private bool m_savedCursorState;
@@ -246,7 +246,7 @@ namespace CityHorizon
                 // A new drive started while the exit blend was still running: finish it instantly.
                 try { Exit(); } catch { }
             }
-            if (m_active) Exit();
+            if (m_active || m_uiHidden) Exit();
             if (v == null || v.Root == null) return;
             try
             {
@@ -385,6 +385,7 @@ namespace CityHorizon
             if (m_cam == null)
             {
                 m_transitioning = false;
+                try { FinishExitRestore(); } catch { }
                 ClearExitRefs();
                 return false;
             }
@@ -427,7 +428,7 @@ namespace CityHorizon
 
         public void Exit()
         {
-            if (!m_active && !m_transitioning) return;
+            if (!m_active && !m_transitioning && !m_uiHidden) return;
             m_active = false;
             try
             {
@@ -486,6 +487,11 @@ namespace CityHorizon
             try { if (m_cam != null) m_cam.rect = m_savedRect; } catch { }
             try { if (Camera.main != null) Camera.main.rect = m_savedRect; } catch { }
             try { QualitySettings.shadowDistance = m_savedShadow; } catch { }
+            // Driving always starts/ends on DefaultTool (Enter already switches to it). Re-assert it
+            // before re-enabling the camera: if the vanilla Free Camera tool somehow became active
+            // while the UI was hidden, its OnDisable clears CameraController.m_freeCamera, otherwise
+            // CameraController.UpdateFreeCamera would immediately call UIView.Show(false) again.
+            try { ToolsModifierControl.SetTool<DefaultTool>(); } catch { }
             HideGameUi(false);
             try { if (m_gameCam != null) m_gameCam.enabled = true; } catch { }
             try { FPSCameraCompat.ResumeIfSuspended(); } catch { }
@@ -647,23 +653,33 @@ namespace CityHorizon
 
         private void HideGameUi(bool hide)
         {
+            // Use the game's official UIView.Show path (same as vanilla CinematicCamera) instead of
+            // poking uiCamera.enabled directly. Leaving UIView.enabled true kept UIView.isVisible
+            // true, so UIInput kept dispatching clicks to invisible native buttons underneath our
+            // IMGUI overlay. In particular the fullscreen-map button at the screen's bottom-right
+            // sat on top of the vanilla Free Camera button: clicking it activated CameraTool,
+            // which hid the whole game UI again once CameraController resumed (Esc exited free cam
+            // and brought the UI back). Disabling UIView makes UIView.isVisible false, so UIInput
+            // ignores all mouse callbacks for the hidden UI, and OnEnable/OnDisable handle the
+            // uiCamera + mesh renderer consistently.
+            bool ok = false;
             try
             {
-                UIView view = UIView.GetAView();
-                if (view != null && view.uiCamera != null)
-                {
-                    if (hide) { m_savedUiCamEnabled = view.uiCamera.enabled; }
-                    view.uiCamera.enabled = hide ? false : m_savedUiCamEnabled;
-                }
-                else
-                {
-                    UIView.Show(!hide);
-                }
+                UIView.Show(!hide);
+                ok = true;
             }
-            catch
+            catch { }
+            if (!ok)
             {
-                try { UIView.Show(!hide); } catch { }
+                // Fallback for unusual UIView states: at least toggle the camera directly.
+                try
+                {
+                    UIView view = UIView.GetAView();
+                    if (view != null && view.uiCamera != null) view.uiCamera.enabled = !hide;
+                }
+                catch { }
             }
+            m_uiHidden = hide;
 
             try
             {
