@@ -106,7 +106,7 @@ namespace CityHorizon
         private Texture2D m_iconSearch, m_iconCheck;
 
         // Box / panel styles
-        private GUIStyle m_boxWindow, m_boxShadow, m_boxDeep, m_boxHud, m_boxPaper;
+        private GUIStyle m_boxWindow, m_boxShadow, m_boxDeep, m_boxHud;
         private GUIStyle m_boxRowHover, m_boxRowSel, m_boxTrack, m_boxChip;
         private GUIStyle m_boxToggle, m_boxToggleOn, m_boxKeyChip;
 
@@ -246,9 +246,6 @@ namespace CityHorizon
             Color greenA = new Color(66f / 255f, 132f / 255f, 72f / 255f, 1f);
             Color amber = new Color(0.898f, 0.647f, 0.294f, 1f);         // #E5A54B
             Color red = new Color(0.816f, 0.396f, 0.345f, 1f);           // #D06558
-            Color paper = new Color(0.902f, 0.918f, 0.925f, 1f);         // #E6EAEC
-            Color paperTxt = new Color(0.153f, 0.200f, 0.227f, 1f);      // #27333A
-            Color paperIcon = new Color(0.173f, 0.549f, 0.714f, 1f);     // #2C8CB6
             Color clear = new Color(0f, 0f, 0f, 0f);
 
             m_texWhite = Tex(Color.white);
@@ -268,7 +265,6 @@ namespace CityHorizon
             m_boxShadow = BoxStyle(ShadowTex(64), 22);
             m_boxDeep = BoxStyle(RoundTex(deepBg, deepBg, new Color(1f, 1f, 1f, 0.075f), 1, 5), 8);
             m_boxHud = BoxStyle(RoundTex(hudBg, hudBg, hudBorder, 1, 6), 8);
-            m_boxPaper = BoxStyle(RoundTex(paper, paper, clear, 0, 4), 6);
             m_boxRowHover = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.04f), new Color(1f, 1f, 1f, 0.04f), clear, 0, 4), 6);
             m_boxRowSel = BoxStyle(RoundTex(new Color(accent.r, accent.g, accent.b, 0.13f), new Color(accent.r, accent.g, accent.b, 0.13f), clear, 0, 4), 6);
             m_boxChip = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.045f), new Color(1f, 1f, 1f, 0.045f), new Color(1f, 1f, 1f, 0.07f), 1, 4), 6);
@@ -413,13 +409,13 @@ namespace CityHorizon
             m_rpmText = NumLabel(10, new Color(0.471f, 0.553f, 0.604f, 1f));
             m_rpmText.alignment = TextAnchor.MiddleRight;
             m_statusTxt = BaseLabel(11, new Color(0.667f, 0.737f, 0.780f, 1f));
-            m_toastStyle = BaseLabel(13, paperTxt);
+            m_toastStyle = BaseLabel(13, textMain);
 
             m_searchPlaceholder = BaseLabel(12, new Color(0.376f, 0.451f, 0.498f, 1f));
-            m_placeTitle = BaseLabel(11, new Color(0.337f, 0.408f, 0.447f, 1f));
-            m_placeStatus = BaseLabel(14, paperTxt);
+            m_placeTitle = BaseLabel(11, textSoft);
+            m_placeStatus = BaseLabel(14, textMain);
             m_placeStatus.fontStyle = FontStyle.Bold;
-            m_placeYaw = NumLabel(11, new Color(0.259f, 0.329f, 0.376f, 1f));
+            m_placeYaw = NumLabel(11, textSoft);
             m_placeYaw.alignment = TextAnchor.MiddleRight;
             m_stripHint = BaseLabel(11, new Color(0.667f, 0.737f, 0.784f, 1f));
             m_stripHint.alignment = TextAnchor.MiddleCenter;
@@ -871,13 +867,12 @@ namespace CityHorizon
             float w = Mathf.Min(m_vw - 40f, Mathf.Max(150f, m_toastStyle.CalcSize(new GUIContent(m_toast)).x + 52f));
             Rect r = new Rect((m_vw - w) * 0.5f, 18f, w, 34f);
             Color old = GUI.color;
+            // One alpha for shadow, surface, accent bar, icon and label so the whole card fades out together.
             GUI.color = new Color(1f, 1f, 1f, alpha);
             GUI.Box(new Rect(r.x - 7f, r.y - 3f, w + 14f, r.height + 10f), GUIContent.none, m_boxShadow);
-            GUI.color = Color.white;
-            GUI.Box(r, GUIContent.none, m_boxPaper);
-            GUI.color = new Color(1f, 1f, 1f, alpha);
+            GUI.Box(r, GUIContent.none, m_boxHud);
             GUI.DrawTexture(new Rect(r.x, r.y + 4f, 3f, r.height - 8f), m_texAccent);
-            GUI.color = new Color(0.173f, 0.549f, 0.714f, alpha);
+            GUI.color = new Color(0.286f, 0.776f, 0.933f, alpha);
             GUI.DrawTexture(new Rect(r.x + 13f, r.y + 11f, 12f, 12f), m_iconCheck, ScaleMode.ScaleToFit, true);
             GUI.color = new Color(1f, 1f, 1f, alpha);
             GUI.Label(new Rect(r.x + 31f, r.y, w - 38f, r.height), m_toast, m_toastStyle);
@@ -936,29 +931,29 @@ namespace CityHorizon
             if (h.PlaceReason == 4)
             {
                 status = I18n.T("视角太远 · 请拉近视角后再放置", "View too far · zoom in to place");
-                statusCol = new Color(0.902f, 0.678f, 0.302f, 1f);
+                statusCol = new Color(0.898f, 0.647f, 0.294f, 1f); // HUD amber #E5A54B
             }
             else if (!h.PlaceHasSpot)
             {
                 status = I18n.T("把鼠标移到道路或地面上选择位置", "Move the mouse onto a road or the ground");
-                statusCol = new Color(0.58f, 0.656f, 0.698f, 1f);
+                statusCol = new Color(0.659f, 0.722f, 0.761f, 1f); // textSoft
             }
             else if (!h.PlaceValid)
             {
                 if (h.PlaceReason == 1) status = I18n.T("此处无法召唤：水面", "Cannot spawn here: water");
                 else if (h.PlaceReason == 2) status = I18n.T("此处无法召唤：建筑物", "Cannot spawn here: building");
                 else status = I18n.T("此处无法召唤", "Cannot spawn here");
-                statusCol = new Color(0.816f, 0.396f, 0.345f, 1f);
+                statusCol = new Color(0.816f, 0.396f, 0.345f, 1f); // HUD red #D06558
             }
             else if (h.PlaceOnRoad)
             {
                 status = I18n.T("道路 · 自动吸附车道中心", "Road · snapping to lane centre");
-                statusCol = new Color(0.286f, 0.776f, 0.933f, 1f);
+                statusCol = new Color(0.286f, 0.776f, 0.933f, 1f); // HUD accent #49C6EE
             }
             else
             {
                 status = I18n.T("地面", "Ground");
-                statusCol = new Color(0.408f, 0.612f, 0.333f, 1f);
+                statusCol = new Color(108f / 255f, 184f / 255f, 112f / 255f, 1f); // HUD status green
             }
             string yaw = string.Format(I18n.T("车头 {0:+0;-0;0}°", "Heading {0:+0;-0;0}°"), h.PlaceYawOffset);
 
@@ -968,7 +963,7 @@ namespace CityHorizon
             Color old = GUI.color;
             GUI.color = Color.white;
             GUI.Box(new Rect(rx - 7f, ry - 3f, w + 14f, ph + 12f), GUIContent.none, m_boxShadow);
-            GUI.Box(new Rect(rx, ry, w, ph), GUIContent.none, m_boxPaper);
+            GUI.Box(new Rect(rx, ry, w, ph), GUIContent.none, m_boxHud);
             GUI.DrawTexture(new Rect(rx, ry + 4f, 3f, ph - 8f), m_texAccent);
             GUI.Label(new Rect(rx + 22f, ry + 7f, w - 44f, 18f), title, m_placeTitle);
             DrawDot(rx + 22f, ry + 42f, 7f, statusCol);
