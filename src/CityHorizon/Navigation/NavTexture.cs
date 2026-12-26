@@ -266,10 +266,14 @@ namespace CityHorizon
 
         private void StepBase(Stopwatch sw, float budgetMs)
         {
-            // base palette (sRGB 0..1)
-            const float lr = 0.074f, lg = 0.106f, lb = 0.130f;      // land
-            const float wr = 0.036f, wg = 0.094f, wb = 0.134f;      // deep water
-            const float sr = 0.070f, sg = 0.172f, sb = 0.222f;      // shallow water
+            // Target on-screen base palette (deep neutral slate, matched to the v5 UI):
+            // land #131C20, deep water #0F1D25, shallow water #17303A.
+            // The map texture and minimap texture are uploaded as sRGB and decoded by Unity's
+            // linear colour space, so the finished screen colour is gamma-encoded below before
+            // writing into m_px. Building and road layers keep their existing palettes.
+            const float lr = 19f / 255f, lg = 28f / 255f, lb = 32f / 255f;   // land #131C20
+            const float wr = 15f / 255f, wg = 29f / 255f, wb = 37f / 255f;   // deep water #0F1D25
+            const float sr = 23f / 255f, sg = 48f / 255f, sb = 58f / 255f;   // shallow water #17303A
 
             int rows = 160;
             for (int r = 0; r < rows && m_cursor < Size; r++, m_cursor++)
@@ -312,13 +316,14 @@ namespace CityHorizon
                     }
                     else
                     {
-                        float elev = Mathf.Clamp((h + 30f) / 220f, 0f, 1f) * 0.045f;
+                        // Subtle relief lift on the already-dark slate target (roughly +2 RGB max).
+                        float elev = Mathf.Clamp((h + 30f) / 220f, 0f, 1f) * 0.012f;
                         r0 = lr * shade + elev * 0.75f;
                         g0 = lg * shade + elev * 0.95f;
                         b0 = lb * shade + elev * 1.05f;
                     }
 
-                    // locked / outside tiles are dimmed so the playable city reads clearly
+                    // Locked / outside tiles step down to about #0E1519 so the playable city reads clearly.
                     bool open = true;
                     if (m_hasArea)
                     {
@@ -327,15 +332,15 @@ namespace CityHorizon
                     }
                     if (!open)
                     {
-                        r0 = r0 * 0.52f + 0.012f;
-                        g0 = g0 * 0.52f + 0.017f;
-                        b0 = b0 * 0.52f + 0.022f;
+                        r0 *= 0.76f;
+                        g0 *= 0.76f;
+                        b0 *= 0.76f;
                     }
 
                     m_px[rowBase + x] = new Color32(
-                        (byte)Mathf.Clamp(Mathf.RoundToInt(r0 * 255f), 0, 255),
-                        (byte)Mathf.Clamp(Mathf.RoundToInt(g0 * 255f), 0, 255),
-                        (byte)Mathf.Clamp(Mathf.RoundToInt(b0 * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(EncodeSrgb(r0) * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(EncodeSrgb(g0) * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(EncodeSrgb(b0) * 255f), 0, 255),
                         255);
                 }
             }
@@ -543,6 +548,19 @@ namespace CityHorizon
             // rebuild (Dispose releases them when the city is unloaded).
             m_stage = Stage.Done;
             m_progress = 1f;
+        }
+
+        /// <summary>
+        /// Encodes a desired linear-light screen value into the sRGB byte space used by Unity's
+        /// sRGB textures, so the on-screen colour after Unity's linear sampling is the target
+        /// display value. Used only for the base terrain palette; road/building colours are
+        /// authored directly in their already-approved display bytes.
+        /// </summary>
+        private static float EncodeSrgb(float c)
+        {
+            if (c <= 0f) return 0f;
+            if (c <= 0.0031308f) return 12.92f * c;
+            return 1.055f * Mathf.Pow(c, 1f / 2.4f) - 0.055f;
         }
 
         private void Blend(int idx, Color32 src, float alpha)

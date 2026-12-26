@@ -272,9 +272,9 @@ namespace CityHorizon
         private Texture2D m_iconFullscreen, m_iconFullscreenExit;
 
         // Extra styles
-        private GUIStyle m_boxFrameLine, m_boxTurnBadge, m_boxTurnBadgeRed;
+        private GUIStyle m_boxFrameLine, m_boxMapFrame, m_boxTurnBadge, m_boxTurnBadgeRed;
         private GUIStyle m_boxMapFs, m_boxMapFsHover, m_boxMapFsPressed;
-        private GUIStyle m_mapCornerStyle;
+        private GUIStyle m_mapCornerStyle, m_mapCanvasCornerStyle;
         private GUIStyle m_navDist, m_navTurn, m_navSub, m_mapStat, m_mapBig, m_mapBody, m_mapBodyDim, m_mapLegend;
         private GUIStyle m_scaleTxt;
 
@@ -350,6 +350,10 @@ namespace CityHorizon
 
             // ---- styles ----
             m_boxFrameLine = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0.13f), 1, 4), 8);
+            // Opaque dark-slate mount around the city-map viewport, matching its 4px rounded mask.
+            Color mapBezel = new Color(30f / 255f, 39f / 255f, 43f / 255f, 1f); // #1E272B
+            m_boxMapFrame = BoxStyle(RoundTex(mapBezel, mapBezel, new Color(1f, 1f, 1f, 0.12f), 1, 6), 8);
+            m_mapCanvasCornerStyle = BoxStyle(MakeCornerMaskTex(4f, mapBezel), 8);
             // Floating map control: same HUD plate/border/corner family as the rest of the map UI.
             Color fsBg = new Color(42f / 255f, 52f / 255f, 56f / 255f, 0.83f);          // #2A3438
             // Hover/pressed fills are fully opaque: with the layered transition below the
@@ -1111,7 +1115,7 @@ namespace CityHorizon
             float mapW = iw - rightW - gap;
             Rect mapRect = new Rect(ix0, bodyY, mapW, bodyH);
             Rect infoRect = new Rect(ix0 + mapW + gap, bodyY, rightW, bodyH);
-            GUI.Box(mapRect, GUIContent.none, m_boxDeep);
+            GUI.Box(mapRect, GUIContent.none, m_boxMapFrame);
             Rect canvas = new Rect(mapRect.x + 6f, mapRect.y + 6f, mapRect.width - 12f, mapRect.height - 12f);
             m_mapCanvasSize = new Vector2(canvas.width, canvas.height);
             Rect fsBtn = MapFullscreenButtonRect(canvas);
@@ -1123,6 +1127,8 @@ namespace CityHorizon
             if (HandleMapFullscreenButton(fsBtn)) return;
             HandleMapInput(s, canvas, fsBtn);
             DrawMapCanvas(s, canvas);
+            GUI.Box(canvas, GUIContent.none, m_mapCanvasCornerStyle);
+            GUI.Box(canvas, GUIContent.none, m_boxFrameLine);
             DrawMapFullscreenButton(fsBtn);
             DrawMapInfo(s, infoRect, canvas);
 
@@ -1388,7 +1394,7 @@ namespace CityHorizon
             Color old = GUI.color;
             if (m_mapFullscreen)
             {
-                GUI.color = new Color(26f / 255f, 35f / 255f, 39f / 255f, 1f); // #1A2327 deep slate
+                GUI.color = new Color(19f / 255f, 28f / 255f, 32f / 255f, 1f); // #131C20, matches map land base
                 GUI.DrawTexture(canvas, m_texWhite, ScaleMode.StretchToFill, true);
                 GUI.color = old;
             }
