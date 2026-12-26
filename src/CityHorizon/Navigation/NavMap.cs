@@ -265,18 +265,11 @@ namespace CityHorizon
                     Vector3 en = netNodes[seg.m_endNode].m_position;
                     edge.StartPos = new Vector2(sn.x, sn.z);
                     edge.EndPos = new Vector2(en.x, en.z);
-                    // NetSegment.GenerateBezier clips the road centreline back to the node's corner
-                    // midpoint (up to ~10 m on bend/junction nodes). Keep the samples but land the
-                    // polyline on the true node centres, so every road stroke runs continuously
-                    // through its node instead of relying on a short bridge segment that mipmapping
-                    // at low zoom turns into a dark seam.
-                    if (hasBz && pts.Length >= 2)
-                    {
-                        pts[0] = edge.StartPos;
-                        pts[pts.Length - 1] = edge.EndPos;
-                        pts3[0] = sn;
-                        pts3[pts3.Length - 1] = en;
-                    }
+                    // Keep the Bezier samples clipped to the node boundary. On bend nodes the
+                    // segment Bezier stops at the node boundary, well short of NetNode.m_position;
+                    // replacing the first/last sample with m_position cuts across the bend and
+                    // leaves a gap across the road. The map rasterisers bridge these clipped
+                    // endpoints to StartPos/EndPos instead.
                     edge.Pts = pts;
                     edge.Pts3 = pts3;
                     edge.LanesF = lanesF;

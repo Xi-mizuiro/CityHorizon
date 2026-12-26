@@ -37,11 +37,12 @@ namespace CityHorizon
         private int m_miniTexMapVer = -1;
         private int m_miniTexFrame = -1;
 
-        // High-zoom vector road overlay. The 4096 baked map is ~2.8 m per texel, so past a
-        // modest zoom its roads turn soft when magnified; above DetailMinZoom the visible roads
-        // are rasterised on the CPU as anti-aliased vector strokes at physical pixel resolution.
-        // The layer is rebuilt only when the view (centre / zoom) or the road snapshot changes.
-        private const float DetailMinZoom = 0.33f;
+        // Vector road overlay. The 4096 baked map is ~2.8 m per texel, so its roads turn soft
+        // when magnified and can be clipped by the building layer drawn above the baked map at
+        // low zoom. The visible roads are always rasterised on the CPU as anti-aliased vector
+        // strokes at physical pixel resolution, on top of the buildings, so roads stay crisp and
+        // unbroken at every zoom level. The layer is rebuilt only when the view (centre / zoom)
+        // or the road snapshot changes.
         private const float MapTexel = NavMap.WorldSize / NavMap.MapTexSize;
         private static readonly int[] DetailFillOrder = { 3, 0, 1, 2 }; // paths, local, arterial, highway
         private Texture2D m_detailTex;
@@ -69,12 +70,12 @@ namespace CityHorizon
         // and turned soft when zoomed in. They are now rasterised as anti-aliased rectangles at
         // physical pixel resolution, drawn between the base map and the vector road layer, and faded
         // out smoothly once the view zooms far enough that buildings would shrink to sub-pixel noise.
-        private const float BuildingFullZoom = 0.24f;   // px/m: footprints fully opaque from here up
-        private const float BuildingFadeZoom = 0.13f;   // px/m: completely gone at or below this zoom
+        private const float BuildingFullZoom = 0.15f;    // px/m: footprints fully opaque from here up
+        private const float BuildingFadeZoom = 0.07f;    // px/m: completely gone at or below this zoom
         private const float BuildingFadeTau = 0.11f;    // seconds, exponential smoothing of the fade
         private const float BuildingInset = 0.4f;       // metres trimmed per side (clean road gap)
-        private const int BuildingFillR = 46, BuildingFillG = 62, BuildingFillB = 76;
-        private const int BuildingLineR = 80, BuildingLineG = 101, BuildingLineB = 118;
+        private const int BuildingFillR = 94, BuildingFillG = 114, BuildingFillB = 132;
+        private const int BuildingLineR = 130, BuildingLineG = 152, BuildingLineB = 172;
         private const int BuildingMaxTexels = 1536;     // resting layer long side
         private const int BuildingDragTexels = 1024;    // lighter while dragging
 
@@ -172,7 +173,7 @@ namespace CityHorizon
         private Color m_cTextMain, m_cTextSoft, m_cTextMuted, m_cAccent, m_cAccentLight, m_cAmber, m_cAmberLight;
 
         // Navigation icons: Material Symbols Rounded (Apache 2.0) rasterised into embedded PNGs.
-        private Texture2D m_iconPin, m_iconNavArrow, m_iconCompass, m_iconDisc, m_iconTurnStraight;
+        private Texture2D m_iconPin, m_iconNavArrow, m_iconCompass, m_iconCompassNorth, m_iconDisc, m_iconTurnStraight;
         private Texture2D m_iconTurnLeft, m_iconTurnRight, m_iconTurnSlightLeft, m_iconTurnSlightRight;
         private Texture2D m_iconTurnSharpLeft, m_iconTurnSharpRight, m_iconTurnUturn, m_iconTurnArrive;
 
@@ -238,6 +239,7 @@ namespace CityHorizon
             m_iconPin = LoadNavIcon("pin");
             m_iconNavArrow = LoadNavIcon("nav_arrow");
             m_iconCompass = LoadNavIcon("compass");
+            m_iconCompassNorth = LoadNavIcon("compass_north");
             m_iconTurnStraight = LoadNavIcon("turn_straight");
             m_iconTurnLeft = LoadNavIcon("turn_left");
             m_iconTurnRight = LoadNavIcon("turn_right");
@@ -714,6 +716,8 @@ namespace CityHorizon
                 Matrix4x4 savedN = GUI.matrix;
                 RotateGui(compassAng, nc, savedN, Vector2.zero);
                 DrawIconShadowed(m_iconCompass, nc, compassSize - 2f, new Color(0.949f, 0.973f, 0.984f, 1f), 1.2f, 0.55f);
+                // North half of the needle in the navigation accent cyan; south half stays light grey.
+                DrawIcon(m_iconCompassNorth, nc, compassSize - 2f, m_cAccent);
                 GUI.matrix = savedN;
             }
             else
@@ -1066,11 +1070,11 @@ namespace CityHorizon
                 }
             }
 
-            // ---- vector road layer while zoomed in ----
+            // ---- vector road layer (always on top of buildings) ----
             // Replaces the magnified (soft) texture roads with anti-aliased strokes rendered at
             // physical pixel resolution. Static views reuse the cached texture; dragging renders
             // at reduced resolution and snaps back to full resolution on release.
-            if (Nav.Map != null && Nav.Map.Edges != null && Nav.Map.Edges.Length > 0 && m_mapZoom >= DetailMinZoom)
+            if (Nav.Map != null && Nav.Map.Edges != null && Nav.Map.Edges.Length > 0)
             {
                 // Full detail when the view is at rest (1536 px on the long side, close to 1:1 with
                 // physical pixels at 4K UI scale); lighter while dragging so panning stays fluid.
@@ -1542,9 +1546,9 @@ namespace CityHorizon
                     for (int x = x0; x <= x1; x++)
                     {
                         float dx = x + 0.5f - cx;
-                        // World yaw in map space: local +X -> (cos, -sin), local +Z -> (sin, cos).
-                        float u = dx * c - dy * s;
-                        float v = dx * s + dy * c;
+                        // World yaw in map space: footprint axes are (cos, sin) and (sin, -cos).
+                        float u = dx * c + dy * s;
+                        float v = dx * s - dy * c;
                         float qx = Mathf.Abs(u) - hw;
                         float qy = Mathf.Abs(v) - hl;
                         float ox = qx > 0f ? qx : 0f;
