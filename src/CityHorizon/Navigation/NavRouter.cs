@@ -121,15 +121,22 @@ namespace CityHorizon
         // ---- 3D guide lane planning ----
         // Each arc gets one lane role: right turns use the rightmost lane, left turns / U-turns
         // the leftmost, straight driving the middle lane (even lane counts lean toward the road
-        // centre). A lane change is made as early as possible - on the first arc after the previous
-        // turn that already belongs to the new lane - and eased across over a long, gentle
-        // S-curve (about 5 s of driving at the road's speed) instead of a quick sideways hop.
+        // centre). A lane change is made on the first arc after the previous turn that already
+        // belongs to the new lane, but never right at the junction: the drift sits in the front
+        // half of the block - a short straight run to settle after leaving the junction, a long
+        // gentle S-curve (about 5 s of driving at the road's speed), then a stretch of cruising
+        // in the new lane before the next junction. Short blocks squeeze the whole rhythm down.
         private const float LaneBlendTime = 5.0f;         // seconds of driving the lane change takes
-        private const float LaneBlendMinLen = 55f;        // short blocks still get a generous drift
+        private const float LaneBlendMinLen = 55f;        // up to this length on slow city streets
         private const float LaneBlendMaxLen = 120f;       // long highways: cap the length
-        private const float LaneBlendHold = 8f;           // metres after a junction before drifting starts
+        private const float LaneLeadFrac = 0.20f;         // settle run after the junction (share of the range)
+        private const float LaneLeadMin = 10f;            // ... clamped to these metres
+        private const float LaneLeadMax = 30f;
+        private const float LaneTrailFrac = 0.15f;        // cruise in the new lane before the next junction
+        private const float LaneTrailMin = 10f;
+        private const float LaneTrailMax = 20f;
+        private const float LaneBufferMaxShare = 0.40f;   // both buffers together never eat more than this share
         private const float LaneBlendStep = 3.5f;         // extra lane samples inside the blend zone
-        private const float LaneBlendMaxFrac = 0.90f;     // short edges spread the change over at most this share
 
         private enum LaneRole
         {
@@ -765,18 +772,28 @@ namespace CityHorizon
             AddPoint2D(pts, PointAtDistance(e, forward ? toM : e.Length - toM), ref cum);
             qs.Add(toM); ss.Add(cum);
 
-            // Lane change window: placed right at the start of this range so the change is made as
-            // early as possible - just after the junction we left (short hold-off so the drift does
-            // not cut the turn), then a long S-curve of roughly LaneBlendTime seconds of driving,
-            // never covering more than LaneBlendMaxFrac of the range on short blocks.
+            // Lane change window: sits in the front half of the range, with a settle run after the
+            // junction we left (so the drift never starts at the junction) and a cruise stretch in
+            // the new lane before the next one. The drift itself is a long S-curve of roughly
+            // LaneBlendTime seconds; on short blocks both buffers shrink proportionally (together
+            // never more than LaneBufferMaxShare of the range) so the change is compressed evenly.
             float blendStart = toM, blendEnd = toM;
             if (laneIn != laneOut && span > 0.001f)
             {
-                float blendLen = Mathf.Clamp(e.Speed * LaneBlendTime, LaneBlendMinLen, LaneBlendMaxLen);
-                float w = Mathf.Min(blendLen, span * LaneBlendMaxFrac);
-                if (w < 0.3f) w = span;
-                float hold = Mathf.Min(LaneBlendHold, Mathf.Max(0f, span - w));
-                blendStart = fromM + hold;
+                float lead = Mathf.Clamp(span * LaneLeadFrac, LaneLeadMin, LaneLeadMax);
+                float trail = Mathf.Clamp(span * LaneTrailFrac, LaneTrailMin, LaneTrailMax);
+                float bufCap = span * LaneBufferMaxShare;
+                if (lead + trail > bufCap)
+                {
+                    float k = bufCap / Mathf.Max(0.001f, lead + trail);
+                    lead *= k;
+                    trail *= k;
+                }
+                float avail = Mathf.Max(0f, span - lead - trail);
+                float want = Mathf.Clamp(e.Speed * LaneBlendTime, LaneBlendMinLen, LaneBlendMaxLen);
+                float w = Mathf.Min(want, avail);
+                if (w < 0.3f) w = avail;
+                blendStart = fromM + lead;
                 blendEnd = Mathf.Min(toM, blendStart + w);
                 if (blendStart > blendEnd) blendStart = blendEnd;
             }
