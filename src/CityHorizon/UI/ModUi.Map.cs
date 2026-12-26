@@ -16,12 +16,26 @@ namespace CityHorizon
 
         // Map panel state (world XZ, zoom in GUI px per metre)
         private Vector2 m_mapCenter;
-        private float m_mapZoom = 0.34f;
+        private float m_mapZoom = 0.34f;             // rendered zoom; eased toward m_mapZoomTarget while wheel-zooming
+        private float m_mapZoomTarget = 0.34f;       // wheel input only accumulates here (log space)
+        private bool m_mapZoomAnimating;
+        private Vector2 m_mapZoomAnchorScreen;       // GUI point under the cursor when the wheel last ticked
+        private Vector2 m_mapZoomAnchorWorld;        // world point held under that GUI point while zooming
+        private const float MapZoomMin = 0.047f;
+        private const float MapZoomMax = 2.8f;
+        private const float MapZoomStepIn = 0.86f;
+        private const float MapZoomStepOut = 1.16f;
+        private const float MapZoomSmoothTau = 0.07f;   // exponential ease time constant (seconds)
+        private const float MapZoomSnapLog = 0.0035f;   // relative remaining zoom at which to snap to target
         private bool m_mapDragging;
         private Vector2 m_mapDragStart;
         private Vector2 m_mapDragCenter;
+        private float m_mapSettleAt;               // rebuild cached vector layers only after the view rests
         private bool m_mapHoverValid;
         private Vector2 m_mapHoverWorld;
+        private Vector2 m_mapHoverPickMouse;
+        private Vector2 m_mapHoverPickCenter;
+        private float m_mapHoverPickZoom = -1f;
         private Vector2 m_mapCanvasSize = new Vector2(690f, 598f);
 
         // Minimap smoothing
@@ -44,6 +58,9 @@ namespace CityHorizon
         // unbroken at every zoom level. The layer is rebuilt only when the view (centre / zoom)
         // or the road snapshot changes.
         private const float MapTexel = NavMap.WorldSize / NavMap.MapTexSize;
+        private const int MapLayerMaxTexels = 1920;    // resting vector layer long side (1.25x overscan keeps a 1536 px visible core)
+        private const float MapLayerOverscan = 1.25f;  // cached margin around the viewport for zero-rebuild panning
+        private const float MapSettleDelay = 0.10f;    // seconds to wait after the last pan/zoom step before a crisp rebuild
         private static readonly int[] DetailFillOrder = { 3, 0, 1, 2 }; // paths, local, arterial, highway
         private Texture2D m_detailTex;
         private Color32[] m_detailPx;
@@ -52,7 +69,7 @@ namespace CityHorizon
         private bool m_detailValid;
         private int m_detailMapVer = -1;
         private Vector2 m_detailCenter;
-        private float m_detailPhys, m_detailCanvasW, m_detailCanvasH;
+        private float m_detailZoom, m_detailPhys, m_detailCanvasW, m_detailCanvasH;
         // Screen-space stroke lists + working buffers shared with the band workers during a rebuild.
         // One capsule per road segment (plus node stubs); collected on the main thread, rasterised in parallel.
         // Casings are re-stroked in an opaque dark tone first: the baked casing is only ~1 texel
@@ -74,8 +91,6 @@ namespace CityHorizon
         private const float BuildingFadeZoom = 0.07f;    // px/m: completely gone at or below this zoom
         private const float BuildingFadeTau = 0.11f;    // seconds, exponential smoothing of the fade
         private const float BuildingInset = 0.4f;       // metres trimmed per side (clean road gap)
-        private const int BuildingMaxTexels = 1536;     // resting layer long side
-        private const int BuildingDragTexels = 1024;    // lighter while dragging
 
         private enum BuildingKind : byte
         {
@@ -125,7 +140,7 @@ namespace CityHorizon
         private int m_bldSnapVer = -1;
         private int m_bldMapVer = -1;
         private Vector2 m_bldCenter;
-        private float m_bldPhys, m_bldCanvasW, m_bldCanvasH;
+        private float m_bldZoom, m_bldPhys, m_bldCanvasW, m_bldCanvasH;
 
         /// <summary>
         /// Persistent worker threads that rasterise horizontal bands of the vector road layer in
@@ -329,8 +344,12 @@ namespace CityHorizon
             MapOpen = true;
             m_mapCenter = ClampMapCenter(centerWorld);
             m_mapZoom = 0.34f;
+            m_mapZoomTarget = 0.34f;
+            m_mapZoomAnimating = false;
             m_mapDragging = false;
+            m_mapSettleAt = 0f;
             m_mapHoverValid = false;
+            m_mapHoverPickZoom = -1f;
             m_detailValid = false;
             m_bldValid = false;
             m_bldAlpha = -1f;
@@ -343,6 +362,8 @@ namespace CityHorizon
             if (!MapOpen) return;
             MapOpen = false;
             m_mapDragging = false;
+            m_mapZoomAnimating = false;
+            m_mapZoomTarget = m_mapZoom;
             m_mapHoverValid = false;
             try
             {
@@ -863,6 +884,10 @@ namespace CityHorizon
             Rect canvas = new Rect(mapRect.x + 6f, mapRect.y + 6f, mapRect.width - 12f, mapRect.height - 12f);
             m_mapCanvasSize = new Vector2(canvas.width, canvas.height);
 
+            // Advance the eased wheel zoom once per painted frame, before hover picking / drawing,
+            // so every overlay reads the same current transform.
+            if (Event.current == null || Event.current.type == EventType.Repaint)
+                UpdateMapZoomAnimation(canvas);
             HandleMapInput(s, canvas);
             DrawMapCanvas(s, canvas);
             DrawMapInfo(s, infoRect, canvas);
@@ -906,8 +931,19 @@ namespace CityHorizon
 
         private void UpdateMapHover(Vector2 mp, bool inside, Rect canvas)
         {
+            if (!inside || Nav == null || m_mapDragging || m_mapZoomAnimating || Nav.Map == null)
+            {
+                m_mapHoverValid = false;
+                m_mapHoverPickZoom = -1f;
+                return;
+            }
+            // Picking scans every road edge; only redo it when the pointer or the view actually moved.
+            if (m_mapHoverPickZoom == m_mapZoom && m_mapHoverPickMouse == mp && m_mapHoverPickCenter == m_mapCenter)
+                return;
+            m_mapHoverPickZoom = m_mapZoom;
+            m_mapHoverPickMouse = mp;
+            m_mapHoverPickCenter = m_mapCenter;
             m_mapHoverValid = false;
-            if (!inside || Nav == null || m_mapDragging || Nav.Map == null) return;
             Vector2 w = MapScreenToWorld(mp, canvas);
             NavRoadHit hit;
             if (Nav.TryPickRoad(w, Mathf.Max(10f / m_mapZoom, 8f), out hit) && hit.Valid)
@@ -936,16 +972,29 @@ namespace CityHorizon
                     break;
 
                 case EventType.ScrollWheel:
-                    if (inside)
+                    if (inside && !m_mapDragging)
                     {
-                        Vector2 before = MapScreenToWorld(mp, canvas);
-                        float factor = e.delta.y > 0f ? 0.86f : 1.16f;
-                        float nz = Mathf.Clamp(m_mapZoom * factor, 0.047f, 2.8f);
-                        if (Mathf.Abs(nz - m_mapZoom) > 0.0001f)
+                        float dy = e.delta.y;
+                        float ady = Mathf.Abs(dy);
+                        if (ady > 0.0001f)
                         {
-                            m_mapZoom = nz;
-                            Vector2 after = MapScreenToWorld(mp, canvas);
-                            m_mapCenter = ClampMapCenter(m_mapCenter + (before - after));
+                            // Notched wheels (|delta| >= 1) are one step per event; fractional
+                            // high-resolution wheels / trackpads accumulate proportionally.
+                            float steps = ady >= 0.999f
+                                ? (dy > 0f ? 1f : -1f)
+                                : Mathf.Clamp(dy, -3f, 3f);
+                            float factor = steps > 0f ? MapZoomStepIn : MapZoomStepOut;
+                            float nz = Mathf.Clamp(m_mapZoomTarget * Mathf.Pow(factor, Mathf.Abs(steps)),
+                                                   MapZoomMin, MapZoomMax);
+                            if (Mathf.Abs(nz - m_mapZoomTarget) > 0.00005f)
+                            {
+                                // Pin the world point currently under the cursor while easing.
+                                m_mapZoomAnchorScreen = mp;
+                                m_mapZoomAnchorWorld = MapScreenToWorld(mp, canvas);
+                                m_mapZoomTarget = nz;
+                                m_mapZoomAnimating = true;
+                                DeferMapRebuild();
+                            }
                         }
                         e.Use();
                     }
@@ -956,6 +1005,8 @@ namespace CityHorizon
                     {
                         if (e.button == 2)
                         {
+                            // Grabbing the map stops any remaining zoom glide so panning stays direct.
+                            CancelMapZoomAnimation();
                             // Middle mouse pans the map; left mouse is reserved for picking roads.
                             m_mapDragging = true;
                             m_mapDragStart = mp;
@@ -977,6 +1028,7 @@ namespace CityHorizon
                         // Screen Y grows downward while map world Z grows upward: dragging the mouse up
                         // must decrease the world centre so the map pans with the pointer.
                         m_mapCenter = ClampMapCenter(m_mapDragCenter - new Vector2(d.x, -d.y) / m_mapZoom);
+                        DeferMapRebuild();
                         e.Use();
                     }
                     break;
@@ -985,6 +1037,7 @@ namespace CityHorizon
                     if (m_mapDragging && e.button == 2)
                     {
                         m_mapDragging = false;
+                        DeferMapRebuild();
                         e.Use();
                     }
                     else if (!m_mapDragging && e.button == 0 && inside)
@@ -1009,8 +1062,102 @@ namespace CityHorizon
             }
         }
 
+        /// <summary>
+        /// Advances the eased wheel zoom one painted frame. Interpolation runs in log-zoom space so
+        /// each multiplicative notch has the same feel in both directions; the world point under the
+        /// cursor at the last wheel tick stays pinned to that screen point for the whole glide.
+        /// </summary>
+        private void UpdateMapZoomAnimation(Rect canvas)
+        {
+            if (!m_mapZoomAnimating) return;
+            if (m_mapZoomTarget == m_mapZoom)
+            {
+                m_mapZoomAnimating = false;
+                DeferMapRebuild();
+                return;
+            }
+            float dt = Time.unscaledDeltaTime;
+            if (dt <= 0f) return;
+            if (dt > 0.05f) dt = 0.05f;
+            float curLog = Mathf.Log(m_mapZoom);
+            float targetLog = Mathf.Log(m_mapZoomTarget);
+            float k = 1f - Mathf.Exp(-dt / MapZoomSmoothTau);
+            float nextLog = curLog + (targetLog - curLog) * k;
+            float nz = Mathf.Exp(nextLog);
+            if (Mathf.Abs(targetLog - nextLog) < MapZoomSnapLog)
+            {
+                nz = m_mapZoomTarget;
+                m_mapZoomAnimating = false;
+            }
+            if (nz != m_mapZoom)
+            {
+                m_mapZoom = nz;
+                float offX = m_mapZoomAnchorScreen.x - canvas.center.x;
+                float offY = m_mapZoomAnchorScreen.y - canvas.center.y;
+                m_mapCenter = ClampMapCenter(new Vector2(
+                    m_mapZoomAnchorWorld.x - offX / m_mapZoom,
+                    m_mapZoomAnchorWorld.y + offY / m_mapZoom));
+            }
+            // Keep cached vector layers frozen while zooming; the settle timer starts on the last step.
+            DeferMapRebuild();
+        }
+
+        private void CancelMapZoomAnimation()
+        {
+            m_mapZoomAnimating = false;
+            m_mapZoomTarget = m_mapZoom;
+        }
+
+        /// <summary>Jumps straight to a zoom level (button shortcuts) and cancels any padded wheel glide.</summary>
+        private void SetMapZoomImmediate(float zoom)
+        {
+            m_mapZoom = Mathf.Clamp(zoom, MapZoomMin, MapZoomMax);
+            m_mapZoomTarget = m_mapZoom;
+            m_mapZoomAnimating = false;
+            m_mapSettleAt = 0f;
+            m_mapHoverPickZoom = -1f;
+        }
+
+        private void DeferMapRebuild()
+        {
+            m_mapSettleAt = Time.unscaledTime + MapSettleDelay;
+        }
+
+        /// <summary>True when a cached layer's covered world rectangle still contains the whole viewport.</summary>
+        private bool LayerCoversViewport(Vector2 cacheCenter, float cacheZoom, float cacheW, float cacheH, Rect canvas)
+        {
+            if (cacheZoom <= 0f || cacheW <= 0f || cacheH <= 0f) return false;
+            float scale = m_mapZoom / cacheZoom;
+            float w = cacheW * scale;
+            float h = cacheH * scale;
+            float x = canvas.width * 0.5f + (cacheCenter.x - m_mapCenter.x) * m_mapZoom - w * 0.5f;
+            float y = canvas.height * 0.5f - (cacheCenter.y - m_mapCenter.y) * m_mapZoom - h * 0.5f;
+            return x <= 0.01f && y <= 0.01f && x + w >= canvas.width - 0.01f && y + h >= canvas.height - 0.01f;
+        }
+
+        /// <summary>
+        /// Draws a cached world-space layer at the current pan/zoom entirely on the GPU. During pan and
+        /// zoom gestures the cached texture is translated/scaled instead of re-rasterised; a crisp
+        /// rebuild runs once the view settles.
+        /// </summary>
+        private void DrawCachedLayer(Texture2D tex, Vector2 cacheCenter, float cacheZoom, float cacheW, float cacheH,
+                                     Rect canvas, Color color)
+        {
+            if (tex == null || cacheZoom <= 0f || cacheW <= 0f || cacheH <= 0f) return;
+            float scale = m_mapZoom / cacheZoom;
+            float w = cacheW * scale;
+            float h = cacheH * scale;
+            float x = canvas.width * 0.5f + (cacheCenter.x - m_mapCenter.x) * m_mapZoom - w * 0.5f;
+            float y = canvas.height * 0.5f - (cacheCenter.y - m_mapCenter.y) * m_mapZoom - h * 0.5f;
+            GUI.color = color;
+            GUI.DrawTexture(new Rect(x, y, w, h), tex, ScaleMode.StretchToFill, true);
+        }
+
         private void DrawMapCanvas(ModSettings s, Rect canvas)
         {
+            // DrawMapPanel runs for Layout/input events too; rasterising or uploading textures on
+            // those passes wastes a full extra rebuild per frame. Paint only on Repaint.
+            if (Event.current != null && Event.current.type != EventType.Repaint) return;
             Color old = GUI.color;
             if (Nav == null || Nav.MapTexture == null)
             {
@@ -1071,28 +1218,36 @@ namespace CityHorizon
                 GUI.EndClip();
             }
 
+            bool viewSettled = !m_mapDragging && !m_mapZoomAnimating && Time.unscaledTime >= m_mapSettleAt;
+            bool rebuiltBuilding = false;
+
             // ---- building footprints: vector overlay between the base map and the vector roads ----
             if (m_bldAlpha > 0.004f && m_bFootCount > 0)
             {
-                float bCap = m_mapDragging ? BuildingDragTexels : BuildingMaxTexels;
-                float bScale = Mathf.Min(m_scale, bCap / Mathf.Max(canvas.width, canvas.height));
+                float bCoverW = canvas.width * MapLayerOverscan;
+                float bCoverH = canvas.height * MapLayerOverscan;
+                float bScale = Mathf.Min(m_scale, MapLayerMaxTexels / Mathf.Max(bCoverW, bCoverH));
                 float bPhys = m_mapZoom * bScale;
-                int btw = Mathf.Max(1, Mathf.CeilToInt(canvas.width * bScale));
-                int bth = Mathf.Max(1, Mathf.CeilToInt(canvas.height * bScale));
-                if (!m_bldValid || m_bldSnapVer != m_bSnapVer || m_bldMapVer != Nav.MapVersion
-                    || m_bldW != btw || m_bldH != bth
-                    || m_bldCenter.x != m_mapCenter.x || m_bldCenter.y != m_mapCenter.y
-                    || m_bldPhys != bPhys || m_bldCanvasW != canvas.width || m_bldCanvasH != canvas.height)
+                int btw = Mathf.Max(1, Mathf.CeilToInt(bCoverW * bScale));
+                int bth = Mathf.Max(1, Mathf.CeilToInt(bCoverH * bScale));
+                bool hasCache = m_bldValid && m_bldTex != null;
+                bool cacheFresh = hasCache
+                    && m_bldSnapVer == m_bSnapVer && m_bldMapVer == Nav.MapVersion
+                    && m_bldZoom == m_mapZoom && m_bldPhys == bPhys
+                    && m_bldCanvasW == bCoverW && m_bldCanvasH == bCoverH;
+                bool covers = cacheFresh && LayerCoversViewport(m_bldCenter, m_bldZoom, bCoverW, bCoverH, canvas);
+                if (!covers && (viewSettled || !hasCache))
                 {
-                    RebuildBuildingLayer(canvas, btw, bth, bPhys);
+                    RebuildBuildingLayer(btw, bth, bPhys, bCoverW, bCoverH);
+                    rebuiltBuilding = true;
                 }
                 if (m_bldValid && m_bldTex != null)
                 {
                     GUI.BeginClip(canvas);
                     try
                     {
-                        GUI.color = new Color(1f, 1f, 1f, m_bldAlpha);
-                        GUI.DrawTexture(new Rect(0f, 0f, canvas.width, canvas.height), m_bldTex, ScaleMode.StretchToFill, true);
+                        DrawCachedLayer(m_bldTex, m_bldCenter, m_bldZoom, m_bldCanvasW, m_bldCanvasH,
+                                        canvas, new Color(1f, 1f, 1f, m_bldAlpha));
                     }
                     finally
                     {
@@ -1103,31 +1258,36 @@ namespace CityHorizon
             }
 
             // ---- vector road layer (always on top of buildings) ----
-            // Replaces the magnified (soft) texture roads with anti-aliased strokes rendered at
-            // physical pixel resolution. Static views reuse the cached texture; dragging renders
-            // at reduced resolution and snaps back to full resolution on release.
+            // Cached as an oversized GPU texture and transformed while panning/zooming so gestures
+            // never block on rasterisation; a crisp rebuild runs once the view has settled.
             if (Nav.Map != null && Nav.Map.Edges != null && Nav.Map.Edges.Length > 0)
             {
-                // Full detail when the view is at rest (1536 px on the long side, close to 1:1 with
-                // physical pixels at 4K UI scale); lighter while dragging so panning stays fluid.
-                float detailCap = m_mapDragging ? 1024f : 1536f;
-                float dScale = Mathf.Min(m_scale, detailCap / Mathf.Max(canvas.width, canvas.height));
+                float dCoverW = canvas.width * MapLayerOverscan;
+                float dCoverH = canvas.height * MapLayerOverscan;
+                float dScale = Mathf.Min(m_scale, MapLayerMaxTexels / Mathf.Max(dCoverW, dCoverH));
                 float dPhys = m_mapZoom * dScale;
-                int tw = Mathf.Max(1, Mathf.CeilToInt(canvas.width * dScale));
-                int th = Mathf.Max(1, Mathf.CeilToInt(canvas.height * dScale));
-                if (!m_detailValid || m_detailMapVer != Nav.MapVersion || m_detailW != tw || m_detailH != th
-                    || m_detailCenter.x != m_mapCenter.x || m_detailCenter.y != m_mapCenter.y
-                    || m_detailPhys != dPhys || m_detailCanvasW != canvas.width || m_detailCanvasH != canvas.height)
+                int tw = Mathf.Max(1, Mathf.CeilToInt(dCoverW * dScale));
+                int th = Mathf.Max(1, Mathf.CeilToInt(dCoverH * dScale));
+                bool hasCache = m_detailValid && m_detailTex != null;
+                bool cacheFresh = hasCache
+                    && m_detailMapVer == Nav.MapVersion
+                    && m_detailZoom == m_mapZoom && m_detailPhys == dPhys
+                    && m_detailW == tw && m_detailH == th
+                    && m_detailCanvasW == dCoverW && m_detailCanvasH == dCoverH;
+                bool covers = cacheFresh && LayerCoversViewport(m_detailCenter, m_detailZoom, dCoverW, dCoverH, canvas);
+                // When both layers need a full rebuild, rasterise buildings this frame and let the
+                // road layer catch up on the next frame rather than stalling one frame twice as long.
+                if (!covers && (viewSettled || !hasCache) && !rebuiltBuilding)
                 {
-                    RebuildDetailRoads(canvas, tw, th, dPhys);
+                    RebuildDetailRoads(tw, th, dPhys, dCoverW, dCoverH);
                 }
                 if (m_detailValid && m_detailTex != null)
                 {
                     GUI.BeginClip(canvas);
                     try
                     {
-                        GUI.color = Color.white;
-                        GUI.DrawTexture(new Rect(0f, 0f, canvas.width, canvas.height), m_detailTex, ScaleMode.StretchToFill, true);
+                        DrawCachedLayer(m_detailTex, m_detailCenter, m_detailZoom, m_detailCanvasW, m_detailCanvasH,
+                                        canvas, Color.white);
                     }
                     finally
                     {
@@ -1217,11 +1377,12 @@ namespace CityHorizon
 
         /// <summary>
         /// Rasterises the visible road network into a canvas-sized RGBA texture with analytic
-        /// anti-aliasing (float accumulation, straight-alpha output). Runs only when the view or
-        /// the road snapshot changes, never on idle frames. Geometry, widths, colours and node
+        /// anti-aliasing (float accumulation, straight-alpha output). The texture is oversized by
+        /// <see cref="MapLayerOverscan"/> so panning within the margin reuses it untouched, and a
+        /// crisp rebuild runs only after the view settles. Geometry, widths, colours and node
         /// stubs mirror <see cref="NavTextureBuilder"/> so this layer sits exactly on the baked one.
         /// </summary>
-        private void RebuildDetailRoads(Rect canvas, int tw, int th, float physScale)
+        private void RebuildDetailRoads(int tw, int th, float physScale, float coverW, float coverH)
         {
             int n = tw * th;
             if (m_detailR == null || m_detailR.Length != n)
@@ -1267,9 +1428,10 @@ namespace CityHorizon
             m_detailW = tw;
             m_detailH = th;
             m_detailCenter = m_mapCenter;
+            m_detailZoom = m_mapZoom;
             m_detailPhys = physScale;
-            m_detailCanvasW = canvas.width;
-            m_detailCanvasH = canvas.height;
+            m_detailCanvasW = coverW;
+            m_detailCanvasH = coverH;
         }
 
         /// <summary>Transforms every visible road edge into screen-space capsule strokes (main thread).</summary>
@@ -1572,17 +1734,17 @@ namespace CityHorizon
                 m_bFootCount = n;
                 m_bFootHash = hash;
                 m_bSnapVer++;
-                m_bldValid = false;
             }
         }
 
         /// <summary>
         /// Rasterises the visible building footprints into a straight-alpha RGBA layer at layer
         /// resolution. Each footprint is an exact rotated rectangle with analytic edge coverage and a
-        /// hairline inner outline; only pixels inside the viewport are visited, so a rebuild costs
-        /// well under a millisecond for a typical city block and never runs on idle frames.
+        /// hairline inner outline; only pixels inside the (slightly oversized) cache viewport are
+        /// visited. The cached texture is reused across pans via <see cref="DrawCachedLayer"/> and
+        /// rebuilt at full resolution once the view settles.
         /// </summary>
-        private void RebuildBuildingLayer(Rect canvas, int tw, int th, float phys)
+        private void RebuildBuildingLayer(int tw, int th, float phys, float coverW, float coverH)
         {
             int n = tw * th;
             if (m_bldPx == null || m_bldPx.Length != n) m_bldPx = new Color32[n];
@@ -1622,18 +1784,19 @@ namespace CityHorizon
                 for (int y = y0; y <= y1; y++)
                 {
                     float dy = y + 0.5f - cy;
+                    float dx = x0 + 0.5f - cx;
+                    // World yaw in map space: footprint axes are (cos, sin) and (sin, -cos).
+                    float u = dx * c + dy * s;
+                    float v = dx * s - dy * c;
                     int row = y * tw;
-                    for (int x = x0; x <= x1; x++)
+                    for (int x = x0; x <= x1; x++, u += c, v += s)
                     {
-                        float dx = x + 0.5f - cx;
-                        // World yaw in map space: footprint axes are (cos, sin) and (sin, -cos).
-                        float u = dx * c + dy * s;
-                        float v = dx * s - dy * c;
-                        float qx = Mathf.Abs(u) - hw;
-                        float qy = Mathf.Abs(v) - hl;
-                        float ox = qx > 0f ? qx : 0f;
-                        float oy = qy > 0f ? qy : 0f;
-                        float sd = Mathf.Sqrt(ox * ox + oy * oy) + Mathf.Min(Mathf.Max(qx, qy), 0f);
+                        float qx = (u < 0f ? -u : u) - hw;
+                        float qy = (v < 0f ? -v : v) - hl;
+                        // Exact rotated-box SDF; the sqrt is only needed in the rounded corners.
+                        float sd;
+                        if (qx > 0f && qy > 0f) sd = Mathf.Sqrt(qx * qx + qy * qy);
+                        else sd = qx > qy ? qx : qy;
                         float cov = 0.5f - sd;
                         if (cov <= 0f) continue;
                         if (cov > 1f) cov = 1f;
@@ -1669,9 +1832,10 @@ namespace CityHorizon
             m_bldW = tw;
             m_bldH = th;
             m_bldCenter = m_mapCenter;
+            m_bldZoom = m_mapZoom;
             m_bldPhys = phys;
-            m_bldCanvasW = canvas.width;
-            m_bldCanvasH = canvas.height;
+            m_bldCanvasW = coverW;
+            m_bldCanvasH = coverH;
         }
 
         /// <summary>Straight-alpha source-over of an opaque colour at coverage sa into one layer pixel.</summary>
@@ -1887,14 +2051,13 @@ namespace CityHorizon
                 if (Nav != null && Nav.HasVehicle)
                 {
                     m_mapCenter = ClampMapCenter(Nav.VehiclePos);
-                    m_mapZoom = Mathf.Max(m_mapZoom, 0.34f);
+                    SetMapZoomImmediate(Mathf.Max(m_mapZoom, 0.34f));
                 }
             }
             if (GUI.Button(new Rect(x + bw + 6f, y, w - bw - 6f, 30f), I18n.T("全城", "Whole city"), m_btnSmall))
             {
                 m_mapCenter = Vector2.zero;
-                m_mapZoom = Mathf.Min(canvas.width, canvas.height) / (NavMap.WorldSize * 1.06f);
-                m_mapZoom = Mathf.Clamp(m_mapZoom, 0.047f, 2.8f);
+                SetMapZoomImmediate(Mathf.Min(canvas.width, canvas.height) / (NavMap.WorldSize * 1.06f));
             }
             y += 38f;
 
