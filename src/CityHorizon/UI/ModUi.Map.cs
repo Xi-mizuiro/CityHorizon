@@ -74,12 +74,44 @@ namespace CityHorizon
         private const float BuildingFadeZoom = 0.07f;    // px/m: completely gone at or below this zoom
         private const float BuildingFadeTau = 0.11f;    // seconds, exponential smoothing of the fade
         private const float BuildingInset = 0.4f;       // metres trimmed per side (clean road gap)
-        private const int BuildingFillR = 80, BuildingFillG = 98, BuildingFillB = 114;
-        private const int BuildingLineR = 130, BuildingLineG = 152, BuildingLineB = 172;
         private const int BuildingMaxTexels = 1536;     // resting layer long side
         private const int BuildingDragTexels = 1024;    // lighter while dragging
 
-        private struct BuildingFoot { public float x, z, cos, sin, hw, hl; }
+        private enum BuildingKind : byte
+        {
+            Residential = 0,
+            Commercial = 1,
+            Industrial = 2,
+            Office = 3,
+            PublicService = 4,
+            Park = 5,
+            Other = 6,
+        }
+
+        // Source texture bytes (Unity's linear colour space shows these as the approved palette:
+        // muted dark fills with equally bright type-tinted hairlines).
+        private static readonly Color32[] BuildingFills =
+        {
+            new Color32(77, 108, 92, 255),    // Residential
+            new Color32(71, 102, 135, 255),   // Commercial
+            new Color32(110, 99, 71, 255),    // Industrial
+            new Color32(115, 86, 113, 255),   // Office (dark pink)
+            new Color32(115, 71, 71, 255),    // Public service (dark red)
+            new Color32(90, 105, 71, 255),    // Park (olive)
+            new Color32(79, 98, 114, 255),    // Other (neutral slate)
+        };
+        private static readonly Color32[] BuildingLines =
+        {
+            new Color32(134, 170, 147, 255),
+            new Color32(122, 162, 196, 255),
+            new Color32(171, 157, 120, 255),
+            new Color32(180, 141, 171, 255),
+            new Color32(194, 139, 129, 255),
+            new Color32(150, 167, 129, 255),
+            new Color32(139, 161, 182, 255),
+        };
+
+        private struct BuildingFoot { public float x, z, cos, sin, hw, hl; public BuildingKind kind; }
         private BuildingFoot[] m_bFoot = new BuildingFoot[1024];
         private int m_bFootCount;
         private int m_bFootHash;
@@ -1436,6 +1468,43 @@ namespace CityHorizon
             return t * t * (3f - 2f * t);
         }
 
+        private static BuildingKind ClassifyBuilding(BuildingInfo info)
+        {
+            ItemClass cls = info != null ? info.m_class : null;
+            if (cls == null) return BuildingKind.Other;
+            switch (cls.m_service)
+            {
+                case ItemClass.Service.Residential:
+                    return BuildingKind.Residential;
+                case ItemClass.Service.Commercial:
+                case ItemClass.Service.Tourism:
+                case ItemClass.Service.Hotel:
+                    return BuildingKind.Commercial;
+                case ItemClass.Service.Industrial:
+                case ItemClass.Service.PlayerIndustry:
+                case ItemClass.Service.Fishing:
+                    return BuildingKind.Industrial;
+                case ItemClass.Service.Office:
+                    return BuildingKind.Office;
+                case ItemClass.Service.Beautification:
+                    return BuildingKind.Park;
+                case ItemClass.Service.HealthCare:
+                case ItemClass.Service.PoliceDepartment:
+                case ItemClass.Service.FireDepartment:
+                case ItemClass.Service.Education:
+                case ItemClass.Service.PlayerEducation:
+                case ItemClass.Service.PublicTransport:
+                case ItemClass.Service.Garbage:
+                case ItemClass.Service.Water:
+                case ItemClass.Service.Electricity:
+                case ItemClass.Service.Disaster:
+                case ItemClass.Service.ServicePoint:
+                    return BuildingKind.PublicService;
+                default:
+                    return BuildingKind.Other;
+            }
+        }
+
         /// <summary>
         /// Re-scans the building buffer (about once every two seconds while the map is open) into a
         /// compact footprint snapshot. A hash over the live footprints bumps the snapshot version so
@@ -1464,6 +1533,12 @@ namespace CityHorizon
                                       | Building.Flags.Demolishing | Building.Flags.Hidden)) != 0) continue;
                     if (b.m_parentBuilding != 0) continue; // sub-buildings share the root footprint
                     if (b.m_width == 0 || b.m_length == 0) continue;
+                    BuildingInfo info = b.Info;
+                    if (info == null) continue;
+                    // Map-editor/landscaping rocks use DecorationBuildingAI; they (and similar
+                    // decorative helpers) should not be drawn as city buildings on the map.
+                    if (info.m_buildingAI is DecorationBuildingAI) continue;
+                    if (info.m_class != null && info.m_class.m_service == ItemClass.Service.Natural) continue;
                     // m_width / m_length count 8 m footprint cells: half extents are 4 m per cell.
                     float hw = b.m_width * 4f - BuildingInset;
                     float hl = b.m_length * 4f - BuildingInset;
@@ -1471,6 +1546,7 @@ namespace CityHorizon
 
                     if (n == m_bFoot.Length) Array.Resize(ref m_bFoot, m_bFoot.Length * 2);
                     float angle = b.m_angle;
+                    BuildingKind kind = ClassifyBuilding(info);
                     BuildingFoot f;
                     f.x = b.m_position.x;
                     f.z = b.m_position.z;
@@ -1478,11 +1554,13 @@ namespace CityHorizon
                     f.sin = Mathf.Sin(angle);
                     f.hw = hw;
                     f.hl = hl;
+                    f.kind = kind;
                     m_bFoot[n++] = f;
 
                     hash = hash * 31 + i;
                     hash = hash * 31 + (int)b.m_width;
                     hash = hash * 31 + (int)b.m_length;
+                    hash = hash * 31 + (int)kind;
                     hash = hash * 31 + f.x.GetHashCode();
                     hash = hash * 31 + f.z.GetHashCode();
                     hash = hash * 31 + f.cos.GetHashCode();
@@ -1515,6 +1593,8 @@ namespace CityHorizon
             for (int k = 0; k < m_bFootCount; k++)
             {
                 BuildingFoot f = m_bFoot[k];
+                Color32 fill = BuildingFills[(int)f.kind];
+                Color32 line = BuildingLines[(int)f.kind];
                 float cx = f.x * phys + offX;
                 float cy = f.z * phys + offY;
                 float hw = f.hw * phys;
@@ -1559,13 +1639,13 @@ namespace CityHorizon
                         if (cov > 1f) cov = 1f;
                         int idx = row + x;
                         Color32 px = m_bldPx[idx];
-                        BlendBuildingPx(ref px, BuildingFillR, BuildingFillG, BuildingFillB, cov);
+                        BlendBuildingPx(ref px, fill.r, fill.g, fill.b, cov);
                         float inner = 0.5f - sd - stroke;
                         if (inner < 1f)
                         {
                             if (inner < 0f) inner = 0f;
                             float scov = cov - inner;
-                            if (scov > 0f) BlendBuildingPx(ref px, BuildingLineR, BuildingLineG, BuildingLineB, scov);
+                            if (scov > 0f) BlendBuildingPx(ref px, line.r, line.g, line.b, scov);
                         }
                         m_bldPx[idx] = px;
                     }
