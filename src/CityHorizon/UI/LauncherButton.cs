@@ -20,6 +20,7 @@ namespace CityHorizon
         private const float ButtonSize = 40f;
         private const float ColumnGap = 5f;      // vertical gap between round mod buttons in the right column
         private const float ColumnMarginRight = 15f; // right margin of the vanilla Esc button at 1080p
+        private const float ClickMoveToleranceSqr = 25f; // ≤5 px of pointer jitter still counts as a click
         private const string UuiAssemblyName = "UnifiedUILib";
         private const string UuiHelpersTypeName = "UnifiedUI.Helpers.UUIHelpers";
 
@@ -496,11 +497,14 @@ namespace CityHorizon
                 }
                 b.absolutePosition = new Vector3(x, y, 0f);
                 b.ClampToScreen();
+                m_dragStart = b.absolutePosition;
 
-                // NOTE: UIDragHandle consumes mouse-down/move to drag the button, so UIButton's
-                // own eventClick never fires reliably. Click / hover are therefore driven from
-                // the drag handle's mouse events below.
-                UIDragHandle drag = b.AddUIComponent<UIDragHandle>();
+                // UIDragHandle consumes mouse-down (p.Use) before UIComponent raises its own
+                // eventMouseDown, so eventMouseDown never fires; click is handled via the drag
+                // handle's eventClick and a drag/click split against the last resting position.
+                // Keep the native UIButton state machine for hover/pressed visuals: the drag
+                // handle's mouse events bubble to its parent UIButton automatically.
+                UIDragHandle drag = b.AddUIComponent<LauncherDragHandle>();
                 if (drag != null)
                 {
                     drag.name = "CH_LauncherButtonDrag";
@@ -509,9 +513,7 @@ namespace CityHorizon
                     drag.target = b;
                     drag.constrainToScreen = true;
                     drag.tooltip = tip;
-                    drag.eventMouseEnter += OnStandaloneMouseEnter;
-                    drag.eventMouseLeave += OnStandaloneMouseLeave;
-                    drag.eventMouseDown += OnStandaloneDragStart;
+                    drag.eventClick += OnStandaloneClick;
                     drag.eventMouseUp += OnStandaloneDragEnd;
                     m_drag = drag;
                 }
@@ -617,6 +619,11 @@ namespace CityHorizon
 
             if (m_button.isVisible != idle)
                 m_button.isVisible = idle;
+            // Track the resting position before a drag starts (UIDragHandle keeps the button in
+            // Pressed state for the whole drag, so this anchor never follows the pointer mid-drag).
+            if (m_button.state != UIButton.ButtonState.Pressed)
+                m_dragStart = m_button.absolutePosition;
+            KeepTooltipOnTop();
 
             string key = CurrentGarageKey();
             if (key != m_lastTooltipKey)
@@ -641,23 +648,58 @@ namespace CityHorizon
             }
         }
 
-        private void OnStandaloneMouseEnter(UIComponent c, UIMouseEventParameter p)
+        /// <summary>
+    /// UIDragHandle calls target.BringToFront() on mouse-down, which would lift the launcher
+    /// above the shared tooltip box while the button is held. Put the tooltip straight back on
+    /// top after the base drag setup so the tooltip never gets covered by the pressed button.
+    /// </summary>
+    private sealed class LauncherDragHandle : UIDragHandle
+    {
+        protected override void OnMouseDown(UIMouseEventParameter p)
         {
-            if (m_button != null && m_button.isVisible)
-                m_button.state = UIButton.ButtonState.Hovered;
+            base.OnMouseDown(p);
+            try
+            {
+                UIComponent tip = tooltipBox;
+                if (tip != null && tip.isVisible) tip.BringToFront();
+            }
+            catch { }
+        }
+    }
+
+    private void KeepTooltipOnTop()
+        {
+            try
+            {
+                if (m_button == null) return;
+                UIComponent tip = null;
+                try
+                {
+                    UIView v = m_button.GetUIView();
+                    if (v != null) tip = v.defaultTooltipBox;
+                }
+                catch { }
+                if (tip == null && m_drag != null)
+                {
+                    try { tip = m_drag.tooltipBox; } catch { }
+                }
+                if (tip == null || !tip.isVisible) return;
+                if (m_button.zOrder >= tip.zOrder) tip.BringToFront();
+            }
+            catch { }
         }
 
-        private void OnStandaloneMouseLeave(UIComponent c, UIMouseEventParameter p)
+        private void OnStandaloneClick(UIComponent c, UIMouseEventParameter p)
         {
-            if (m_button != null)
-                m_button.state = UIButton.ButtonState.Normal;
-        }
+            if (m_button == null || !m_button.isVisible) return;
+            Vector3 pos = m_button.absolutePosition;
+            if ((pos - m_dragStart).sqrMagnitude > ClickMoveToleranceSqr) return; // drag, not click
 
-        private void OnStandaloneDragStart(UIComponent c, UIMouseEventParameter p)
-        {
-            if (m_button == null) return;
-            m_dragStart = m_button.absolutePosition;
-            m_button.state = UIButton.ButtonState.Pressed;
+            // Undo sub-threshold pointer jitter so click releases never creep the button.
+            m_button.absolutePosition = m_dragStart;
+            m_button.state = UIButton.ButtonState.Hovered;
+            CHLog.Info("Launcher button clicked; opening garage.");
+            if (m_ui != null) m_ui.OpenGarage();
         }
 
         private void OnStandaloneDragEnd(UIComponent c, UIMouseEventParameter p)
@@ -665,23 +707,15 @@ namespace CityHorizon
             if (m_button == null) return;
             m_button.ClampToScreen();
             Vector3 pos = m_button.absolutePosition;
-            bool moved = (pos - m_dragStart).sqrMagnitude > 4f;
-            if (moved)
+            bool moved = (pos - m_dragStart).sqrMagnitude > ClickMoveToleranceSqr;
+            if (moved && m_settings != null)
             {
-                if (m_settings != null)
-                {
-                    m_settings.LauncherX = pos.x;
-                    m_settings.LauncherY = pos.y;
-                    m_settings.Dirty = true;
-                    m_settings.Save();
-                }
-                m_button.state = UIButton.ButtonState.Hovered;
-                return;
+                m_settings.LauncherX = pos.x;
+                m_settings.LauncherY = pos.y;
+                m_settings.Dirty = true;
+                m_settings.Save();
             }
-
-            // Plain click (no drag) = open the garage.
-            m_button.state = UIButton.ButtonState.Hovered;
-            if (m_ui != null) m_ui.OpenGarage();
+            m_dragStart = pos;
         }
 
         private void CleanupStandaloneResources()
@@ -692,9 +726,7 @@ namespace CityHorizon
                 {
                     if (m_drag != null)
                     {
-                        m_drag.eventMouseEnter -= OnStandaloneMouseEnter;
-                        m_drag.eventMouseLeave -= OnStandaloneMouseLeave;
-                        m_drag.eventMouseDown -= OnStandaloneDragStart;
+                        m_drag.eventClick -= OnStandaloneClick;
                         m_drag.eventMouseUp -= OnStandaloneDragEnd;
                     }
                     UnityEngine.Object.Destroy(m_button.gameObject);
