@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Threading;
+using ColossalFramework;
 using UnityEngine;
 
 namespace CityHorizon
@@ -62,6 +63,36 @@ namespace CityHorizon
         private float m_drPhys, m_drOffX, m_drOffY; // world -> overlay texel transform for stroke collection
         private DetailBandPool m_bandPool;
         private string m_drWorkerError;
+
+        // ---- vector building layer ----
+        // Footprints used to sit baked into the 4096 base texture, where they were too faint to read
+        // and turned soft when zoomed in. They are now rasterised as anti-aliased rectangles at
+        // physical pixel resolution, drawn between the base map and the vector road layer, and faded
+        // out smoothly once the view zooms far enough that buildings would shrink to sub-pixel noise.
+        private const float BuildingFullZoom = 0.24f;   // px/m: footprints fully opaque from here up
+        private const float BuildingFadeZoom = 0.13f;   // px/m: completely gone at or below this zoom
+        private const float BuildingFadeTau = 0.11f;    // seconds, exponential smoothing of the fade
+        private const float BuildingInset = 0.4f;       // metres trimmed per side (clean road gap)
+        private const int BuildingFillR = 46, BuildingFillG = 62, BuildingFillB = 76;
+        private const int BuildingLineR = 80, BuildingLineG = 101, BuildingLineB = 118;
+        private const int BuildingMaxTexels = 1536;     // resting layer long side
+        private const int BuildingDragTexels = 1024;    // lighter while dragging
+
+        private struct BuildingFoot { public float x, z, cos, sin, hw, hl; }
+        private BuildingFoot[] m_bFoot = new BuildingFoot[1024];
+        private int m_bFootCount;
+        private int m_bFootHash;
+        private float m_bNextScan;
+        private int m_bSnapVer;
+        private float m_bldAlpha = -1f;                 // < 0: snap to target on next frame
+        private Texture2D m_bldTex;
+        private Color32[] m_bldPx;
+        private int m_bldW, m_bldH;
+        private bool m_bldValid;
+        private int m_bldSnapVer = -1;
+        private int m_bldMapVer = -1;
+        private Vector2 m_bldCenter;
+        private float m_bldPhys, m_bldCanvasW, m_bldCanvasH;
 
         /// <summary>
         /// Persistent worker threads that rasterise horizontal bands of the vector road layer in
@@ -267,6 +298,9 @@ namespace CityHorizon
             m_mapDragging = false;
             m_mapHoverValid = false;
             m_detailValid = false;
+            m_bldValid = false;
+            m_bldAlpha = -1f;
+            m_bNextScan = 0f;
             try { GUIUtility.keyboardControl = 0; } catch { }
         }
 
@@ -958,6 +992,20 @@ namespace CityHorizon
                 return;
             }
 
+            // ---- building layer fade: follows the map zoom, eased over time so wheel steps read as one motion ----
+            float bldTarget = BuildingTargetAlpha(s);
+            if (m_bldAlpha < 0f) m_bldAlpha = bldTarget;
+            else if (m_bldAlpha != bldTarget)
+            {
+                float bdt = Time.unscaledDeltaTime;
+                if (bdt > 0.05f) bdt = 0.05f;
+                float bk = 1f - Mathf.Exp(-bdt / BuildingFadeTau);
+                m_bldAlpha += (bldTarget - m_bldAlpha) * bk;
+                if (Mathf.Abs(bldTarget - m_bldAlpha) < 0.003f) m_bldAlpha = bldTarget;
+            }
+            if (s.MapShowBuildings && m_mapZoom > BuildingFadeZoom && Time.unscaledTime >= m_bNextScan)
+                RefreshBuildingSnapshot();
+
             const float HALF = NavMap.WorldHalf;
             const float WS = NavMap.WorldSize;
             float halfWc = canvas.width * 0.5f, halfHc = canvas.height * 0.5f;
@@ -985,6 +1033,37 @@ namespace CityHorizon
             finally
             {
                 GUI.EndClip();
+            }
+
+            // ---- building footprints: vector overlay between the base map and the vector roads ----
+            if (m_bldAlpha > 0.004f && m_bFootCount > 0)
+            {
+                float bCap = m_mapDragging ? BuildingDragTexels : BuildingMaxTexels;
+                float bScale = Mathf.Min(m_scale, bCap / Mathf.Max(canvas.width, canvas.height));
+                float bPhys = m_mapZoom * bScale;
+                int btw = Mathf.Max(1, Mathf.CeilToInt(canvas.width * bScale));
+                int bth = Mathf.Max(1, Mathf.CeilToInt(canvas.height * bScale));
+                if (!m_bldValid || m_bldSnapVer != m_bSnapVer || m_bldMapVer != Nav.MapVersion
+                    || m_bldW != btw || m_bldH != bth
+                    || m_bldCenter.x != m_mapCenter.x || m_bldCenter.y != m_mapCenter.y
+                    || m_bldPhys != bPhys || m_bldCanvasW != canvas.width || m_bldCanvasH != canvas.height)
+                {
+                    RebuildBuildingLayer(canvas, btw, bth, bPhys);
+                }
+                if (m_bldValid && m_bldTex != null)
+                {
+                    GUI.BeginClip(canvas);
+                    try
+                    {
+                        GUI.color = new Color(1f, 1f, 1f, m_bldAlpha);
+                        GUI.DrawTexture(new Rect(0f, 0f, canvas.width, canvas.height), m_bldTex, ScaleMode.StretchToFill, true);
+                    }
+                    finally
+                    {
+                        GUI.EndClip();
+                    }
+                    GUI.color = old;
+                }
             }
 
             // ---- vector road layer while zoomed in ----
@@ -1339,6 +1418,198 @@ namespace CityHorizon
                     aa[idx] = sa + aa[idx] * ia;
                 }
             }
+        }
+
+        // =================================================================== vector building layer
+
+        /// <summary>Target opacity of the building overlay for the current map zoom (0 = hidden).</summary>
+        private float BuildingTargetAlpha(ModSettings s)
+        {
+            if (!s.MapShowBuildings) return 0f;
+            float t = (m_mapZoom - BuildingFadeZoom) / (BuildingFullZoom - BuildingFadeZoom);
+            if (t <= 0f) return 0f;
+            if (t >= 1f) return 1f;
+            return t * t * (3f - 2f * t);
+        }
+
+        /// <summary>
+        /// Re-scans the building buffer (about once every two seconds while the map is open) into a
+        /// compact footprint snapshot. A hash over the live footprints bumps the snapshot version so
+        /// the cached layer texture is rebuilt only when the city actually changed.
+        /// </summary>
+        private void RefreshBuildingSnapshot()
+        {
+            m_bNextScan = Time.unscaledTime + 2f;
+            Building[] buf = null;
+            try
+            {
+                BuildingManager bm = Singleton<BuildingManager>.instance;
+                if (bm != null) buf = bm.m_buildings.m_buffer;
+            }
+            catch { }
+
+            int n = 0;
+            int hash = 17;
+            if (buf != null)
+            {
+                for (int i = 0; i < buf.Length; i++)
+                {
+                    Building b = buf[i];
+                    if ((b.m_flags & Building.Flags.Created) == 0) continue;
+                    if ((b.m_flags & (Building.Flags.Deleted | Building.Flags.Collapsed | Building.Flags.BurnedDown
+                                      | Building.Flags.Demolishing | Building.Flags.Hidden)) != 0) continue;
+                    if (b.m_parentBuilding != 0) continue; // sub-buildings share the root footprint
+                    if (b.m_width == 0 || b.m_length == 0) continue;
+                    // m_width / m_length count 8 m footprint cells: half extents are 4 m per cell.
+                    float hw = b.m_width * 4f - BuildingInset;
+                    float hl = b.m_length * 4f - BuildingInset;
+                    if (hw <= 0.2f || hl <= 0.2f) continue;
+
+                    if (n == m_bFoot.Length) Array.Resize(ref m_bFoot, m_bFoot.Length * 2);
+                    float angle = b.m_angle;
+                    BuildingFoot f;
+                    f.x = b.m_position.x;
+                    f.z = b.m_position.z;
+                    f.cos = Mathf.Cos(angle);
+                    f.sin = Mathf.Sin(angle);
+                    f.hw = hw;
+                    f.hl = hl;
+                    m_bFoot[n++] = f;
+
+                    hash = hash * 31 + i;
+                    hash = hash * 31 + (int)b.m_width;
+                    hash = hash * 31 + (int)b.m_length;
+                    hash = hash * 31 + f.x.GetHashCode();
+                    hash = hash * 31 + f.z.GetHashCode();
+                    hash = hash * 31 + f.cos.GetHashCode();
+                    hash = hash * 31 + f.sin.GetHashCode();
+                }
+            }
+            if (n != m_bFootCount || hash != m_bFootHash)
+            {
+                m_bFootCount = n;
+                m_bFootHash = hash;
+                m_bSnapVer++;
+                m_bldValid = false;
+            }
+        }
+
+        /// <summary>
+        /// Rasterises the visible building footprints into a straight-alpha RGBA layer at layer
+        /// resolution. Each footprint is an exact rotated rectangle with analytic edge coverage and a
+        /// hairline inner outline; only pixels inside the viewport are visited, so a rebuild costs
+        /// well under a millisecond for a typical city block and never runs on idle frames.
+        /// </summary>
+        private void RebuildBuildingLayer(Rect canvas, int tw, int th, float phys)
+        {
+            int n = tw * th;
+            if (m_bldPx == null || m_bldPx.Length != n) m_bldPx = new Color32[n];
+            else Array.Clear(m_bldPx, 0, n);
+
+            float offX = tw * 0.5f - m_mapCenter.x * phys;
+            float offY = th * 0.5f - m_mapCenter.y * phys;
+            for (int k = 0; k < m_bFootCount; k++)
+            {
+                BuildingFoot f = m_bFoot[k];
+                float cx = f.x * phys + offX;
+                float cy = f.z * phys + offY;
+                float hw = f.hw * phys;
+                float hl = f.hl * phys;
+                float ac = Mathf.Abs(f.cos), asn = Mathf.Abs(f.sin);
+                float ex = ac * hw + asn * hl;
+                float ey = asn * hw + ac * hl;
+                const float pad = 1.5f;
+                float fx0 = cx - ex - pad, fx1 = cx + ex + pad;
+                float fy0 = cy - ey - pad, fy1 = cy + ey + pad;
+                if (fx1 < 0f || fx0 > tw || fy1 < 0f || fy0 > th) continue;
+                int x0 = Mathf.Max(0, Mathf.FloorToInt(fx0));
+                int x1 = Mathf.Min(tw - 1, Mathf.CeilToInt(fx1));
+                int y0 = Mathf.Max(0, Mathf.FloorToInt(fy0));
+                int y1 = Mathf.Min(th - 1, Mathf.CeilToInt(fy1));
+                if (x1 < x0 || y1 < y0) continue;
+
+                // Hairline inner outline: 1 texel at normal zooms, thinning on small footprints so
+                // the fill always reads and the outline never swamps a building that is a few
+                // pixels wide. It fades with the layer as the map zooms out.
+                float stroke = Mathf.Min(1.05f, 0.32f * Mathf.Min(hw, hl));
+                if (stroke < 0.05f) stroke = 0.05f;
+
+                float c = f.cos, s = f.sin;
+                for (int y = y0; y <= y1; y++)
+                {
+                    float dy = y + 0.5f - cy;
+                    int row = y * tw;
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        float dx = x + 0.5f - cx;
+                        // World yaw in map space: local +X -> (cos, -sin), local +Z -> (sin, cos).
+                        float u = dx * c - dy * s;
+                        float v = dx * s + dy * c;
+                        float qx = Mathf.Abs(u) - hw;
+                        float qy = Mathf.Abs(v) - hl;
+                        float ox = qx > 0f ? qx : 0f;
+                        float oy = qy > 0f ? qy : 0f;
+                        float sd = Mathf.Sqrt(ox * ox + oy * oy) + Mathf.Min(Mathf.Max(qx, qy), 0f);
+                        float cov = 0.5f - sd;
+                        if (cov <= 0f) continue;
+                        if (cov > 1f) cov = 1f;
+                        int idx = row + x;
+                        Color32 px = m_bldPx[idx];
+                        BlendBuildingPx(ref px, BuildingFillR, BuildingFillG, BuildingFillB, cov);
+                        float inner = 0.5f - sd - stroke;
+                        if (inner < 1f)
+                        {
+                            if (inner < 0f) inner = 0f;
+                            float scov = cov - inner;
+                            if (scov > 0f) BlendBuildingPx(ref px, BuildingLineR, BuildingLineG, BuildingLineB, scov);
+                        }
+                        m_bldPx[idx] = px;
+                    }
+                }
+            }
+
+            if (m_bldTex == null || m_bldTex.width != tw || m_bldTex.height != th)
+            {
+                if (m_bldTex != null) UnityEngine.Object.Destroy(m_bldTex);
+                m_bldTex = new Texture2D(tw, th, TextureFormat.RGBA32, false);
+                m_bldTex.hideFlags = HideFlags.HideAndDontSave;
+                m_bldTex.name = "CityHorizonMapBuildings";
+                m_bldTex.wrapMode = TextureWrapMode.Clamp;
+                m_bldTex.filterMode = FilterMode.Bilinear;
+            }
+            m_bldTex.SetPixels32(m_bldPx);
+            m_bldTex.Apply(false, false);
+            m_bldValid = true;
+            m_bldSnapVer = m_bSnapVer;
+            m_bldMapVer = Nav.MapVersion;
+            m_bldW = tw;
+            m_bldH = th;
+            m_bldCenter = m_mapCenter;
+            m_bldPhys = phys;
+            m_bldCanvasW = canvas.width;
+            m_bldCanvasH = canvas.height;
+        }
+
+        /// <summary>Straight-alpha source-over of an opaque colour at coverage sa into one layer pixel.</summary>
+        private static void BlendBuildingPx(ref Color32 d, int sr, int sg, int sb, float sa)
+        {
+            if (sa <= 0f) return;
+            if (sa >= 1f)
+            {
+                d = new Color32((byte)sr, (byte)sg, (byte)sb, 255);
+                return;
+            }
+            float da = d.a * (1f / 255f);
+            float oa = sa + da * (1f - sa);
+            if (oa <= 0.0001f) return;
+            float inv = 1f / oa;
+            float ks = sa * inv;
+            float kd = da * (1f - sa) * inv;
+            d = new Color32(
+                (byte)Mathf.Clamp(Mathf.RoundToInt(sr * ks + d.r * kd), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt(sg * ks + d.g * kd), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt(sb * ks + d.b * kd), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt(oa * 255f), 0, 255));
         }
 
         // =================================================================== hover pick reticle

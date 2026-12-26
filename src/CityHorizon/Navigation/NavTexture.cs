@@ -8,9 +8,10 @@ namespace CityHorizon
 {
     /// <summary>
     /// Time-sliced CPU rasteriser for the dark navigation map.
-    /// Produces a 4096x4096 mip-mapped texture: relief-shaded land / water base, subtle building
-    /// footprints, road hierarchy (casing + fill), unlocked-city boundary. Step() is called once
-    /// per frame so a rebuild never blocks the simulation for more than a few milliseconds.
+    /// Produces a 4096x4096 mip-mapped texture: relief-shaded land / water base, road hierarchy
+    /// (casing + fill), unlocked-city boundary. Step() is called once per frame so a rebuild never
+    /// blocks the simulation for more than a few milliseconds. Building footprints are not baked
+    /// in here: the map panel draws them as a vector overlay that stays crisp and fades with zoom.
     /// </summary>
     public class NavTextureBuilder
     {
@@ -19,10 +20,9 @@ namespace CityHorizon
         private const float TEXEL = (HALF * 2f) / Size;
         private const int GN = 256;
 
-        private enum Stage { Terrain, Shade, Base, Buildings, RoadCasing, RoadFill, Boundary, Finalize, Done }
+        private enum Stage { Terrain, Shade, Base, RoadCasing, RoadFill, Boundary, Finalize, Done }
 
         private NavMap m_map;
-        private bool m_showBuildings;
         private Color32[] m_px;
         private Stage m_stage = Stage.Terrain;
         private int m_cursor;
@@ -46,18 +46,14 @@ namespace CityHorizon
         private int m_edgeCursor;
         private int m_segCursor;
 
-        // Building scan state
-        private int m_buildingCursor;
-
         public Texture2D Texture { get; private set; }
         public bool IsDone { get { return m_stage == Stage.Done; } }
         public bool AtFinalize { get { return m_stage == Stage.Finalize; } }
         public float Progress { get { return m_progress; } }
 
-        public void Begin(NavMap map, bool showBuildings)
+        public void Begin(NavMap map)
         {
             m_map = map;
-            m_showBuildings = showBuildings;
             Texture = null;
             // Reuse the CPU pixel buffer and terrain grids across rebuilds. Every stage that
             // reads them writes them completely first (Base overwrites every pixel), so a
@@ -76,7 +72,6 @@ namespace CityHorizon
             m_progress = 0f;
             m_edgeCursor = 0;
             m_segCursor = 0;
-            m_buildingCursor = 0;
 
             m_tileOpen = new bool[25];
             m_hasArea = false;
@@ -184,7 +179,6 @@ namespace CityHorizon
                 case Stage.Terrain: StepTerrain(sw, budgetMs); break;
                 case Stage.Shade: StepShade(); break;
                 case Stage.Base: StepBase(sw, budgetMs); break;
-                case Stage.Buildings: StepBuildings(sw, budgetMs); break;
                 case Stage.RoadCasing: StepRoads(true, sw, budgetMs); break;
                 case Stage.RoadFill: StepRoads(false, sw, budgetMs); break;
                 case Stage.Boundary: StepBoundary(); break;
@@ -348,82 +342,10 @@ namespace CityHorizon
             m_progress = 0.12f + 0.42f * (m_cursor / (float)Size);
             if (m_cursor >= Size)
             {
-                m_stage = m_showBuildings ? Stage.Buildings : Stage.RoadCasing;
+                m_stage = Stage.RoadCasing;
                 m_cursor = 0;
                 m_edgeCursor = 0;
                 m_segCursor = 0;
-            }
-        }
-
-        // ------------------------------------------------------------------ buildings
-        private void StepBuildings(Stopwatch sw, float budgetMs)
-        {
-            BuildingManager bm = null;
-            try { bm = Singleton<BuildingManager>.instance; } catch { }
-            if (bm == null)
-            {
-                m_stage = Stage.RoadCasing;
-                m_edgeCursor = 0;
-                m_segCursor = 0;
-                return;
-            }
-            Building[] buf = bm.m_buildings.m_buffer;
-            int end = Mathf.Min(buf.Length, m_buildingCursor + 6000);
-            Color32 col = new Color32(42, 54, 65, 200); // subtle slate blocks
-            for (int i = m_buildingCursor; i < end; i++)
-            {
-                if (((i - m_buildingCursor) & 127) == 0 && i > m_buildingCursor && OutOfTime(sw, budgetMs))
-                {
-                    end = i;
-                    break;
-                }
-                Building b = buf[i];
-                if ((b.m_flags & Building.Flags.Created) == 0) continue;
-                if ((b.m_flags & (Building.Flags.Deleted | Building.Flags.Collapsed | Building.Flags.BurnedDown
-                                  | Building.Flags.Demolishing | Building.Flags.Hidden)) != 0) continue;
-                if (b.m_parentBuilding != 0) continue;
-                if (b.m_width == 0 || b.m_length == 0) continue;
-                float hw = b.m_width * 4f - 0.7f;
-                float hl = b.m_length * 4f - 0.7f;
-                if (hw <= 0.2f || hl <= 0.2f) continue;
-                DrawBuilding(b.m_position.x, b.m_position.z, b.m_angle, hw, hl, col);
-            }
-            m_buildingCursor = end;
-            m_progress = 0.54f + 0.14f * (m_buildingCursor / (float)Mathf.Max(1, buf.Length));
-            if (m_buildingCursor >= buf.Length)
-            {
-                m_stage = Stage.RoadCasing;
-                m_edgeCursor = 0;
-                m_segCursor = 0;
-            }
-        }
-
-        private void DrawBuilding(float cx, float cz, float angleRad, float hw, float hl, Color32 col)
-        {
-            float c = Mathf.Cos(angleRad), s = Mathf.Sin(angleRad);
-            // Unity yaw: local +Z -> (s, c), local +X -> (c, -s)
-            float rx = c, rz = -s;
-            float fx = s, fz = c;
-            float ex = Mathf.Abs(rx) * hw + Mathf.Abs(fx) * hl;
-            float ez = Mathf.Abs(rz) * hw + Mathf.Abs(fz) * hl;
-            int x0 = Mathf.Clamp(Mathf.FloorToInt((cx - ex + HALF) / TEXEL) - 1, 0, Size - 1);
-            int x1 = Mathf.Clamp(Mathf.CeilToInt((cx + ex + HALF) / TEXEL) + 1, 0, Size - 1);
-            int y0 = Mathf.Clamp(Mathf.FloorToInt((cz - ez + HALF) / TEXEL) - 1, 0, Size - 1);
-            int y1 = Mathf.Clamp(Mathf.CeilToInt((cz + ez + HALF) / TEXEL) + 1, 0, Size - 1);
-            if (x1 < x0 || y1 < y0) return;
-            float a = col.a / 255f;
-            for (int y = y0; y <= y1; y++)
-            {
-                float wz = -HALF + (y + 0.5f) * TEXEL - cz;
-                int row = y * Size;
-                for (int x = x0; x <= x1; x++)
-                {
-                    float wx = -HALF + (x + 0.5f) * TEXEL - cx;
-                    float u = wx * rx + wz * rz;
-                    float v = wx * fx + wz * fz;
-                    if (Mathf.Abs(u) <= hw && Mathf.Abs(v) <= hl)
-                        Blend(row + x, col, a);
-                }
             }
         }
 

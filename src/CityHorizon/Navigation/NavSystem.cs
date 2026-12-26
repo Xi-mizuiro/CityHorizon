@@ -57,15 +57,9 @@ namespace CityHorizon
 
         private NavTextureBuilder m_builder;
         private bool m_dirty = true;
-        private bool m_buildingDirty = true;
         private long m_sig;
         private int m_mask;
-        private int m_buildingCount;
-        private int m_builtBuildingCount = -1;
-        private float m_lastRebuildTime = -10f;
         private float m_sigTimer;
-        private bool m_builtShowBuildings;
-        private bool m_showBuildingsWanted;
         private bool m_hasBuiltOnce;
 
         private bool m_routeDirty;
@@ -112,46 +106,27 @@ namespace CityHorizon
         // =================================================================== city data & texture
         private void UpdateCityData(float dt, ModSettings s, bool mapVisible)
         {
-            m_showBuildingsWanted = s.MapShowBuildings;
             if (Map == null) m_dirty = true;
 
             m_sigTimer -= dt;
             if (m_sigTimer <= 0f)
             {
                 m_sigTimer = mapVisible ? 0.75f : 1.6f;
-                long sig; int mask; int bCount;
-                ComputeSignature(out sig, out mask, out bCount);
-                if (!m_hasBuiltOnce || sig != m_sig || mask != m_mask || s.MapShowBuildings != m_builtShowBuildings)
+                long sig; int mask;
+                ComputeSignature(out sig, out mask);
+                if (!m_hasBuiltOnce || sig != m_sig || mask != m_mask)
                 {
                     m_sig = sig;
                     m_mask = mask;
                     m_dirty = true;
                     m_lastChangeTime = Time.unscaledTime;
                 }
-                if (bCount != m_buildingCount)
-                {
-                    m_buildingCount = bCount;
-                    m_buildingDirty = true;
-                }
-            }
-            else if (m_hasBuiltOnce && s.MapShowBuildings != m_builtShowBuildings && !m_dirty)
-            {
-                m_dirty = true;
-                m_lastChangeTime = Time.unscaledTime;
             }
 
             bool canStart = Map == null || !m_hasBuiltOnce || (Time.unscaledTime - m_lastChangeTime) >= 0.5f;
             bool startRoad = m_dirty && canStart;
-            // Building footprints in a growing city change constantly. Refresh them only while the
-            // full map is on screen (and at most once every few seconds); otherwise mark pending
-            // so a drive never pays for background rebuilds and the map catches up when opened.
-            bool buildingThrottleOk = (Time.unscaledTime - m_lastRebuildTime) >= 5f;
-            bool startBuildings = !m_dirty && m_buildingDirty && mapVisible && buildingThrottleOk
-                                  && m_showBuildingsWanted;
-            if (m_buildingDirty && !m_showBuildingsWanted && m_builtShowBuildings == m_showBuildingsWanted)
-                m_buildingDirty = false; // footprints disabled in both built and wanted settings
             bool builderBusy = m_builder != null && !m_builder.IsDone;
-            if (!builderBusy && (startRoad || startBuildings))
+            if (!builderBusy && startRoad)
             {
                 StartRebuild();
                 builderBusy = true;
@@ -190,7 +165,7 @@ namespace CityHorizon
             }
         }
 
-        private void ComputeSignature(out long sig, out int mask, out int bCount)
+        private void ComputeSignature(out long sig, out int mask)
         {
             unchecked
             {
@@ -217,13 +192,6 @@ namespace CityHorizon
                 }
                 catch { }
             }
-            bCount = 0;
-            try
-            {
-                BuildingManager bm = Singleton<BuildingManager>.instance;
-                if (bm != null) bCount = bm.m_buildingCount;
-            }
-            catch { }
             mask = 0;
             try
             {
@@ -247,14 +215,10 @@ namespace CityHorizon
             Map = built;
             MapVersion++;
             MapProgress = 0f;
-            m_builtShowBuildings = m_showBuildingsWanted;
             m_hasBuiltOnce = true;
             m_dirty = false;
-            m_buildingDirty = false;
-            m_builtBuildingCount = m_buildingCount;
-            m_lastRebuildTime = Time.unscaledTime;
             if (m_builder == null) m_builder = new NavTextureBuilder();
-            m_builder.Begin(Map, m_builtShowBuildings);
+            m_builder.Begin(Map);
             if (HasDestination) m_routeDirty = true;
             CHLog.Info("Nav map rebuilt: edges=" + (Map.Edges != null ? Map.Edges.Length : 0)
                 + " arcs=" + (Map.Arcs != null ? Map.Arcs.Length : 0) + " nodes=" + (Map.Nodes != null ? Map.Nodes.Length : 0)
@@ -538,12 +502,7 @@ namespace CityHorizon
             m_announceRoute = false;
             m_failToast = false;
             m_offFailNotified = false;
-            m_buildingDirty = true;
-            m_buildingCount = 0;
-            m_builtBuildingCount = -1;
-            m_lastRebuildTime = -10f;
             m_lastChangeTime = -10f;
-            m_builtShowBuildings = false;
             HasVehicle = false;
             ClearDestination(false);
         }

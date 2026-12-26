@@ -69,7 +69,7 @@ namespace CityHorizon
         public bool MinimapEnabled = true;
         public bool MinimapHeadingUp = true;   // default: car-up rotating minimap
         public bool MinimapAutoZoom = true;    // pull the minimap out at speed
-        public bool MapShowBuildings = true;   // subtle building footprints on the map texture
+        public bool MapShowBuildings = true;   // vector building footprints on the full map (fade out when zoomed far)
         public float MinimapScale = 1.0f;      // 0.8 .. 1.4
 
         // ---- 3D route guide ----
