@@ -46,6 +46,9 @@ namespace CityHorizon
         private Vector2 m_settingsScroll;
         private float m_settingsContentH;
         private int m_tabIndex;
+        private readonly TabAnimState m_settingsTabAnim = new TabAnimState();
+        private readonly TabAnimState m_garageTabAnim = new TabAnimState();
+        private const float TabAnimDuration = 0.22f;
         private List<VehicleEntry> m_entries;
         private bool m_catalogLoaded;
         private float m_resetConfirmUntil;
@@ -120,6 +123,7 @@ namespace CityHorizon
 
         // Text
         private GUIStyle m_brand, m_stripBrand, m_title, m_subtitle, m_section, m_tab, m_tabActive, m_ver;
+        private Color m_tabColor, m_tabActiveColor;
         private GUIStyle m_lbl, m_lblDim, m_lblSmall, m_lblTiny, m_center, m_centerTiny;
         private GUIStyle m_rowName, m_rowNameSel, m_rowSub, m_valueText;
         private GUIStyle m_hint, m_hintWrap, m_noteWrap, m_noteSmall;
@@ -165,6 +169,7 @@ namespace CityHorizon
             if (SettingsOpen) CloseSettings();
             GarageOpen = true;
             MapOpen = false;
+            m_garageTabAnim.Reset();
             m_mapDragging = false;
             m_garageScroll = Vector2.zero;
             m_scrollDragging = false;
@@ -187,6 +192,7 @@ namespace CityHorizon
             if (GarageOpen) CloseGarage();
             SettingsOpen = true;
             MapOpen = false;
+            m_settingsTabAnim.Reset();
             m_mapDragging = false;
             m_settingsScroll = Vector2.zero;
             m_settingsContentH = 0f;
@@ -356,8 +362,10 @@ namespace CityHorizon
             m_subtitle = BaseLabel(11, textMuted);
             m_section = BaseLabel(13, textMain);
             m_section.fontStyle = FontStyle.Bold;
-            m_tab = BaseLabel(14, new Color(0.545f, 0.616f, 0.659f, 1f));
-            m_tabActive = BaseLabel(14, textMain);
+            m_tabColor = new Color(0.545f, 0.616f, 0.659f, 1f);
+            m_tabActiveColor = textMain;
+            m_tab = BaseLabel(14, m_tabColor);
+            m_tabActive = BaseLabel(14, m_tabActiveColor);
             m_tabActive.fontStyle = FontStyle.Bold;
             m_ver = NumLabel(10, new Color(0.282f, 0.353f, 0.400f, 1f));
             m_ver.alignment = TextAnchor.MiddleRight;
@@ -756,28 +764,165 @@ namespace CityHorizon
             }
         }
 
-        private int TextTabs(float x, float y, float w, string[] labels, int active)
+        private sealed class TabAnimState
         {
-            if (labels == null) return active;
+            public int Active = -1;
+            public bool Animating;
+            public float X, W;
+            public float FromX, FromW, ToX, ToW;
+            public float StartTime;
+            public float LastTime = -1f;
+            public float[] FromWeights = new float[0];
+
+            public void Reset()
+            {
+                Active = -1;
+                Animating = false;
+                LastTime = -1f;
+                X = W = 0f;
+            }
+        }
+
+        private static float TabEaseOut(float t)
+        {
+            t = Mathf.Clamp01(t);
+            float inv = 1f - t;
+            return 1f - inv * inv * inv;
+        }
+
+        private int TextTabs(float x, float y, float w, string[] labels, int active, TabAnimState anim)
+        {
+            if (labels == null || labels.Length == 0) return active;
+            int n = labels.Length;
+            if (active < 0 || active >= n) active = 0;
+
+            float[] xs = new float[n];
+            float[] ws = new float[n];
+            GUIContent[] contents = new GUIContent[n];
             float cx = x;
             int chosen = active;
-            for (int i = 0; i < labels.Length; i++)
+            for (int i = 0; i < n; i++)
             {
-                GUIStyle st = i == active ? m_tabActive : m_tab;
-                float tw = st.CalcSize(new GUIContent(labels[i])).x;
+                // Reserve the wider of the regular and bold styles so selecting a tab never
+                // reflows its neighbours while the underline and colours are animating.
+                GUIContent content = new GUIContent(labels[i] ?? "");
+                contents[i] = content;
+                float wInactive = m_tab.CalcSize(content).x;
+                float wActive = m_tabActive.CalcSize(content).x;
+                float tw = Mathf.Max(wInactive, wActive);
+                xs[i] = cx;
+                ws[i] = tw;
                 if (GUI.Button(new Rect(cx - 2f, y, tw + 4f, 36f), GUIContent.none, m_btnGhostHit)) chosen = i;
-                GUI.Label(new Rect(cx, y, tw + 8f, 36f), labels[i], st);
-                if (i == active)
-                {
-                    Color oc = GUI.color;
-                    GUI.color = Color.white;
-                    GUI.DrawTexture(new Rect(cx, y + 33f, tw + 2f, 2f), m_texAccent);
-                    GUI.color = oc;
-                }
                 cx += tw + 27f;
             }
+
+            float now = Time.unscaledTime;
+            float targetX = xs[active];
+            float targetW = ws[active] + 2f;
+            bool resizeBreak = anim.FromWeights == null || anim.FromWeights.Length != n || anim.Active < 0 || anim.Active >= n;
+            bool continuityBreak = anim.LastTime < 0f || now - anim.LastTime > 0.25f;
+
+            if (continuityBreak || resizeBreak)
+            {
+                // First frame of a panel open (or a layout change): sit directly on the active tab.
+                anim.Active = active;
+                anim.Animating = false;
+                anim.FromX = anim.ToX = anim.X = targetX;
+                anim.FromW = anim.ToW = anim.W = targetW;
+                anim.FromWeights = new float[n];
+                anim.FromWeights[active] = 1f;
+            }
+            else if (active != anim.Active)
+            {
+                // Re-target from the bar's current (possibly mid-flight) position and colour
+                // weights so rapid clicks keep gliding instead of snapping back.
+                float curX, curW;
+                float[] curWeights = new float[n];
+                if (anim.Animating)
+                {
+                    float eCur = TabEaseOut((now - anim.StartTime) / TabAnimDuration);
+                    curX = Mathf.Lerp(anim.FromX, anim.ToX, eCur);
+                    curW = Mathf.Lerp(anim.FromW, anim.ToW, eCur);
+                    for (int i = 0; i < n; i++)
+                    {
+                        float oldW = i < anim.FromWeights.Length ? anim.FromWeights[i] : 0f;
+                        float newW = i == anim.Active ? 1f : 0f;
+                        curWeights[i] = Mathf.Lerp(oldW, newW, eCur);
+                    }
+                }
+                else
+                {
+                    curX = anim.X;
+                    curW = anim.W;
+                    for (int i = 0; i < n; i++) curWeights[i] = i == anim.Active ? 1f : 0f;
+                }
+                anim.FromX = curX;
+                anim.FromW = curW;
+                anim.FromWeights = curWeights;
+                anim.ToX = targetX;
+                anim.ToW = targetW;
+                anim.StartTime = now;
+                anim.Animating = true;
+                anim.Active = active;
+            }
+            else if (anim.Animating)
+            {
+                // Resolution / font metrics changed mid-flight: land cleanly on the new rect.
+                if (Mathf.Abs(targetX - anim.ToX) > 0.5f || Mathf.Abs(targetW - anim.ToW) > 0.5f)
+                {
+                    anim.Animating = false;
+                    anim.FromX = anim.ToX = anim.X = targetX;
+                    anim.FromW = anim.ToW = anim.W = targetW;
+                    anim.FromWeights = new float[n];
+                    anim.FromWeights[active] = 1f;
+                }
+            }
+            else if (Mathf.Abs(targetX - anim.X) > 0.5f || Mathf.Abs(targetW - anim.W) > 0.5f)
+            {
+                anim.FromX = anim.ToX = anim.X = targetX;
+                anim.FromW = anim.ToW = anim.W = targetW;
+            }
+            anim.LastTime = now;
+
+            float barX = anim.X;
+            float barW = anim.W;
+            float eDraw = 1f;
+            if (anim.Animating)
+            {
+                float t = (now - anim.StartTime) / TabAnimDuration;
+                if (t >= 1f)
+                {
+                    anim.Animating = false;
+                    anim.X = anim.ToX;
+                    anim.W = anim.ToW;
+                    barX = anim.X;
+                    barW = anim.W;
+                }
+                else
+                {
+                    eDraw = TabEaseOut(t);
+                    barX = Mathf.Lerp(anim.FromX, anim.ToX, eDraw);
+                    barW = Mathf.Lerp(anim.FromW, anim.ToW, eDraw);
+                    anim.X = barX;
+                    anim.W = barW;
+                }
+            }
+
+            for (int i = 0; i < n; i++)
+            {
+                GUIStyle st = i == active ? m_tabActive : m_tab;
+                float oldW = i < anim.FromWeights.Length ? anim.FromWeights[i] : 0f;
+                float targetWt = i == active ? 1f : 0f;
+                float weight = anim.Animating ? Mathf.Lerp(oldW, targetWt, eDraw) : targetWt;
+                st.normal.textColor = Color.Lerp(m_tabColor, m_tabActiveColor, Mathf.Clamp01(weight));
+                GUI.Label(new Rect(xs[i], y, ws[i] + 8f, 36f), contents[i], st);
+            }
+            m_tab.normal.textColor = m_tabColor;
+            m_tabActive.normal.textColor = m_tabActiveColor;
+
             Color old = GUI.color;
             GUI.color = Color.white;
+            GUI.DrawTexture(new Rect(barX, y + 33f, barW, 2f), m_texAccent);
             GUI.DrawTexture(new Rect(x, y + 36f, w, 1f), m_texHairline);
             GUI.color = old;
             return chosen;
@@ -1420,7 +1565,7 @@ namespace CityHorizon
             int[] classes = { -1, 0, 1, 2, 3, 4 };
             int activeTab = 0;
             for (int i = 0; i < classes.Length; i++) if (m_classFilter == classes[i]) { activeTab = i; break; }
-            int chosenTab = TextTabs(ix0, tabsY, iw, names, activeTab);
+            int chosenTab = TextTabs(ix0, tabsY, iw, names, activeTab, m_garageTabAnim);
             if (chosenTab != activeTab)
             {
                 m_classFilter = classes[chosenTab];
@@ -1609,7 +1754,7 @@ namespace CityHorizon
                 I18n.T("驾驶手感", "Driving"), I18n.T("物理与抓地", "Physics"), I18n.T("视角相机", "Camera"),
                 I18n.T("键位", "Keys"), I18n.T("通用与碰撞", "General"), I18n.T("导航与地图", "Navigation & Map")
             };
-            int chosenTab = TextTabs(ix0, tabsY, iw, tabs, m_tabIndex);
+            int chosenTab = TextTabs(ix0, tabsY, iw, tabs, m_tabIndex, m_settingsTabAnim);
             if (chosenTab != m_tabIndex)
             {
                 m_tabIndex = chosenTab;
