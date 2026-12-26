@@ -119,16 +119,17 @@ namespace CityHorizon
         private const float ReversePenalty = 8f;
 
         // ---- 3D guide lane planning ----
-        // Each arc gets one lane role from the manoeuvre at its end: right turns use the rightmost
-        // lane, left turns / U-turns the leftmost, straight driving the middle lane (even lane
-        // counts lean toward the road centre). The lane change eases in over the final metres of
-        // the arc that leads into the junction asking for it, instead of snapping sideways at the
-        // stop line.
-        private const float LaneBlendSpeedFactor = 1.6f; // metres of blend per m/s of road speed
-        private const float LaneBlendMinLen = 30f;       // city streets: ~30 m lane change
-        private const float LaneBlendMaxLen = 54f;       // highways: up to ~54 m, still smooth
-        private const float LaneBlendStep = 3.5f;        // extra lane samples inside the blend zone
-        private const float LaneBlendMaxFrac = 0.85f;    // short edges spread the change over at most this share
+        // Each arc gets one lane role: right turns use the rightmost lane, left turns / U-turns
+        // the leftmost, straight driving the middle lane (even lane counts lean toward the road
+        // centre). A lane change is made as early as possible - on the first arc after the previous
+        // turn that already belongs to the new lane - and eased across over a long, gentle
+        // S-curve (about 5 s of driving at the road's speed) instead of a quick sideways hop.
+        private const float LaneBlendTime = 5.0f;         // seconds of driving the lane change takes
+        private const float LaneBlendMinLen = 55f;        // short blocks still get a generous drift
+        private const float LaneBlendMaxLen = 120f;       // long highways: cap the length
+        private const float LaneBlendHold = 8f;           // metres after a junction before drifting starts
+        private const float LaneBlendStep = 3.5f;         // extra lane samples inside the blend zone
+        private const float LaneBlendMaxFrac = 0.90f;     // short edges spread the change over at most this share
 
         private enum LaneRole
         {
@@ -369,32 +370,27 @@ namespace CityHorizon
             chain.Reverse();
             chain.Insert(0, startArc);
 
-            // ---- lane plan: one lane role per arc ----
-            // Only the arc that feeds a real turn adopts a turn lane (right turn -> rightmost lane,
-            // left turn / U-turn -> leftmost, straight -> middle). Straight arcs and the arrival arc
-            // keep the lane they arrive in, so turns on the same side never force a lane change
-            // (consecutive right turns stay right). When a change is needed it happens on the last
-            // arc before the junction that asks for it, easing across over that arc's final metres
-            // (see AppendEdgeRange).
+            // ---- lane plan: one lane role per arc, decided backwards from the route's end ----
+            // Only a real turn adopts a turn lane (right turn -> rightmost lane, left turn / U-turn
+            // -> leftmost, straight -> middle). A straight arc takes the role of the next manoeuvre
+            // that follows it, so the lane change is made as early as possible: right after the
+            // previous turn instead of waiting for the last block before the next one. Consecutive
+            // turns on the same side keep the same role and never force a lane change.
             float lenStart = sa.Length;
             float startMeters = fStart * lenStart;
             int startLaneCount = LaneCount(sEdge, startF);
             int startLaneIn = NearestLaneIndex(sEdge, startF, startMeters, startPos);
             int cn = chain.Count;
             LaneRole[] roles = new LaneRole[cn];
-            LaneRole carry = RoleForLaneIndex(startLaneIn, startLaneCount);
-            for (int i = 0; i < cn; i++)
+            roles[cn - 1] = LaneRole.Center;
+            for (int i = cn - 2; i >= 0; i--)
             {
-                LaneRole r = LaneRole.Center;
-                if (i < cn - 1)
-                {
-                    NavArc ai = map.Arcs[chain[i]];
-                    NavArc an = map.Arcs[chain[i + 1]];
-                    r = DesiredLaneRole(ClassifyTurn(ai.DirEnd, an.DirStart));
-                }
-                if (r == LaneRole.Center) r = carry; // straight / arrival: stay in the current lane
+                NavArc ai = map.Arcs[chain[i]];
+                NavArc an = map.Arcs[chain[i + 1]];
+                LaneRole r = DesiredLaneRole(ClassifyTurn(ai.DirEnd, an.DirStart));
+                if (r == LaneRole.Center && roles[i + 1] != LaneRole.Center) r = roles[i + 1];
                 roles[i] = r;
-                carry = r;
+                if (i == cn - 2) roles[cn - 1] = r; // arrival keeps the lane of the last manoeuvre
             }
 
             // ---- build polyline + 3D lane path + turn events ----
@@ -769,17 +765,20 @@ namespace CityHorizon
             AddPoint2D(pts, PointAtDistance(e, forward ? toM : e.Length - toM), ref cum);
             qs.Add(toM); ss.Add(cum);
 
-            // Lane change window: the last W metres of this range (never more than 85 % of it, so
-            // even a short block keeps a straight stretch before the drift begins). Longer roads
-            // get a slightly longer, gentler change.
+            // Lane change window: placed right at the start of this range so the change is made as
+            // early as possible - just after the junction we left (short hold-off so the drift does
+            // not cut the turn), then a long S-curve of roughly LaneBlendTime seconds of driving,
+            // never covering more than LaneBlendMaxFrac of the range on short blocks.
             float blendStart = toM, blendEnd = toM;
             if (laneIn != laneOut && span > 0.001f)
             {
-                float blendLen = Mathf.Clamp(e.Speed * LaneBlendSpeedFactor, LaneBlendMinLen, LaneBlendMaxLen);
+                float blendLen = Mathf.Clamp(e.Speed * LaneBlendTime, LaneBlendMinLen, LaneBlendMaxLen);
                 float w = Mathf.Min(blendLen, span * LaneBlendMaxFrac);
                 if (w < 0.3f) w = span;
-                blendStart = toM - w;
-                blendEnd = toM;
+                float hold = Mathf.Min(LaneBlendHold, Mathf.Max(0f, span - w));
+                blendStart = fromM + hold;
+                blendEnd = Mathf.Min(toM, blendStart + w);
+                if (blendStart > blendEnd) blendStart = blendEnd;
             }
 
             // Edge start: lane point plus the junction link from the previous edge's lane end.
@@ -868,15 +867,6 @@ namespace CityHorizon
                 case LaneRole.Left: return count - 1;
                 default: return count >> 1; // 2->1 (inner), 3->1 (middle), 4->2 (inner of the middle pair), 5->2
             }
-        }
-
-        /// <summary>Role of a lane index the car already sits in (inverse of <see cref="RoleLaneIndex"/>).</summary>
-        private static LaneRole RoleForLaneIndex(int laneIdx, int count)
-        {
-            if (count <= 1) return LaneRole.Center;
-            if (laneIdx <= 0) return LaneRole.Right;
-            if (laneIdx >= count - 1) return LaneRole.Left;
-            return LaneRole.Center;
         }
 
         private static LaneRole DesiredLaneRole(TurnKind kind)
