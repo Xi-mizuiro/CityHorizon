@@ -36,9 +36,13 @@ namespace CityHorizon
         private PropertyInfo m_uuiPressedProp;
         private PropertyInfo m_uuiButtonProp;
         private bool m_uuiPressedVisual;
+        private bool m_uuiShown;
         private string m_lastTooltip = "";
+        // UUI's shared MainAtlas permanently keeps every registered icon texture in its sprite
+        // list (AddTexturesToAtlas re-packs all existing sprites on each new registration), so
+        // these textures must stay alive for the whole mod lifetime and never be destroyed.
         private readonly List<Texture2D> m_uuiIcons = new List<Texture2D>();
-        private int m_uuiIconSerial;
+        private static int s_uuiIconSerial;
 
         private UIButton m_button;
         private UIDragHandle m_drag;
@@ -60,50 +64,88 @@ namespace CityHorizon
 
             if (!ready)
             {
-                ReleaseUuiButton();
+                // Keep the UUI registration itself alive across level changes: only hide it.
+                // UUI's MainPanel/MainAtlas survive level loads, and destroying the button
+                // (or its icon texture) and registering again corrupts the shared atlas.
+                if (m_uuiActive)
+                {
+                    if (IsUuiAlive())
+                    {
+                        SetUuiVisible(false);
+                    }
+                    else
+                    {
+                        ClearUuiRefs();
+                        m_uuiAttempted = false;
+                    }
+                }
+                else
+                {
+                    // No live UUI registration to preserve: allow a fresh attempt next level
+                    // (e.g. UnifiedUILib loaded later or a previous registration failed).
+                    m_uuiAttempted = false;
+                }
                 CleanupStandaloneResources();
                 m_initializedThisLevel = false;
-                m_uuiAttempted = false;
-                m_uuiActive = false;
                 m_appliedFoldUui = fold;
                 m_modeToastPending = false;
                 return;
             }
 
-            // Live switch in Settings -> General -> Launcher Button: rebuild the button without
-            // reloading the city.
-            if (m_initializedThisLevel && fold != m_appliedFoldUui)
+            // Live switch in Settings -> General -> Launcher Button. Keep any live UUI button
+            // registered and just toggle its visibility; releasing it and registering again
+            // used to throw NullReferenceException inside UUI's AddTextureToAtlas on the next
+            // registration because the atlas still referenced the destroyed icon texture.
+            bool switched = m_initializedThisLevel && fold != m_appliedFoldUui;
+            if (switched)
             {
-                ReleaseUuiButton();
                 CleanupStandaloneResources();
                 m_initializedThisLevel = false;
-                m_uuiAttempted = false;
-                m_uuiActive = false;
                 m_appliedFoldUui = fold;
                 m_modeToastPending = true;
+                if (!m_uuiActive) m_uuiAttempted = false;
+            }
+            m_appliedFoldUui = fold;
+
+            bool uuiReady = false;
+            if (fold)
+            {
+                if (m_uuiActive && !IsUuiAlive())
+                {
+                    ClearUuiRefs();
+                    m_uuiAttempted = false;
+                }
+                if (!m_uuiActive && TryInitUui())
+                    m_uuiActive = true;
+
+                if (m_uuiActive)
+                {
+                    CleanupStandaloneResources();
+                    SetUuiVisible(true);
+                    m_initializedThisLevel = true;
+                    uuiReady = true;
+                    SyncUui();
+                }
+            }
+            else if (m_uuiActive)
+            {
+                if (IsUuiAlive()) SetUuiVisible(false);
+                else ClearUuiRefs();
             }
 
-            if (!m_initializedThisLevel)
+            if (!uuiReady)
             {
-                m_initializedThisLevel = true;
-                m_appliedFoldUui = fold;
-                m_uuiAttempted = false;
-                if (fold && TryInitUui())
+                if (!m_initializedThisLevel || m_button == null)
                 {
-                    m_uuiActive = true;
-                    HideStandalone();
-                }
-                else
-                {
-                    m_uuiActive = false;
-                    m_uuiButton = null;
                     if (!EnsureStandalone(s))
                     {
                         // UIView should exist once the game is ready; retry next frame if it did not.
-                        m_initializedThisLevel = false;
+                        if (!m_modeToastPending) m_initializedThisLevel = false;
                         return;
                     }
                 }
+                m_initializedThisLevel = true;
+                UpdateStandalone(s, showStandalone);
             }
 
             if (m_modeToastPending)
@@ -124,37 +166,83 @@ namespace CityHorizon
                     }
                 }
             }
-
-            if (m_uuiActive && IsUuiAlive())
-            {
-                SyncUui();
-                HideStandalone();
-                return;
-            }
-
-            if (m_uuiActive)
-            {
-                // The UUI button vanished (UUI unloaded or its panel was released): fall back.
-                m_uuiActive = false;
-                m_uuiButton = null;
-                if (!EnsureStandalone(s))
-                {
-                    m_initializedThisLevel = false;
-                    return;
-                }
-            }
-
-            UpdateStandalone(s, showStandalone);
         }
 
         public void Shutdown()
         {
-            ReleaseUuiButton();
+            try
+            {
+                if (m_uuiButton != null)
+                {
+                    // ExternalButton.OnDestroy reads MainPanel.Instance, which throws once UUI
+                    // has already torn down its panel during game quit. Only release the button
+                    // while UUI's panel is still alive (e.g. a live mod disable); otherwise drop
+                    // our references and let the UI tree be destroyed together with the game.
+                    if (IsUuiMainPanelAlive())
+                        ReleaseUuiButton();
+                    else
+                        ClearUuiRefs();
+                }
+            }
+            catch
+            {
+                ClearUuiRefs();
+            }
             CleanupStandaloneResources();
             m_uuiActive = false;
             m_uuiAttempted = false;
             m_initializedThisLevel = false;
             m_modeToastPending = false;
+            m_uuiIcons.Clear(); // never destroy these: see field comment
+        }
+
+        private void ClearUuiRefs()
+        {
+            m_uuiButton = null;
+            m_uuiActive = false;
+            m_uuiButtonProp = null;
+            m_uuiPressedProp = null;
+            m_uuiPressedVisual = false;
+            m_uuiShown = false;
+            m_lastTooltip = "";
+        }
+
+        private void SetUuiVisible(bool visible)
+        {
+            try
+            {
+                if (m_uuiButton == null) { m_uuiShown = false; return; }
+                if (m_uuiButtonProp == null)
+                    m_uuiButtonProp = m_uuiButton.GetType().GetProperty("Button", BindingFlags.Public | BindingFlags.Instance);
+                UIComponent inner = m_uuiButtonProp != null
+                    ? m_uuiButtonProp.GetValue(m_uuiButton, null) as UIComponent
+                    : null;
+                if (inner == null) return;
+                if (m_uuiShown != visible)
+                {
+                    inner.isVisible = visible;
+                    m_uuiShown = visible;
+                }
+            }
+            catch { }
+        }
+
+        private bool IsUuiMainPanelAlive()
+        {
+            try
+            {
+                if (m_uuiButton == null) return false;
+                Type panelType = m_uuiButton.GetType().Assembly.GetType("UnifiedUI.GUI.MainPanel", false);
+                if (panelType == null) return false;
+                PropertyInfo exists = panelType.GetProperty("Exists", BindingFlags.Public | BindingFlags.Static);
+                if (exists != null)
+                    return (bool)exists.GetValue(null, null);
+                PropertyInfo row = panelType.GetProperty("RowInstance_", BindingFlags.Public | BindingFlags.Static);
+                if (row != null)
+                    return row.GetValue(null, null) as UnityEngine.Object != null;
+            }
+            catch { }
+            return false;
         }
 
         private void ReleaseUuiButton()
@@ -190,18 +278,8 @@ namespace CityHorizon
                 }
             }
             catch { }
-            m_uuiButton = null;
-            m_uuiActive = false;
-            m_uuiButtonProp = null;
-            m_uuiPressedProp = null;
-            m_uuiPressedVisual = false;
-            m_lastTooltip = "";
-            for (int i = 0; i < m_uuiIcons.Count; i++)
-            {
-                if (m_uuiIcons[i] != null)
-                    UnityEngine.Object.Destroy(m_uuiIcons[i]);
-            }
-            m_uuiIcons.Clear();
+            ClearUuiRefs();
+            // Intentionally do NOT destroy m_uuiIcons: UUI's MainAtlas still references them.
         }
 
         // ------------------------------------------------------------ Unified UI path
@@ -230,7 +308,11 @@ namespace CityHorizon
 
         private bool TryInitUui()
         {
-            if (m_uuiButton != null && IsUuiAlive()) return true;
+            if (m_uuiButton != null)
+            {
+                if (IsUuiAlive()) return true;
+                ClearUuiRefs();
+            }
             if (m_uuiAttempted) return false;
             m_uuiAttempted = true;
             Texture2D icon = null;
@@ -249,8 +331,8 @@ namespace CityHorizon
                 // When it is OFF TryInitUui is never called and the native Esc-column button is used.
                 icon = LoadEmbeddedTexture("cityhorizon_drive_40");
                 if (icon == null) return false;
-                m_uuiIconSerial++;
-                icon.name = "CityHorizonDrive_" + m_uuiIconSerial;
+                s_uuiIconSerial++;
+                icon.name = "CityHorizonDrive_" + s_uuiIconSerial;
 
                 MethodInfo register = null;
                 foreach (MethodInfo m in helpers.GetMethods(BindingFlags.Public | BindingFlags.Static))
@@ -273,18 +355,25 @@ namespace CityHorizon
                 }
 
                 string tip = BuildTooltip(CurrentGarageKey());
-                object result = register.Invoke(null, new object[]
-                {
-                    "CityHorizon.Drive", null, tip, icon,
-                    new Action<bool>(OnUuiToggle), null, null
-                });
-                if (result == null)
-                {
-                    UnityEngine.Object.Destroy(icon);
-                    return false;
-                }
+                object result = null;
                 m_uuiIcons.Add(icon);
+                try
+                {
+                    result = register.Invoke(null, new object[]
+                    {
+                        "CityHorizon.Drive", null, tip, icon,
+                        new Action<bool>(OnUuiToggle), null, null
+                    });
+                }
+                catch
+                {
+                    // UUI may already have added the sprite to MainAtlas before throwing;
+                    // destroying the texture here would poison every later registration.
+                    throw;
+                }
+                if (result == null) return false;
 
+                ClearUuiRefs();
                 m_uuiButton = result;
                 Type wrapperType = result.GetType();
                 m_uuiPressedProp = wrapperType.GetProperty("IsPressed", BindingFlags.Public | BindingFlags.Instance);
@@ -297,12 +386,11 @@ namespace CityHorizon
             }
             catch (Exception e)
             {
+                // Never destroy icon after it has been handed to UUI (see m_uuiIcons comment).
                 if (icon != null && !m_uuiIcons.Contains(icon))
-                {
-                    try { UnityEngine.Object.Destroy(icon); } catch { }
-                }
+                    m_uuiIcons.Add(icon);
                 CHLog.WarnOnce("uui_register", "Unified UI registration failed; using standalone launcher button: " + e);
-                m_uuiButton = null;
+                ClearUuiRefs();
                 return false;
             }
         }
