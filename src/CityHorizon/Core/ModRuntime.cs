@@ -548,22 +548,32 @@ namespace CityHorizon
             }
         }
 
+        /// <summary>
+        /// Keeps the cursor state only in the states this mod owns:
+        /// - driving: locked/hidden unless one of our panels is open;
+        /// - outside driving: visible/unlocked only while one of our panels is open.
+        /// In normal city view and spawn placement the base-game CameraController / tool owns
+        /// the cursor (it hides and locks the pointer while the camera is rotated with MMB).
+        /// Writing visible=true every frame there fights the vanilla logic and makes the
+        /// pointer flicker, so idle states must not touch Cursor at all.
+        /// </summary>
         private void ApplyCursorState()
         {
             if (m_driving)
             {
                 bool panel = PanelOpen;
                 DriveCamera.SetCursorLocked(!panel);
+                return;
             }
-            else
+
+            if (!PanelOpen) return;
+
+            try
             {
-                try
-                {
-                    if (Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
-                    if (!Cursor.visible) Cursor.visible = true;
-                }
-                catch { }
+                if (Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
+                if (!Cursor.visible) Cursor.visible = true;
             }
+            catch { }
         }
 
         private bool HandleSpawn(VehicleEntry entry)
