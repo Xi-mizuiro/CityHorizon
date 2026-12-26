@@ -201,11 +201,13 @@ namespace CityHorizon
             finally
             {
                 // Entry button: UUI-registered when Unified UI is enabled, otherwise a native
-                // draggable button shown only on the idle (non-driving, no panel) screen.
+                // draggable button that stays visible whenever the player is not driving or
+                // placing a vehicle. Our panels only dim the background, so the button must not
+                // vanish while the garage / settings / map is open.
                 try
                 {
-                    bool idle = ready && !m_driving && !m_placer.Active && !PanelOpen;
-                    m_launcher.Tick(S, m_ui, ready, idle);
+                    bool showLauncher = ready && !m_driving && !m_placer.Active;
+                    m_launcher.Tick(S, m_ui, ready, showLauncher);
                 }
                 catch (Exception e)
                 {

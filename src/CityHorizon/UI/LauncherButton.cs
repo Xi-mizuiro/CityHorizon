@@ -52,7 +52,7 @@ namespace CityHorizon
         private int m_lastScreenW, m_lastScreenH;
         private string m_lastTooltipKey;
 
-        public void Tick(ModSettings s, ModUi ui, bool ready, bool idle)
+        public void Tick(ModSettings s, ModUi ui, bool ready, bool showStandalone)
         {
             m_settings = s;
             m_ui = ui;
@@ -144,7 +144,7 @@ namespace CityHorizon
                 }
             }
 
-            UpdateStandalone(s, idle);
+            UpdateStandalone(s, showStandalone);
         }
 
         public void Shutdown()
@@ -604,7 +604,7 @@ namespace CityHorizon
             y = Mathf.Max(0f, chosen);
         }
 
-        private void UpdateStandalone(ModSettings s, bool idle)
+        private void UpdateStandalone(ModSettings s, bool show)
         {
             if (m_button == null) return;
 
@@ -617,8 +617,8 @@ namespace CityHorizon
                 m_button.ClampToScreen();
             }
 
-            if (m_button.isVisible != idle)
-                m_button.isVisible = idle;
+            if (m_button.isVisible != show)
+                m_button.isVisible = show;
             // Track the resting position before a drag starts (UIDragHandle keeps the button in
             // Pressed state for the whole drag, so this anchor never follows the pointer mid-drag).
             if (m_button.state != UIButton.ButtonState.Pressed)
@@ -698,8 +698,21 @@ namespace CityHorizon
             // Undo sub-threshold pointer jitter so click releases never creep the button.
             m_button.absolutePosition = m_dragStart;
             m_button.state = UIButton.ButtonState.Hovered;
-            CHLog.Info("Launcher button clicked; opening garage.");
-            if (m_ui != null) m_ui.OpenGarage();
+            if (m_ui != null)
+            {
+                // Toggle like the UUI button: clicking while the garage is already open closes it
+                // instead of rebuilding the same panel behind the pointer.
+                if (m_ui.GarageOpen)
+                {
+                    CHLog.Info("Launcher button clicked; closing garage.");
+                    m_ui.CloseGarage();
+                }
+                else
+                {
+                    CHLog.Info("Launcher button clicked; opening garage.");
+                    m_ui.OpenGarage();
+                }
+            }
         }
 
         private void OnStandaloneDragEnd(UIComponent c, UIMouseEventParameter p)
