@@ -63,6 +63,10 @@ namespace CityHorizon
         public bool HideHud = false;
         public bool SpeedNumberAnim = true;
         public bool GearNumberAnim = true;
+        // ---- Tire effects (skid marks + light tire smoke) ----
+        public bool SkidMarksEnabled = true;
+        public float SkidMarkStrength = 70f;   // 20 .. 100 (%)
+        public bool TireSmokeEnabled = true;
         // What the map camera does when leaving the vehicle:
         // 0 = restore the pre-drive map position (original behaviour)
         // 1 = stay at the car's end position, keeping the pre-drive map angle/zoom
@@ -214,6 +218,7 @@ namespace CityHorizon
             SeatOffsetY = Clamp(SeatOffsetY, -0.35f, 0.35f, 0f);
             SeatOffsetZ = Clamp(SeatOffsetZ, -0.6f, 0.6f, 0f);
             CockpitScale = Clamp(CockpitScale, 0.65f, 1.4f, 1.0f);
+            SkidMarkStrength = Clamp(SkidMarkStrength, 20f, 100f, 70f);
             if (ExitViewMode < 0 || ExitViewMode > 2) ExitViewMode = 0;
             MinimapScale = Clamp(MinimapScale, 0.8f, 1.4f, 1.0f);
             GuidelineRange = Clamp(GuidelineRange, 45f, 120f, 80f);
@@ -301,6 +306,9 @@ namespace CityHorizon
             HideHud = d.HideHud;
             SpeedNumberAnim = d.SpeedNumberAnim;
             GearNumberAnim = d.GearNumberAnim;
+            SkidMarksEnabled = d.SkidMarksEnabled;
+            SkidMarkStrength = d.SkidMarkStrength;
+            TireSmokeEnabled = d.TireSmokeEnabled;
             ExitViewMode = d.ExitViewMode;
             MinimapEnabled = d.MinimapEnabled;
             MinimapHeadingUp = d.MinimapHeadingUp;

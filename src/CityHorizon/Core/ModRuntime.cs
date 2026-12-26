@@ -84,6 +84,7 @@ namespace CityHorizon
         private readonly SpawnPlacer m_placer = new SpawnPlacer();
         private readonly NavSystem m_nav = new NavSystem();
         private readonly GuideRenderer m_guide = new GuideRenderer();
+        private readonly TireEffects m_tireFx = new TireEffects();
 
         private PlayerVehicle m_vehicle;
         private VehicleMeshRenderer m_vehicleRenderer;
@@ -264,6 +265,8 @@ namespace CityHorizon
                 {
                     if (m_driving || PanelOpen || m_placer.Active || m_fadeRenderer != null)
                         CleanupAll();
+                    else if (m_tireFx.HasEffects)
+                        m_tireFx.Clear();
                     return;
                 }
 
@@ -481,6 +484,19 @@ namespace CityHorizon
                         m_vehicleRenderer.Draw(m_camera.Cam);
                     // 3D route guide (ribbon + chevrons + destination halo). Hidden while a panel/map is open.
                     m_guide.Draw(!panel && m_camera.Cam != null, S, m_nav, m_vehicle.Position, dt);
+                }
+
+                // Tire skid marks + light tire smoke. They keep fading and drawing after exiting the
+                // vehicle (emitAllowed is false when not driving or while one of our panels is open).
+                try
+                {
+                    Camera fxCam = m_camera.Cam;
+                    if (fxCam == null) fxCam = Camera.main;
+                    m_tireFx.UpdateAndDraw(S, m_vehicle, fxCam, dt, m_driving && !PanelOpen && m_vehicle != null);
+                }
+                catch (Exception fxEx)
+                {
+                    CHLog.ErrorOnce("TireEffects", fxEx);
                 }
 
                 if (m_placer.Active)
@@ -915,6 +931,7 @@ namespace CityHorizon
                 ClearFade();
                 m_ui.CloseAll();
                 m_guide.Dispose();
+                try { m_tireFx.Clear(); } catch { }
                 m_nav.ResetCity();
                 try { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; } catch { }
             }
@@ -945,6 +962,7 @@ namespace CityHorizon
                 m_ui.CloseAll();
                 m_ui.ShutdownMapWorkers();
                 try { m_guide.Dispose(); } catch { }
+                try { m_tireFx.Dispose(); } catch { }
                 m_nav.ResetCity();
                 try { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; } catch { }
             }

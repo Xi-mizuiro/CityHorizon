@@ -104,9 +104,37 @@ namespace CityHorizon
         /// <summary>Accumulated rolling angle of wheel i in radians.</summary>
         public float WheelSpinAngle(int i) { return m_wheelSpin[i]; }
 
+        /// <summary>
+        /// Tire-effect telemetry for wheel i after the last physics sub-step: whether the tire is
+        /// touching the ground, the ground contact point (at the tire centre XZ, on the sampled
+        /// ground plane), the ground normal, and a 0..1 slip intensity (lateral slide or locked
+        /// handbrake rear wheel). Used for skid marks and tire smoke; does not alter physics.
+        /// </summary>
+        public bool GetWheelEffectState(int index, out Vector3 point, out Vector3 normal, out float slip, out bool onRoad)
+        {
+            point = Vector3.zero;
+            normal = Vector3.up;
+            slip = 0f;
+            onRoad = true;
+            if (Spec == null || index < 0 || index >= 4) return false;
+            if (!m_wheelGrounded[index]) return false;
+            onRoad = m_groundRoad[index];
+            normal = m_groundNormal;
+            if (normal.sqrMagnitude < 0.01f || normal.y < 0.35f) normal = Vector3.up;
+            normal.Normalize();
+            Vector3 anchorLocal = new Vector3(Spec.WheelLocal[index].x, Spec.AnchorHeight, Spec.WheelLocal[index].z);
+            Vector3 aw = Position + Rot(Rotation, anchorLocal);
+            float gy = GroundPlaneY(aw.x, aw.z);
+            point = new Vector3(aw.x, gy, aw.z);
+            slip = Mathf.Clamp01(m_wheelSlip[index]);
+            return true;
+        }
+
         // Internal
         private float[] m_groundY = new float[4];
         private bool[] m_groundRoad = new bool[4];
+        private bool[] m_wheelGrounded = new bool[4];
+        private float[] m_wheelSlip = new float[4];
         private float[] m_wheelComp = new float[4];
         private float[] m_visComp = new float[4]; // frame-smoothed compression for the wheel rig
         private float[] m_wheelSpin = new float[4]; // accumulated wheel roll angle (radians)
@@ -194,7 +222,7 @@ namespace CityHorizon
             m_liftBudget = 0f;
             m_bodyOffset = 0f;
             BodyOffsetY = 0f;
-            for (int i = 0; i < 4; i++) { m_wheelComp[i] = 0f; m_visComp[i] = 0f; m_wheelSpin[i] = 0f; }
+            for (int i = 0; i < 4; i++) { m_wheelComp[i] = 0f; m_visComp[i] = 0f; m_wheelSpin[i] = 0f; m_wheelGrounded[i] = false; m_wheelSlip[i] = 0f; }
             SyncVisual();
         }
 
@@ -224,7 +252,7 @@ namespace CityHorizon
             LateralAccelSmoothed = 0f;
             m_hasPrevPlane = false;
             m_liftBudget = 0f;
-            for (int i = 0; i < 4; i++) { m_wheelComp[i] = 0f; m_visComp[i] = 0f; m_wheelSpin[i] = 0f; }
+            for (int i = 0; i < 4; i++) { m_wheelComp[i] = 0f; m_visComp[i] = 0f; m_wheelSpin[i] = 0f; m_wheelGrounded[i] = false; m_wheelSlip[i] = 0f; }
             SyncVisual();
         }
 
@@ -694,6 +722,10 @@ namespace CityHorizon
             float compSum = 0f;
             int compCount = 0;
 
+            // Tire-effect telemetry is refreshed by each sub-step; the last sub-step of the frame
+            // therefore leaves the current grounded/slip state for the renderer.
+            for (int i = 0; i < 4; i++) { m_wheelGrounded[i] = false; m_wheelSlip[i] = 0f; }
+
             for (int i = 0; i < 4; i++)
             {
                 bool front = Spec.IsFront[i];
@@ -720,6 +752,7 @@ namespace CityHorizon
                 if (comp <= 0f)
                     continue;
 
+                m_wheelGrounded[i] = true;
                 compSum += Mathf.Min(comp, travel);
                 compCount++;
 
@@ -789,6 +822,24 @@ namespace CityHorizon
                 float latCurve;
                 if (ax <= 1f) latCurve = ax * (2f - ax);
                 else latCurve = 1f - 0.16f * (1f - Mathf.Exp(-(ax - 1f) * 0.9f));
+
+                // ---- Tire-effect intensity: lateral slide (drifting) or locked rear wheels under handbrake ----
+                // Straight-line braking and standing burnouts intentionally do not trigger marks/smoke.
+                // Realistic gates: visible rubber marks need a proper drift angle at speed, or a
+                // handbrake-locked rear axle while the car is still moving at a meaningful speed.
+                float slideK = 0f;
+                float absLat = Mathf.Abs(vLat);
+                float absAng = Mathf.Abs(alpha);
+                if (speed > 5.5f && absLat > 1.9f && absAng > 0.21f)
+                {
+                    float latK = Mathf.Clamp01((absLat - 1.9f) / 3.4f);
+                    float angK = Mathf.Clamp01((absAng - 0.21f) / 0.28f);
+                    slideK = latK * (0.55f + 0.45f * angK);
+                }
+                float lockK = 0f;
+                if (handbrake && !front)
+                    lockK = Mathf.Clamp01((speed - 3.0f) / 5.0f);
+                m_wheelSlip[i] = Mathf.Clamp01(Mathf.Max(slideK, lockK));
 
                 float FzCap = mu * Fz;
                 float Fy = -Mathf.Sign(alpha) * FzCap * Mathf.Clamp01(latCurve);

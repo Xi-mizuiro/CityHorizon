@@ -7,6 +7,8 @@ A first-person driving mod that lives entirely outside the vanilla simulation. Y
 FEATURES / 功能
 • Custom 240 Hz four-wheel physics: independent suspension, tire grip and slip, drifts, automatic D/R gearbox, handbrake, ABS/TC/ESC. Wheels spin around their fitted hub centre with speed and compress with their suspension.
   自研四轮物理：四轮独立悬挂、轮胎抓地与滑移、可漂移、自动挡 D/R、手刹、ABS/TC/ESC；车轮绕实测轮毂圆心随车速自转、随悬挂压缩回弹。
+• Tire skid marks & light tire smoke: drifting side-slip and handbrake-locked rear wheels leave soft-edged marks that hug the real ground surface, stay visible after you leave the car and fade out over ~42 s (oldest overwritten when full). Grass and terrain also take marks, slightly fainter. Randomized irregular puffs of white smoke peel off sliding tires. Toggle marks/smoke and tune mark strength in F10 → Camera → Tire Effects.
+  轮胎刹车印与少量轮胎白烟：侧滑漂移和手刹锁后轮会在地面留下柔边轮胎印，贴合真实地面、下车后仍留在原处并约 42 秒渐隐（环形缓冲满了顶掉最旧的印）；草地和地形也会留痕但略淡，白烟使用随机不规则烟团。可在 F10「视角相机」→「轮胎特效」分别开关轮胎印与白烟并调节轮胎印浓度。
 • 42 vanilla road vehicles to summon from the garage (F9), with Chinese vehicle names in the list and search. Click "Place", then pick the spawn spot accurately with the mouse: a translucent preview and heading arrow follow the cursor, roads snap to lane centres, terrain drops exactly where you point, water/buildings turn red and refuse confirmation, Q/E rotate the heading, LMB confirms and Esc/right-click cancels.
   F9 座驾库提供 42 辆原版道路载具（列表与搜索均为中文车型名）。点击「选择位置」后用鼠标精确选点：半透明车模与朝向箭头跟随指针，道路自动吸附车道中心，地面精确落点，任何深度的水面（含浅水、高出海平面的湖泊/河流，并采样整车轮廓）/建筑变红禁止确认，Q/E 转车头，左键确认、Esc/右键取消。
 • Procedural cockpit auto-fitted to vehicle size, steering wheel that turns with input, live speed/RPM gauges.

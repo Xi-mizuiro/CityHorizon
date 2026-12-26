@@ -4,7 +4,7 @@
 
 **在《城市：天际线 1》里，开你自己的车。**
 
-[![Version](https://img.shields.io/badge/version-0.8.3%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.9.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -19,7 +19,7 @@ City Horizon 是《城市：天际线 1》的第一人称物理自由驾驶 Mod�
 
 ## ✨ 30 秒看懂
 
-- 🚗 **真·第一人称驾驶**：自研四轮物理，约 240Hz 子步，四轮独立悬挂、轮胎抓地与滑移、自动挡 D/R、手刹、ABS/TC/ESC——能漂移，也能随时拐离车道。
+- 🚗 **真·第一人称驾驶**：自研四轮物理，约 240Hz 子步，四轮独立悬挂、轮胎抓地与滑移、自动挡 D/R、手刹、ABS/TC/ESC——能漂移，也能随时拐离车道；漂移和手刹会留下逐渐淡出的轮胎印与少量轮胎白烟。
 - 🪄 **鼠标召唤专属座驾**：`F9` 座驾库里 42 辆原版车任选，半透明车模 + 朝向箭头跟随指针；指道路自动吸车道，指地面精确落点，水面和建筑变红拒绝放置。
 - 🗺️ **城市地图与导航**：按 `N` 打开按你城市实时生成的深色底图，点任意道路设目的地；A* 按真实车道方向带路，偏航自动重算，左下角小地图全程陪跑。
 - 🛣️ **3D 路面引导线**：天蓝色柔光带贴着行车道中心向前铺开，流动箭头一路指向终点；临近转向整条带渐变琥珀色，终点以柔和脉冲光环标记。`F10` → 导航与地图可单独开关并调长度、亮度。
@@ -67,6 +67,7 @@ City Horizon 是《城市：天际线 1》的第一人称物理自由驾驶 Mod�
 - 不使用 Unity `Rigidbody` / `WheelCollider`：`Update` 读取输入后以约 240Hz 子步推进自研四轮模型——四轮独立悬挂、轮胎侧偏与滑移、抓地、动力分配、自动挡、手刹和随车型适配的发动机曲线。
 - 默认偏拟真但不劝退：可以漂移，也可以脱离车道自由行驶；支持 ABS / TC / ESC 与下压力调节。
 - 车轮动画：从原版车模拆出四个车轮独立绘制，绕实测轮毂圆心自转（不再偏心抖动），前轮随转向偏转，各轮随悬挂行程压缩回弹，车身随之起伏。
+- 轮胎特效：只有侧滑漂移或手刹锁住后轮时才留印并冒少量白烟；轮胎印贴在真实地面高度上，会被车身与建筑正常遮挡，约 42 秒后渐隐消失（环形缓冲满了顶掉最旧的印），草地与地形上也留痕但略淡。可在 `F10` → 视角相机 → 轮胎特效 分别开关轮胎印和白烟，并调节轮胎印浓度（20%–100%）。
 
 </details>
 

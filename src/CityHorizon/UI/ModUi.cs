@@ -1901,6 +1901,22 @@ namespace CityHorizon
                         I18n.T("档位切换动画（升挡下滑淡入，降挡上滑淡入）", "Gear changes: slide + fade (down on upshift, up on downshift)"));
                     if (newGearAnim != oldGearAnim) { s.GearNumberAnim = newGearAnim; s.Dirty = true; }
                     y += 34f;
+                    y += 10f;
+                    y = Section(y, I18n.T("轮胎特效", "Tire Effects"));
+                    bool oldSkid = s.SkidMarksEnabled;
+                    bool newSkid = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.SkidMarksEnabled,
+                        I18n.T("漂移与手刹时在地面留下轮胎刹车印", "Leave tire skid marks when drifting or handbraking"));
+                    if (newSkid != oldSkid) { s.SkidMarksEnabled = newSkid; s.Dirty = true; }
+                    y += 34f;
+                    if (s.SkidMarksEnabled)
+                    {
+                        Slider(rowW, ref y, I18n.T("轮胎印浓度", "Tire mark strength"), I18n.T("20% 清淡 · 70% 标准 · 100% 浓黑", "20% subtle · 70% standard · 100% bold"), ref s.SkidMarkStrength, 20f, 100f, "0", "%", s);
+                    }
+                    bool oldSmoke = s.TireSmokeEnabled;
+                    bool newSmoke = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.TireSmokeEnabled,
+                        I18n.T("漂移与手刹时冒少量轮胎白烟", "A light puff of white tire smoke while drifting or handbraking"));
+                    if (newSmoke != oldSmoke) { s.TireSmokeEnabled = newSmoke; s.Dirty = true; }
+                    y += 34f;
                 }
                 else if (m_tabIndex == 4)
                 {
