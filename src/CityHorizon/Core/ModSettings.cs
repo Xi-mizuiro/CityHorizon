@@ -10,8 +10,12 @@ namespace CityHorizon
     public class ModSettings
     {
         // ---- General / collision ----
-        public bool CollisionEnabled = true;
-        public bool CollidePedestrians = true;
+        public bool CollisionEnabled = true;      // master switch (X in game)
+        public bool CollideBuildings = true;      // default ON
+        public bool CollideVehicles = false;      // default OFF
+        public bool CollidePedestrians = false;   // default OFF
+        // Bumped when the collision sub-switch defaults change so old XML configs migrate once.
+        public int CollisionDefaultsVersion = 0;
 
         // ---- Driving / input ----
         public float SteeringSensitivity = 1.0f;
@@ -82,6 +86,12 @@ namespace CityHorizon
         // ---- Misc ----
         public int Language = 0; // 0 auto, 1 中文, 2 English
         public int LastVehicle = -1;
+        // Standalone launcher button position (negative = default: Esc column on the right).
+        public float LauncherX = -1f;
+        public float LauncherY = -1f;
+        // Fold the launcher button into the Unified UI panel when UnifiedUILib is present.
+        // Off by default: use the native right-hand Esc-column button like FPSCamera / IOperateIt.
+        public bool LauncherFoldUui = false;
 
         [XmlIgnore]
         public bool Dirty;
@@ -120,6 +130,7 @@ namespace CityHorizon
         private static ModSettings LoadOrDefault()
         {
             ModSettings s = null;
+            bool loaded = false;
             try
             {
                 string path = SettingsPath;
@@ -130,18 +141,34 @@ namespace CityHorizon
                         XmlSerializer ser = new XmlSerializer(typeof(ModSettings));
                         s = (ModSettings)ser.Deserialize(fs);
                     }
+                    loaded = true;
                 }
             }
             catch (Exception e)
             {
                 CHLog.Warn("Could not load settings, using defaults: " + e.Message);
                 s = null;
+                loaded = false;
             }
 
             if (s == null)
                 s = new ModSettings();
 
             s.Sanitize();
+            if (!loaded)
+            {
+                s.CollisionDefaultsVersion = 2;
+            }
+            else if (s.CollisionDefaultsVersion < 2)
+            {
+                // One-time migration to the split collision switches: buildings ON, vehicles OFF, pedestrians OFF.
+                s.CollisionDefaultsVersion = 2;
+                s.CollideBuildings = true;
+                s.CollideVehicles = false;
+                s.CollidePedestrians = false;
+                s.Dirty = true;
+                CHLog.Info("Migrated collision switches to split defaults (buildings ON, vehicles OFF, pedestrians OFF).");
+            }
             return s;
         }
 
@@ -191,6 +218,8 @@ namespace CityHorizon
             GuidelineRange = Clamp(GuidelineRange, 45f, 120f, 80f);
             GuidelineBrightness = Clamp(GuidelineBrightness, 35f, 100f, 85f);
             if (Language < 0 || Language > 2) Language = 0;
+            if (float.IsNaN(LauncherX) || float.IsInfinity(LauncherX) || LauncherX < 0f) LauncherX = -1f;
+            if (float.IsNaN(LauncherY) || float.IsInfinity(LauncherY) || LauncherY < 0f) LauncherY = -1f;
         }
 
         private static float Clamp(float v, float min, float max, float fallback)
@@ -227,7 +256,10 @@ namespace CityHorizon
         {
             ModSettings d = new ModSettings();
             CollisionEnabled = d.CollisionEnabled;
+            CollideBuildings = d.CollideBuildings;
+            CollideVehicles = d.CollideVehicles;
             CollidePedestrians = d.CollidePedestrians;
+            CollisionDefaultsVersion = 2;
             SteeringSensitivity = d.SteeringSensitivity;
             SteeringMaxAngle = d.SteeringMaxAngle;
             SteeringSpeedFactor = d.SteeringSpeedFactor;

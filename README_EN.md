@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.6.5%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.7.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -27,7 +27,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 - 🛣️ **3D road guide**: a soft sky-blue light ribbon runs down the centre of your driving lane with flowing chevrons pointing to the destination; it shifts to amber as a turn approaches, and a gentle pulsing halo marks the arrival point. Toggle it on its own and tune its length and brightness in `F10` → Navigation & Map.
 - 🎥 **Ten camera views**: Cockpit, Hood, Bumper, Chase, Roof, Close Chase, Drone, Side, Wheel and Orbit. Ground clamping and boom sweeps keep the camera out of terrain, driving under overpasses never lifts it by mistake, and street lights stay stable at night.
 - ⌨️ **Everything rebindable**: `WASD`, handbrake, views and `N` can all be rebound on `F10` → Keys, with conflict detection and one-click defaults. Keys shared with the base game (`Space`, `Esc`, …) are taken over while driving and handed back on exit.
-- 🎨 **Vanilla-flavoured interface**: the `F9` garage, six-page `F10` settings panel and driving HUD are all redesigned — charcoal-blue translucent panels with vanilla steel-blue accents, available in Chinese and English. Speed and gear readouts roll per digit with smooth vertical slide/fade transitions (71 → 72 only rolls the ones digit; carries roll the whole number), toggleable separately in `F10` → Camera → HUD Motion.
+- 🎨 **Vanilla-flavoured interface**: the `F9` garage, six-page `F10` settings panel and driving HUD are all redesigned — charcoal-blue translucent panels with vanilla steel-blue accents, available in Chinese and English. While idle, a draggable round entry button matching the native mod buttons sits in the right-hand Esc column (turns white with a dark glyph on hover), with an option to fold it into the Unified UI panel; speed and gear readouts roll per digit with smooth vertical slide/fade transitions, toggleable separately in `F10` → Camera → HUD Motion.
 
 ## 🚀 Quick start
 
@@ -109,7 +109,8 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 <details>
 <summary><b>🎨 Interface, keys & settings</b></summary>
 
-- Every screen rebuilt: `F9` garage, `F10` settings, driving HUD, placement card, toasts and idle hint — charcoal-blue translucent panels with vanilla steel-blue / sky-blue accents and soft shadows; settings use a vertical icon rail plus a content card, the garage adds colour-coded class badges, and sliders, toggles, keycaps and value pills are custom rounded controls.
+- Every screen rebuilt: `F9` garage, `F10` settings, driving HUD, placement card, toasts and the idle entry button — charcoal-blue translucent panels with vanilla steel-blue / sky-blue accents and soft shadows; settings use a vertical icon rail plus a content card, the garage adds colour-coded class badges and a Driving Settings shortcut button, and the settings footer offers a Vehicle Garage shortcut; sliders, toggles, keycaps and value pills are custom rounded controls.
+- The idle entry button defaults to the right-hand native mod button column below `Esc`, automatically avoiding buttons already there, and can be dragged freely with its position remembered. With "Fold launcher button into the Unified UI panel" enabled, it registers into the UUI panel when UnifiedUILib is present and collapses with the panel; otherwise it falls back to the standalone button automatically. Toggling applies live.
 - Every driving key is rebindable on `F10` → Keys with conflict detection (names the owner and rejects) and one-click defaults; XInput gamepad auto-detection works alongside keyboard and mouse.
 - `Esc` always peels one layer: cancel rebinding → close the open panel/map → exit driving — it never drags the vanilla pause menu along. `F7` still opens the vanilla Debug Output window.
 - `F10` has six pages: Driving, Physics & Grip, Camera, Keys, General & Collision, Navigation & Map. Changes apply live and auto-save to `CityHorizon.xml`; "Reset to defaults" asks for confirmation; while a panel is open the mouse wheel only scrolls its list and never zooms the camera behind it.
@@ -120,7 +121,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 <details>
 <summary><b>💥 Collision & simulation isolation</b></summary>
 
-- Collision is ON by default (`X` in game): buildings, other vehicles and pedestrians block your car, with a separate pedestrian toggle; turned OFF, everything is pass-through.
+- Collision is ON by default (`X` toggles the master switch): buildings, vehicles and pedestrians each have an independent toggle, and by default only buildings block the car (vehicles and pedestrians are OFF unless enabled in settings).
 - Collision is purely geometric — it never pushes, damages or reroutes any AI vehicle or pedestrian, and never triggers complaints, deaths or logistics changes. Vanilla AI cannot see your car, so an AI vehicle approaching from behind passes through you.
 
 </details>

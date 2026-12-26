@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 
 namespace CityHorizon
@@ -27,7 +28,7 @@ namespace CityHorizon
         public float PlaceYawOffset;
     }
 
-    /// <summary>IMGUI front-end: garage panel (F9), settings panel (F10), driving HUD, toasts and idle hint.</summary>
+    /// <summary>IMGUI front-end: garage panel (F9), settings panel (F10), driving HUD, toasts and idle entry button.</summary>
     public partial class ModUi
     {
         public bool GarageOpen;
@@ -104,22 +105,23 @@ namespace CityHorizon
         private Texture2D m_texDim, m_texWhite, m_texHairline, m_texSoftHairline, m_texAccent, m_texDot;
         private Texture2D m_iconAll, m_iconCar, m_iconVan, m_iconBus, m_iconTruck, m_iconOther;
         private Texture2D m_iconSearch, m_iconCheck;
+        private Texture2D m_iconBtnSettings, m_iconBtnGarage;
 
         // Box / panel styles
         private GUIStyle m_boxWindow, m_boxShadow, m_boxDeep, m_boxHud;
         private GUIStyle m_boxRowHover, m_boxRowSel, m_boxTrack, m_boxChip;
-        private GUIStyle m_boxToggle, m_boxToggleOn, m_boxKeyChip;
+        private GUIStyle m_boxToggle, m_boxToggleOn;
 
         // Controls
         private GUIStyle m_btn, m_btnSmall, m_btnAccent, m_btnAccentSmall, m_btnOutlineSmall, m_btnClose, m_btnDanger;
-        private GUIStyle m_btnGhost, m_btnText, m_btnKey, m_btnKeyCapture, m_btnGhostHit;
+        private GUIStyle m_btnGhost, m_btnText, m_btnKey, m_btnKeyCapture, m_btnGhostHit, m_btnLabel;
         private GUIStyle m_searchField, m_toggleLabel;
         private Texture2D m_texSliderKnob;
 
         // Text
         private GUIStyle m_brand, m_stripBrand, m_title, m_subtitle, m_section, m_tab, m_tabActive, m_ver;
         private GUIStyle m_lbl, m_lblDim, m_lblSmall, m_lblTiny, m_center, m_centerTiny;
-        private GUIStyle m_rowName, m_rowNameSel, m_rowSub, m_valueText, m_keyLabel;
+        private GUIStyle m_rowName, m_rowNameSel, m_rowSub, m_valueText;
         private GUIStyle m_hint, m_hintWrap, m_noteWrap, m_noteSmall;
         private GUIStyle m_speed, m_speedDigit, m_unit, m_gearLabel, m_gear, m_gearDigit, m_gearPrefix, m_rpmText, m_statusTxt, m_toastStyle;
         private GUIStyle m_searchPlaceholder, m_placeTitle, m_placeStatus, m_placeYaw, m_stripHint;
@@ -271,7 +273,6 @@ namespace CityHorizon
             m_boxTrack = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.12f), new Color(1f, 1f, 1f, 0.12f), clear, 0, 2), 6);
             m_boxToggle = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.04f), new Color(1f, 1f, 1f, 0.04f), new Color(1f, 1f, 1f, 0.20f), 1, 4), 6);
             m_boxToggleOn = BoxStyle(RoundTex(accent, accent, clear, 0, 4), 6);
-            m_boxKeyChip = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.075f), new Color(1f, 1f, 1f, 0.075f), new Color(1f, 1f, 1f, 0.12f), 1, 4), 6);
 
             // Buttons — flat small-radius fills
             Texture2D btnN = RoundTex(new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.10f), 1, 4);
@@ -308,6 +309,9 @@ namespace CityHorizon
             m_btnClose.padding = new RectOffset(0, 0, 0, 1);
             m_btnKey = MakeButton(keyN, keyH, btnA, 12, textMain, TextAnchor.MiddleCenter, true);
             m_btnKeyCapture = MakeButton(keyCap, keyCap, keyCap, 12, new Color(1f, 0.91f, 0.72f, 1f), TextAnchor.MiddleCenter, true);
+            // Text style for icon+label secondary buttons (matches m_btn text colour).
+            m_btnLabel = BaseLabel(13, new Color(0.839f, 0.882f, 0.910f, 1f));
+            m_btnLabel.alignment = TextAnchor.MiddleLeft;
             m_btnGhostHit = new GUIStyle();
             m_btnGhostHit.normal.background = null;
             m_btnGhostHit.hover.background = null;
@@ -372,9 +376,6 @@ namespace CityHorizon
             m_rowSub = BaseLabel(12, new Color(0.471f, 0.549f, 0.600f, 1f));
             m_valueText = NumLabel(12, new Color(0.745f, 0.812f, 0.855f, 1f));
             m_valueText.alignment = TextAnchor.MiddleRight;
-            m_keyLabel = BaseLabel(11, new Color(0.882f, 0.925f, 0.945f, 1f));
-            m_keyLabel.alignment = TextAnchor.MiddleCenter;
-            m_keyLabel.fontStyle = FontStyle.Bold;
 
             m_hint = BaseLabel(11, new Color(0.416f, 0.490f, 0.537f, 1f));
             m_hintWrap = BaseLabel(11, new Color(0.416f, 0.490f, 0.537f, 1f));
@@ -482,7 +483,49 @@ namespace CityHorizon
                 float b = SdSeg(x, y, -1.0f, 3.5f, 4.5f, -3.4f, 2.2f);
                 return Mathf.Min(a, b);
             });
+            m_iconBtnSettings = LoadUiIcon("cityhorizon_settings_80");
+            m_iconBtnGarage = LoadUiIcon("cityhorizon_garage_80");
             EnsureMapInit();
+        }
+
+        private static Texture2D LoadUiIcon(string name)
+        {
+            try
+            {
+                using (Stream stream = typeof(ModUi).Assembly.GetManifestResourceStream("CityHorizon.UiIcons." + name + ".png"))
+                {
+                    if (stream == null)
+                    {
+                        CHLog.Warn("UI icon missing: " + name);
+                        return null;
+                    }
+                    byte[] data = new byte[stream.Length];
+                    int read = 0;
+                    while (read < data.Length)
+                    {
+                        int n = stream.Read(data, read, data.Length - read);
+                        if (n <= 0) break;
+                        read += n;
+                    }
+                    Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                    tex.hideFlags = HideFlags.HideAndDontSave;
+                    tex.name = "CHUiIcon_" + name;
+                    if (!tex.LoadImage(data))
+                    {
+                        CHLog.Warn("UI icon decode failed: " + name);
+                        UnityEngine.Object.Destroy(tex);
+                        return null;
+                    }
+                    tex.wrapMode = TextureWrapMode.Clamp;
+                    tex.filterMode = FilterMode.Bilinear;
+                    return tex;
+                }
+            }
+            catch (Exception e)
+            {
+                CHLog.Warn("UI icon load failed: " + name + " — " + e.Message);
+                return null;
+            }
         }
 
         private void DrawDot(float x, float y, float size, Color c)
@@ -846,7 +889,7 @@ namespace CityHorizon
                     else if (SettingsOpen) DrawSettings(s);
                     else if (hud != null && hud.Driving) DrawHud(s, hud);
                     else if (hud != null && hud.Placing) DrawPlacementHint(s, hud);
-                    else DrawIdleHint(s);
+                    // Idle entry is a native UGUI button (LauncherButton) so it can be dragged / docked in UUI.
                     DrawToast(); // drawn last so notifications stay readable above any open panel
                 }
                 finally
@@ -879,46 +922,32 @@ namespace CityHorizon
             GUI.color = old;
         }
 
-        private void DrawKeycap(Rect r, string label)
+        // Secondary footer buttons with the supplied Material Symbols icon to the left of the label.
+        private float IconButtonWidth(string label, Texture2D icon, GUIStyle buttonStyle)
         {
-            GUI.Box(r, GUIContent.none, m_boxKeyChip);
-            GUI.Label(r, label, m_keyLabel);
+            float w = buttonStyle.CalcSize(new GUIContent(label)).x + 28f;
+            if (icon != null) w += 24f;
+            return w;
         }
 
-        private void DrawIdleHint(ModSettings s)
+        private bool DrawIconButton(Rect r, Texture2D icon, string label, GUIStyle buttonStyle)
         {
-            string k1 = GameKeys.Display(GameKeys.Get(s, GameAction.Garage));
-            string k2 = GameKeys.Display(GameKeys.Get(s, GameAction.Settings));
-            string k3 = GameKeys.Display(GameKeys.Get(s, GameAction.Map));
-            string t1 = I18n.T("召唤座驾", "Vehicle Garage");
-            string t2 = I18n.T("驾驶设置", "Driving Settings");
-            string t3 = I18n.T("城市地图", "City Map");
-            float kw1 = Mathf.Max(30f, m_keyLabel.CalcSize(new GUIContent(k1)).x + 16f);
-            float kw2 = Mathf.Max(30f, m_keyLabel.CalcSize(new GUIContent(k2)).x + 16f);
-            float kw3 = Mathf.Max(30f, m_keyLabel.CalcSize(new GUIContent(k3)).x + 16f);
-            float tw1 = m_lblSmall.CalcSize(new GUIContent(t1)).x;
-            float tw2 = m_lblSmall.CalcSize(new GUIContent(t2)).x;
-            float tw3 = m_lblSmall.CalcSize(new GUIContent(t3)).x;
-            float w = 14f + kw1 + 8f + tw1 + 16f + 1f + 16f + kw2 + 8f + tw2 + 16f + 1f + 16f + kw3 + 8f + tw3 + 14f;
-            Rect r = new Rect(Mathf.Max(10f, (m_vw - w) * 0.5f), m_vh - 16f - 34f, w, 34f);
-            GUI.Box(new Rect(r.x - 8f, r.y - 4f, w + 16f, r.height + 14f), GUIContent.none, m_boxShadow);
-            GUI.Box(r, GUIContent.none, m_boxHud);
-            float x = r.x + 14f;
-            DrawKeycap(new Rect(x, r.y + 6f, kw1, 22f), k1);
-            x += kw1 + 8f;
-            GUI.Label(new Rect(x, r.y, tw1, r.height), t1, m_lblSmall);
-            x += tw1 + 16f;
-            GUI.DrawTexture(new Rect(x, r.y + 10f, 1f, r.height - 20f), m_texHairline);
-            x += 1f + 16f;
-            DrawKeycap(new Rect(x, r.y + 6f, kw2, 22f), k2);
-            x += kw2 + 8f;
-            GUI.Label(new Rect(x, r.y, tw2, r.height), t2, m_lblSmall);
-            x += tw2 + 16f;
-            GUI.DrawTexture(new Rect(x, r.y + 10f, 1f, r.height - 20f), m_texHairline);
-            x += 1f + 16f;
-            DrawKeycap(new Rect(x, r.y + 6f, kw3, 22f), k3);
-            x += kw3 + 8f;
-            GUI.Label(new Rect(x, r.y, tw3, r.height), t3, m_lblSmall);
+            bool clicked = GUI.Button(r, GUIContent.none, buttonStyle);
+            const float iconSize = 18f;
+            const float gap = 6f;
+            float lw = m_btnLabel.CalcSize(new GUIContent(label)).x;
+            float cw = (icon != null ? iconSize + gap : 0f) + lw;
+            float x = r.x + (r.width - cw) * 0.5f;
+            if (icon != null)
+            {
+                Color old = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, 0.94f);
+                GUI.DrawTexture(new Rect(x, r.y + (r.height - iconSize) * 0.5f, iconSize, iconSize), icon, ScaleMode.ScaleToFit, true);
+                GUI.color = old;
+                x += iconSize + gap;
+            }
+            GUI.Label(new Rect(x, r.y, lw + 2f, r.height), label, m_btnLabel);
+            return clicked;
         }
 
         // ------------------------------------------------------------ Spawn placement overlay
@@ -1536,12 +1565,23 @@ namespace CityHorizon
             GUI.color = Color.white;
             GUI.DrawTexture(new Rect(ix0, fy, iw, 1f), m_texHairline);
             GUI.color = fc;
+            float by = fy + 11f;
             string gKey = GameKeys.Display(GameKeys.Get(s, GameAction.Garage));
-            GUI.Label(new Rect(ix0, fy, iw - 160f, 54f),
-                I18n.T(gKey + " / Esc 关闭车库", gKey + " or Esc closes the garage"), m_lblTiny);
             string closeLabel = I18n.T("关闭 (" + gKey + ")", "Close (" + gKey + ")");
             float closeW = Mathf.Max(104f, m_btn.CalcSize(new GUIContent(closeLabel)).x + 26f);
-            if (GUI.Button(new Rect(ix1 - closeW, fy + 11f, closeW, 32f), closeLabel, m_btn))
+            float closeX = ix1 - closeW;
+            string sKey = GameKeys.Display(GameKeys.Get(s, GameAction.Settings));
+            string settingsLabel = I18n.T("驾驶设置 (" + sKey + ")", "Driving Settings (" + sKey + ")");
+            float settingsW = Mathf.Max(140f, IconButtonWidth(settingsLabel, m_iconBtnSettings, m_btn));
+            float settingsX = closeX - 8f - settingsW;
+            GUI.Label(new Rect(ix0, fy, Mathf.Max(80f, settingsX - 16f - ix0), 54f),
+                I18n.T(gKey + " / Esc 关闭车库", gKey + " or Esc closes the garage"), m_lblTiny);
+            if (DrawIconButton(new Rect(settingsX, by, settingsW, 32f), m_iconBtnSettings, settingsLabel, m_btn))
+            {
+                OpenSettings();
+                return;
+            }
+            if (GUI.Button(new Rect(closeX, by, closeW, 32f), closeLabel, m_btn))
             {
                 CloseGarage();
             }
@@ -1719,15 +1759,33 @@ namespace CityHorizon
                 }
                 else if (m_tabIndex == 4)
                 {
+                    y = Section(y, I18n.T("入口按钮", "Launcher Button"));
+                    bool oldFoldUui = s.LauncherFoldUui;
+                    bool newFoldUui = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.LauncherFoldUui,
+                        I18n.T("折叠进 Unified UI 面板（关闭则使用右上角独立按钮）", "Fold launcher button into the Unified UI panel (off: standalone button in the Esc column)"));
+                    if (newFoldUui != oldFoldUui) { s.LauncherFoldUui = newFoldUui; s.Dirty = true; }
+                    y += 34f;
+                    string launcherNote = I18n.T("开启后：检测到 Unified UI 库时，入口按钮会进入 UUI 面板并随面板收起；未检测到则自动继续使用右上角独立按钮。关闭后始终使用右上角 Esc 列的独立按钮。切换立即生效。",
+                            "On: the entry button folds into the Unified UI panel when UnifiedUILib is present; if no library is found it falls back to the standalone Esc-column button. Off: always use the standalone button. Changes apply immediately.");
+                    float launcherNoteH = Mathf.Max(20f, m_noteSmall.CalcHeight(new GUIContent(launcherNote), rowW - 26f));
+                    GUI.Label(new Rect(14f, y, rowW - 26f, launcherNoteH + 2f), launcherNote, m_noteSmall);
+                    y += launcherNoteH + 14f;
+
                     y = Section(y, I18n.T("碰撞（只挡玩家车，不改变原版模拟）", "Collision (blocks only your car; vanilla sim untouched)"));
-                    bool col = CheckBox(new Rect(12f, y + 4f, rowW - 12f, 28f), s.CollisionEnabled, I18n.T("总开关：开启后建筑/车辆/行人会挡住座驾（默认开，游戏内 X 切换）", "Master switch: buildings/vehicles/pedestrians block your car (default ON, press X in game)"));
+                    bool col = CheckBox(new Rect(12f, y + 4f, rowW - 12f, 28f), s.CollisionEnabled, I18n.T("总开关：开启后按下方分类阻挡座驾（默认开，游戏内 X 切换）", "Master switch: apply the block types below (default ON, press X in game)"));
                     if (col != s.CollisionEnabled) { s.CollisionEnabled = col; s.Dirty = true; }
                     y += 36f;
-                    bool ped = CheckBox(new Rect(32f, y + 4f, rowW - 32f, 28f), s.CollidePedestrians, I18n.T("行人也会阻挡座驾（关闭后可从行人身上穿过）", "Pedestrians block the car too"));
+                    bool bld = CheckBox(new Rect(32f, y + 4f, rowW - 32f, 28f), s.CollideBuildings, I18n.T("建筑物阻挡座驾（默认开）", "Buildings block the car (default ON)"));
+                    if (bld != s.CollideBuildings) { s.CollideBuildings = bld; s.Dirty = true; }
+                    y += 34f;
+                    bool veh = CheckBox(new Rect(32f, y + 4f, rowW - 32f, 28f), s.CollideVehicles, I18n.T("车辆阻挡座驾（默认关）", "Vehicles block the car (default OFF)"));
+                    if (veh != s.CollideVehicles) { s.CollideVehicles = veh; s.Dirty = true; }
+                    y += 34f;
+                    bool ped = CheckBox(new Rect(32f, y + 4f, rowW - 32f, 28f), s.CollidePedestrians, I18n.T("行人阻挡座驾（默认关）", "Pedestrians block the car (default OFF)"));
                     if (ped != s.CollidePedestrians) { s.CollidePedestrians = ped; s.Dirty = true; }
                     y += 34f;
-                    string colNote = I18n.T("说明：碰撞只是几何阻挡，不会推动/损坏对方，也不会触发投诉、死亡或物流变化。座驾不会注册进原版交通。",
-                            "Note: collision is purely geometric. It never pushes or damages others and never triggers complaints, deaths or logistics changes.");
+                    string colNote = I18n.T("说明：总开关开启时，上面三类分别生效，默认只挡建筑物。碰撞只是几何阻挡，不会推动/损坏对方，也不会触发投诉、死亡或物流变化。座驾不会注册进原版交通。",
+                            "Note: the three types above apply independently while the master switch is on; by default only buildings block the car. Collision is purely geometric and never pushes or damages others or triggers complaints, deaths or logistics changes.");
                     float colNoteH = Mathf.Max(20f, m_noteSmall.CalcHeight(new GUIContent(colNote), rowW - 26f));
                     GUI.Label(new Rect(14f, y, rowW - 26f, colNoteH + 2f), colNote, m_noteSmall);
                     y += colNoteH + 14f;
@@ -1833,23 +1891,34 @@ namespace CityHorizon
             GUI.color = Color.white;
             GUI.DrawTexture(new Rect(ix0, fy, iw, 1f), m_texHairline);
             GUI.color = fc;
-            GUI.Label(new Rect(ix0, fy, iw - 250f, 54f),
-                I18n.T("修改即时生效，关闭面板时自动保存到 CityHorizon.xml", "Changes apply live and save to CityHorizon.xml when closed"), m_lblTiny);
+            float by = fy + 11f;
             string closeLabel = I18n.T("保存并关闭 (" + GameKeys.Display(GameKeys.Get(s, GameAction.Settings)) + ")", "Save & Close (" + GameKeys.Display(GameKeys.Get(s, GameAction.Settings)) + ")");
             float closeW = Mathf.Max(152f, m_btnAccent.CalcSize(new GUIContent(closeLabel)).x + 28f);
             float closeX = ix1 - closeW;
-            float by = fy + 11f;
+            string gKey = GameKeys.Display(GameKeys.Get(s, GameAction.Garage));
+            string garageLabel = I18n.T("座驾车库 (" + gKey + ")", "Vehicle Garage (" + gKey + ")");
+            float garageW = Mathf.Max(136f, IconButtonWidth(garageLabel, m_iconBtnGarage, m_btn));
+            float saveX = closeX - 10f - 68f;
+            float garageX = saveX - 8f - garageW;
+            GUI.Label(new Rect(ix0, fy, Mathf.Max(80f, garageX - 16f - ix0), 54f),
+                I18n.T("修改即时生效，关闭面板时自动保存到 CityHorizon.xml", "Changes apply live and save to CityHorizon.xml when closed"), m_lblTiny);
             if (GUI.Button(new Rect(closeX, by, closeW, 32f), closeLabel, m_btnAccent))
             {
                 SaveAndNotify(s);
                 CloseSettings();
                 return;
             }
-            if (GUI.Button(new Rect(closeX - 10f - 68f, by, 68f, 32f), I18n.T("保存", "Save"), m_btnGhost))
+            if (GUI.Button(new Rect(saveX, by, 68f, 32f), I18n.T("保存", "Save"), m_btnGhost))
             {
                 s.Dirty = true;
                 s.Save();
                 SetToast(I18n.T("设置已保存", "Settings saved"), 1.6f);
+            }
+            if (DrawIconButton(new Rect(garageX, by, garageW, 32f), m_iconBtnGarage, garageLabel, m_btn))
+            {
+                SaveAndNotify(s);
+                OpenGarage();
+                return;
             }
         }
 

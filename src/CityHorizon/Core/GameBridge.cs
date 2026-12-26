@@ -1562,7 +1562,7 @@ namespace CityHorizon
         public static void ScanObstacles(PlayerVehicle v, ModSettings s, ObstacleScan scan, float dt)
         {
             if (v == null || s == null || scan == null) return;
-            scan.Enabled = s.CollisionEnabled;
+            scan.Enabled = s.CollisionEnabled && (s.CollideBuildings || s.CollideVehicles || s.CollidePedestrians);
             scan.Generation++;
             if (!scan.Enabled)
             {
@@ -1637,18 +1637,39 @@ namespace CityHorizon
             input.m_netService = NoneService();
             input.m_netService2 = NoneService();
 
-            // Buildings (all services / layers)
-            input.m_buildingService = AllLayersService();
-            input.m_ignoreBuildingFlags = Building.Flags.Deleted;
+            // Buildings (optional, default ON): all services / layers
+            if (s.CollideBuildings)
+            {
+                input.m_buildingService = AllLayersService();
+                input.m_ignoreBuildingFlags = Building.Flags.Deleted;
+            }
+            else
+            {
+                // ToolBase skips BuildingManager.RayCast entirely when every flag is ignored.
+                input.m_ignoreBuildingFlags = Building.Flags.All;
+            }
 
-            // Vehicles + parked vehicles
-            input.m_ignoreVehicleFlags = Vehicle.Flags.Deleted | Vehicle.Flags.Underground | Vehicle.Flags.InsideBuilding;
-            input.m_ignoreParkedVehicleFlags = VehicleParked.Flags.Deleted;
+            // Vehicles + parked vehicles (optional, default OFF)
+            if (s.CollideVehicles)
+            {
+                input.m_ignoreVehicleFlags = Vehicle.Flags.Deleted | Vehicle.Flags.Underground | Vehicle.Flags.InsideBuilding;
+                input.m_ignoreParkedVehicleFlags = VehicleParked.Flags.Deleted;
+            }
+            else
+            {
+                // These exact "ignore everything" values make ToolBase skip VehicleManager.RayCast.
+                input.m_ignoreVehicleFlags = Vehicle.AllFlags;
+                input.m_ignoreParkedVehicleFlags = VehicleParked.Flags.All;
+            }
 
-            // Pedestrians (optional)
+            // Pedestrians (optional, default OFF)
             if (s.CollidePedestrians)
             {
                 input.m_ignoreCitizenFlags = CitizenInstance.Flags.Deleted | CitizenInstance.Flags.Underground | CitizenInstance.Flags.InsideBuilding;
+            }
+            else
+            {
+                input.m_ignoreCitizenFlags = CitizenInstance.Flags.All;
             }
             return RayHelper.Cast(input, out output);
         }

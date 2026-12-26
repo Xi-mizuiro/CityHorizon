@@ -77,6 +77,7 @@ namespace CityHorizon
         private readonly InputState m_input = new InputState();
         private readonly DriveCamera m_camera = new DriveCamera();
         private readonly ModUi m_ui = new ModUi();
+        private readonly LauncherButton m_launcher = new LauncherButton();
         private readonly GroundInfo m_ground = new GroundInfo();
         private readonly ObstacleScan m_scan = new ObstacleScan();
         private readonly HudData m_hud = new HudData();
@@ -199,6 +200,18 @@ namespace CityHorizon
             }
             finally
             {
+                // Entry button: UUI-registered when Unified UI is enabled, otherwise a native
+                // draggable button shown only on the idle (non-driving, no panel) screen.
+                try
+                {
+                    bool idle = ready && !m_driving && !m_placer.Active && !PanelOpen;
+                    m_launcher.Tick(S, m_ui, ready, idle);
+                }
+                catch (Exception e)
+                {
+                    CHLog.ErrorOnce("LauncherTick", e);
+                }
+
                 // Update-phase write (execution order +20000 -> after ToolController.Update, before
                 // any LateUpdate): while one of our panels is open the base-game camera must not
                 // react to the mouse wheel. Written here (not only in DriveLate) so the guard does
@@ -911,6 +924,7 @@ namespace CityHorizon
                 }
                 try { m_camera.Exit(); } catch { }
                 ClearFade();
+                try { m_launcher.Shutdown(); } catch { }
                 m_ui.CloseAll();
                 m_ui.ShutdownMapWorkers();
                 try { m_guide.Dispose(); } catch { }
@@ -934,11 +948,19 @@ namespace CityHorizon
             ModSettings s = ModSettings.Current;
 
             helper.AddGroup("Collision / 碰撞");
-            helper.AddCheckbox("Enable collision with world, vehicles and pedestrians / 开启碰撞", s.CollisionEnabled, delegate(bool v)
+            helper.AddCheckbox("Enable collision (master switch) / 开启碰撞总开关", s.CollisionEnabled, delegate(bool v)
             {
                 s.CollisionEnabled = v; s.Dirty = true; s.Save();
             });
-            helper.AddCheckbox("Pedestrians block the car / 行人也会阻挡", s.CollidePedestrians, delegate(bool v)
+            helper.AddCheckbox("Buildings block the car (default ON) / 建筑物阻挡（默认开）", s.CollideBuildings, delegate(bool v)
+            {
+                s.CollideBuildings = v; s.Dirty = true; s.Save();
+            });
+            helper.AddCheckbox("Vehicles block the car (default OFF) / 车辆阻挡（默认关）", s.CollideVehicles, delegate(bool v)
+            {
+                s.CollideVehicles = v; s.Dirty = true; s.Save();
+            });
+            helper.AddCheckbox("Pedestrians block the car (default OFF) / 行人阻挡（默认关）", s.CollidePedestrians, delegate(bool v)
             {
                 s.CollidePedestrians = v; s.Dirty = true; s.Save();
             });
