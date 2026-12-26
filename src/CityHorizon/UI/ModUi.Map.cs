@@ -30,7 +30,6 @@ namespace CityHorizon
         private bool m_mapDragging;
         private Vector2 m_mapDragStart;
         private Vector2 m_mapDragCenter;
-        private float m_mapSettleAt;               // rebuild cached vector layers only after the view rests
         private bool m_mapHoverValid;
         private Vector2 m_mapHoverWorld;
         private Vector2 m_mapHoverPickMouse;
@@ -65,10 +64,9 @@ namespace CityHorizon
         private const int MapLayerMaxTexels = 1920;    // resting vector layer long side (1.25x overscan keeps a 1536 px visible core)
         private const int MapFullscreenLayerMaxTexels = 2560; // larger fullscreen viewport keeps its own crisp cache budget
         private const float MapLayerOverscan = 1.25f;  // cached margin around the viewport for zero-rebuild panning
-        private const float MapSettleDelay = 0.10f;    // seconds to wait after the last pan/zoom step before a crisp rebuild
         private static readonly int[] DetailFillOrder = { 3, 0, 1, 2 }; // paths, local, arterial, highway
         private Texture2D m_detailTex;
-        private Color32[] m_detailPx;
+        private byte[] m_detailRaw;
         private float[] m_detailR, m_detailG, m_detailB, m_detailA;
         private int m_detailW, m_detailH;
         private bool m_detailValid;
@@ -79,13 +77,13 @@ namespace CityHorizon
         // One capsule per road segment (plus node stubs); collected on the main thread, rasterised in parallel.
         // Casings are re-stroked in an opaque dark tone first: the baked casing is only ~1 texel
         // wide, so past a few times zoom its soft fringe would read as a grey halo around crisp roads.
-        private struct DetailStroke { public float ax, ay, bx, by, r, cr, cg, cb, ca, skip2; }
+        private struct DetailStroke { public float ax, ay, bx, by, r, cr, cg, cb, ca, skip2; public int x0, y0, x1, y1; }
         private readonly List<DetailStroke> m_drCasing = new List<DetailStroke>(512);
         private readonly List<DetailStroke> m_drFill = new List<DetailStroke>(2048);
         private int m_drW, m_drH;
         private float m_drPhys, m_drOffX, m_drOffY; // world -> overlay texel transform for stroke collection
-        private DetailBandPool m_bandPool;
-        private string m_drWorkerError;
+        private BandWorkerPool m_bandPool;
+        private string m_bandWorkerError;
 
         // ---- vector building layer ----
         // Footprints used to sit baked into the 4096 base texture, where they were too faint to read
@@ -139,7 +137,7 @@ namespace CityHorizon
         private int m_bSnapVer;
         private float m_bldAlpha = -1f;                 // < 0: snap to target on next frame
         private Texture2D m_bldTex;
-        private Color32[] m_bldPx;
+        private byte[] m_bldRaw;
         private int m_bldW, m_bldH;
         private bool m_bldValid;
         private bool m_bldColored = true;              // cached layer used the per-type palette
@@ -148,22 +146,34 @@ namespace CityHorizon
         private Vector2 m_bldCenter;
         private float m_bldZoom, m_bldPhys, m_bldCanvasW, m_bldCanvasH;
 
+        // Visible buildings transformed to layer texel space once on the main thread, then rasterised
+        // in parallel by row bands (disjoint rows -> no locks). Working dimensions are separate from
+        // the cache metadata above so a worker error can never leave a half-claimed cache.
+        private struct BldDraw
+        {
+            public float cx, cy, hw, hl, cos, sin, ex, ey, stroke;
+            public int kind;
+        }
+        private BldDraw[] m_bDraw = new BldDraw[1024];
+        private int m_bDrawCount;
+        private int m_bwW, m_bwH;
+        private float m_bwPhys, m_bwOffX, m_bwOffY;
+
         /// <summary>
-        /// Persistent worker threads that rasterise horizontal bands of the vector road layer in
-        /// parallel. Band pixel ranges are disjoint, so workers share the float accumulation
+        /// Persistent worker threads rasterising horizontal bands of the map vector layers (roads and
+        /// buildings) in parallel. Band pixel ranges are disjoint, so workers write the shared raw
         /// buffers without locks; the main thread renders band 0 and waits for the rest.
         /// </summary>
-        private sealed class DetailBandPool
+        private sealed class BandWorkerPool
         {
             private readonly ModUi m_Owner;
             private readonly AutoResetEvent[] m_Wake;
             private readonly ManualResetEvent m_Done = new ManualResetEvent(false);
+            private Action<int, int> m_Job;
             private int m_Remaining;
             private volatile bool m_Stop;
 
-            public int BandCount { get { return m_Wake.Length + 1; } }
-
-            public DetailBandPool(ModUi owner, int bands)
+            public BandWorkerPool(ModUi owner, int bands)
             {
                 m_Owner = owner;
                 int workers = bands - 1;
@@ -183,23 +193,32 @@ namespace CityHorizon
 
             private void WorkerLoop(int band, AutoResetEvent wake)
             {
+                int bands = m_Wake.Length + 1;
                 while (true)
                 {
                     wake.WaitOne();
                     if (m_Stop) return;
-                    try { m_Owner.DetailRenderBand(band); }
-                    catch (Exception ex) { m_Owner.m_drWorkerError = ex.ToString(); }
+                    try
+                    {
+                        Action<int, int> job = m_Job;
+                        if (job != null) job(band, bands);
+                    }
+                    catch (Exception ex) { m_Owner.m_bandWorkerError = ex.ToString(); }
                     if (Interlocked.Decrement(ref m_Remaining) == 0) m_Done.Set();
                 }
             }
 
-            public void Run()
+            public void Run(Action<int, int> job)
             {
-                m_Owner.m_drWorkerError = null;
+                int bands = m_Wake.Length + 1;
+                m_Job = job;
+                Thread.MemoryBarrier();
+                m_Owner.m_bandWorkerError = null;
                 m_Done.Reset();
                 m_Remaining = m_Wake.Length;
                 for (int i = 0; i < m_Wake.Length; i++) m_Wake[i].Set();
-                m_Owner.DetailRenderBand(0);
+                try { job(0, bands); }
+                catch (Exception ex) { m_Owner.m_bandWorkerError = ex.ToString(); }
                 m_Done.WaitOne();
             }
 
@@ -208,6 +227,16 @@ namespace CityHorizon
                 m_Stop = true;
                 for (int i = 0; i < m_Wake.Length; i++) m_Wake[i].Set();
             }
+        }
+
+        /// <summary>Creates the shared band worker pool with enough threads to use the CPU well.</summary>
+        private void EnsureBandPool()
+        {
+            if (m_bandPool != null) return;
+            // One band per worker plus the main thread's band 0. Cap at 12 workers so a very high
+            // core-count CPU does not oversubscribe the game during the short rebuild burst.
+            int workers = Mathf.Clamp(SystemInfo.processorCount - 1, 2, 12);
+            m_bandPool = new BandWorkerPool(this, workers + 1);
         }
 
         /// <summary>Stops the vector-layer worker threads (called when the mod unloads).</summary>
@@ -365,7 +394,6 @@ namespace CityHorizon
             m_mapZoomTarget = 0.34f;
             m_mapZoomAnimating = false;
             m_mapDragging = false;
-            m_mapSettleAt = 0f;
             m_mapHoverValid = false;
             m_mapHoverPickZoom = -1f;
             m_detailValid = false;
@@ -890,7 +918,6 @@ namespace CityHorizon
             m_mapFsPressed = false;
             m_mapDragging = false;
             CancelMapZoomAnimation();
-            m_mapSettleAt = 0f;
             m_mapHoverValid = false;
             m_mapHoverPickZoom = -1f;
         }
@@ -1119,7 +1146,6 @@ namespace CityHorizon
                                 m_mapZoomAnchorWorld = MapScreenToWorld(mp, canvas);
                                 m_mapZoomTarget = nz;
                                 m_mapZoomAnimating = true;
-                                DeferMapRebuild();
                             }
                         }
                         e.Use();
@@ -1154,7 +1180,6 @@ namespace CityHorizon
                         // Screen Y grows downward while map world Z grows upward: dragging the mouse up
                         // must decrease the world centre so the map pans with the pointer.
                         m_mapCenter = ClampMapCenter(m_mapDragCenter - new Vector2(d.x, -d.y) / m_mapZoom);
-                        DeferMapRebuild();
                         e.Use();
                     }
                     break;
@@ -1163,7 +1188,6 @@ namespace CityHorizon
                     if (m_mapDragging && e.button == 2)
                     {
                         m_mapDragging = false;
-                        DeferMapRebuild();
                         e.Use();
                     }
                     else if (!m_mapDragging && e.button == 0 && inside)
@@ -1199,7 +1223,6 @@ namespace CityHorizon
             if (m_mapZoomTarget == m_mapZoom)
             {
                 m_mapZoomAnimating = false;
-                DeferMapRebuild();
                 return;
             }
             float dt = Time.unscaledDeltaTime;
@@ -1224,8 +1247,9 @@ namespace CityHorizon
                     m_mapZoomAnchorWorld.x - offX / m_mapZoom,
                     m_mapZoomAnchorWorld.y + offY / m_mapZoom));
             }
-            // Keep cached vector layers frozen while zooming; the settle timer starts on the last step.
-            DeferMapRebuild();
+            // While zooming the cached vector layers stay frozen (GPU-scaled); the moment the glide
+            // snaps to its target in this frame, DrawMapCanvas sees m_mapZoomAnimating == false and
+            // rebuilds the crisp layers immediately, with no artificial settle delay.
         }
 
         private void CancelMapZoomAnimation()
@@ -1240,13 +1264,7 @@ namespace CityHorizon
             m_mapZoom = Mathf.Clamp(zoom, MapZoomMin, MapZoomMax);
             m_mapZoomTarget = m_mapZoom;
             m_mapZoomAnimating = false;
-            m_mapSettleAt = 0f;
             m_mapHoverPickZoom = -1f;
-        }
-
-        private void DeferMapRebuild()
-        {
-            m_mapSettleAt = Time.unscaledTime + MapSettleDelay;
         }
 
         /// <summary>True when a cached layer's covered world rectangle still contains the whole viewport.</summary>
@@ -1350,7 +1368,7 @@ namespace CityHorizon
                 GUI.EndClip();
             }
 
-            bool viewSettled = !m_mapDragging && !m_mapZoomAnimating && Time.unscaledTime >= m_mapSettleAt;
+            bool viewSettled = !m_mapDragging && !m_mapZoomAnimating;
             bool rebuiltBuilding = false;
 
             // ---- building footprints: vector overlay between the base map and the vector roads ----
@@ -1527,7 +1545,7 @@ namespace CityHorizon
                 m_detailG = new float[n];
                 m_detailB = new float[n];
                 m_detailA = new float[n];
-                m_detailPx = new Color32[n];
+                m_detailRaw = new byte[n * 4];
             }
             m_drW = tw;
             m_drH = th;
@@ -1536,15 +1554,14 @@ namespace CityHorizon
             m_drOffY = th * 0.5f - m_mapCenter.y * physScale;
             CollectDetailStrokes();
 
-            // 1 main band + up to 8 worker bands: few enough that wake-up latency stays small,
-            // enough threads to spread the rasterisation across the available cores.
-            int workers = Mathf.Clamp(SystemInfo.processorCount / 4, 2, 8);
-            if (m_bandPool == null) m_bandPool = new DetailBandPool(this, workers + 1);
-            m_bandPool.Run();
-            if (m_drWorkerError != null)
+            // Rasterise in parallel bands straight into the RGBA32 upload buffer. Band 0 runs on
+            // the main thread while the persistent workers take the remaining bands.
+            EnsureBandPool();
+            m_bandPool.Run(DetailRenderBand);
+            if (m_bandWorkerError != null)
             {
-                CHLog.Warn("Map detail worker failed: " + m_drWorkerError);
-                m_drWorkerError = null;
+                CHLog.Warn("Map detail worker failed: " + m_bandWorkerError);
+                m_bandWorkerError = null;
             }
 
             if (m_detailTex == null || m_detailTex.width != tw || m_detailTex.height != th)
@@ -1556,7 +1573,9 @@ namespace CityHorizon
                 m_detailTex.wrapMode = TextureWrapMode.Clamp;
                 m_detailTex.filterMode = FilterMode.Bilinear;
             }
-            m_detailTex.SetPixels32(m_detailPx);
+            // Raw RGBA upload skips Unity's Color32[] -> native pixel conversion and is markedly
+            // faster than SetPixels32 for multi-megapixel layers.
+            m_detailTex.LoadRawTextureData(m_detailRaw);
             m_detailTex.Apply(false, false);
 
             m_detailValid = true;
@@ -1625,12 +1644,13 @@ namespace CityHorizon
             float phys = m_drPhys, ox = m_drOffX, oy = m_drOffY;
             DetailStroke s;
             s.r = r; s.cr = cr; s.cg = cg; s.cb = cb; s.ca = ca; s.skip2 = skip2;
+            s.x0 = s.y0 = s.x1 = s.y1 = 0;
             float prevX = pts[0].x * phys + ox, prevY = pts[0].y * phys + oy;
             for (int k = 1; k < pts.Length; k++)
             {
                 float curX = pts[k].x * phys + ox, curY = pts[k].y * phys + oy;
                 s.ax = prevX; s.ay = prevY; s.bx = curX; s.by = curY;
-                dst.Add(s);
+                AddDetailStroke(s, dst);
                 prevX = curX; prevY = curY;
             }
             // Bridge the node-boundary stubs exactly like the baked map (Pts start/end at the
@@ -1640,7 +1660,7 @@ namespace CityHorizon
             {
                 s.ax = pts[0].x * phys + ox; s.ay = pts[0].y * phys + oy;
                 s.bx = e.StartPos.x * phys + ox; s.by = e.StartPos.y * phys + oy;
-                dst.Add(s);
+                AddDetailStroke(s, dst);
             }
             int last = pts.Length - 1;
             wx = e.EndPos.x - pts[last].x; wz = e.EndPos.y - pts[last].y;
@@ -1648,18 +1668,34 @@ namespace CityHorizon
             {
                 s.ax = pts[last].x * phys + ox; s.ay = pts[last].y * phys + oy;
                 s.bx = e.EndPos.x * phys + ox; s.by = e.EndPos.y * phys + oy;
-                dst.Add(s);
+                AddDetailStroke(s, dst);
             }
+        }
+
+        /// <summary>Clips a stroke's bounding box to the layer once, and drops fully off-layer segments.</summary>
+        private void AddDetailStroke(DetailStroke s, List<DetailStroke> dst)
+        {
+            float outer = s.r + 0.5f;
+            int ry0 = Mathf.FloorToInt(Mathf.Min(s.ay, s.by) - outer);
+            int ry1 = Mathf.CeilToInt(Mathf.Max(s.ay, s.by) + outer);
+            if (ry1 < 0 || ry0 >= m_drH) return;
+            int rx0 = Mathf.FloorToInt(Mathf.Min(s.ax, s.bx) - outer);
+            int rx1 = Mathf.CeilToInt(Mathf.Max(s.ax, s.bx) + outer);
+            if (rx1 < 0 || rx0 >= m_drW) return;
+            s.y0 = ry0 < 0 ? 0 : ry0;
+            s.y1 = ry1 >= m_drH ? m_drH - 1 : ry1;
+            s.x0 = rx0 < 0 ? 0 : rx0;
+            s.x1 = rx1 >= m_drW ? m_drW - 1 : rx1;
+            dst.Add(s);
         }
 
         /// <summary>
         /// Renders one horizontal band of the vector layer: clears its rows, composites all casing
         /// strokes then the road fills (same order as the baked map), then converts premultiplied
-        /// floats to straight-alpha bytes. Called concurrently for disjoint bands.
+        /// floats straight into the RGBA32 upload bytes. Called concurrently for disjoint bands.
         /// </summary>
-        private void DetailRenderBand(int band)
+        private void DetailRenderBand(int band, int bands)
         {
-            int bands = m_bandPool != null ? m_bandPool.BandCount : 1;
             int tw = m_drW, th = m_drH;
             int y0 = th * band / bands;
             int y1 = th * (band + 1) / bands - 1;
@@ -1672,18 +1708,29 @@ namespace CityHorizon
             Array.Clear(sA, start, count);
 
             List<DetailStroke> cas = m_drCasing;
-            for (int i = 0; i < cas.Count; i++) DetailCapsule(cas[i], y0, y1);
+            for (int i = 0; i < cas.Count; i++)
+            {
+                DetailStroke st = cas[i];
+                if (st.y1 < y0 || st.y0 > y1) continue;
+                DetailCapsule(st, y0, y1);
+            }
             List<DetailStroke> fil = m_drFill;
-            for (int i = 0; i < fil.Count; i++) DetailCapsule(fil[i], y0, y1);
+            for (int i = 0; i < fil.Count; i++)
+            {
+                DetailStroke st = fil[i];
+                if (st.y1 < y0 || st.y0 > y1) continue;
+                DetailCapsule(st, y0, y1);
+            }
 
-            Color32[] dst = m_detailPx;
+            byte[] dst = m_detailRaw;
             int end = start + count;
-            for (int i = start; i < end; i++)
+            int p = start << 2;
+            for (int i = start; i < end; i++, p += 4)
             {
                 float a = sA[i];
                 if (a <= 0.003f)
                 {
-                    dst[i] = new Color32(0, 0, 0, 0);
+                    dst[p] = 0; dst[p + 1] = 0; dst[p + 2] = 0; dst[p + 3] = 0;
                     continue;
                 }
                 float inv = 255f / a;
@@ -1691,8 +1738,10 @@ namespace CityHorizon
                 int g = (int)(sG[i] * inv + 0.5f);
                 int b = (int)(sB[i] * inv + 0.5f);
                 int al = (int)(a * 255f + 0.5f);
-                dst[i] = new Color32((byte)(r > 255 ? 255 : r), (byte)(g > 255 ? 255 : g),
-                                     (byte)(b > 255 ? 255 : b), (byte)(al > 255 ? 255 : al));
+                dst[p] = (byte)(r > 255 ? 255 : r);
+                dst[p + 1] = (byte)(g > 255 ? 255 : g);
+                dst[p + 2] = (byte)(b > 255 ? 255 : b);
+                dst[p + 3] = (byte)(al > 255 ? 255 : al);
             }
         }
 
@@ -1700,16 +1749,15 @@ namespace CityHorizon
         private void DetailCapsule(DetailStroke s, int clipY0, int clipY1)
         {
             float ax = s.ax, ay = s.ay, bx = s.bx, by = s.by, r = s.r;
-            float outer = r + 0.5f;
-            int y0 = Mathf.Max(clipY0, Mathf.FloorToInt(Mathf.Min(ay, by) - outer));
-            int y1 = Mathf.Min(clipY1, Mathf.CeilToInt(Mathf.Max(ay, by) + outer));
+            int y0 = s.y0 < clipY0 ? clipY0 : s.y0;
+            int y1 = s.y1 > clipY1 ? clipY1 : s.y1;
             if (y1 < y0) return;
-            int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(ax, bx) - outer));
-            int x1 = Mathf.Min(m_drW - 1, Mathf.CeilToInt(Mathf.Max(ax, bx) + outer));
-            if (x1 < x0) return;
+            int x0 = s.x0, x1 = s.x1;
+            float outer = r + 0.5f;
             float vx = bx - ax, vy = by - ay;
             float len2 = vx * vx + vy * vy;
             float inv = len2 > 0.0001f ? 1f / len2 : 0f;
+            float vxInv = vx * inv, vyInv = vy * inv;
             float outer2 = outer * outer;
             float innerR = r - 0.5f;
             float inner2 = innerR > 0f ? innerR * innerR : -1f;
@@ -1723,12 +1771,14 @@ namespace CityHorizon
             {
                 float py = y + 0.5f - ay;
                 int row = y * tw;
-                for (int x = x0; x <= x1; x++)
+                float px = x0 + 0.5f - ax;
+                float pyVy = py * vyInv;
+                float t = px * vxInv + pyVy;
+                for (int x = x0; x <= x1; x++, px += 1f, t += vxInv)
                 {
-                    float px = x + 0.5f - ax;
-                    float t = inv > 0f ? (px * vx + py * vy) * inv : 0f;
-                    if (t < 0f) t = 0f; else if (t > 1f) t = 1f;
-                    float qx = px - vx * t, qy = py - vy * t;
+                    float tc = t;
+                    if (tc < 0f) tc = 0f; else if (tc > 1f) tc = 1f;
+                    float qx = px - vx * tc, qy = py - vy * tc;
                     float d2 = qx * qx + qy * qy;
                     if (d2 >= outer2 || d2 <= skip2) continue;
                     int idx = row + x;
@@ -1741,7 +1791,7 @@ namespace CityHorizon
                         aa[idx] = alpha + aa[idx] * solidMul;
                         continue;
                     }
-                    float cov = r + 0.5f - Mathf.Sqrt(d2);
+                    float cov = outer - Mathf.Sqrt(d2);
                     if (cov <= 0f) continue;
                     if (cov > 1f) cov = 1f;
                     float sa = alpha * cov;
@@ -1883,17 +1933,24 @@ namespace CityHorizon
         private void RebuildBuildingLayer(int tw, int th, float phys, float coverW, float coverH, bool colored)
         {
             int n = tw * th;
-            if (m_bldPx == null || m_bldPx.Length != n) m_bldPx = new Color32[n];
-            else Array.Clear(m_bldPx, 0, n);
+            int rawBytes = n * 4;
+            if (m_bldRaw == null || m_bldRaw.Length != rawBytes) m_bldRaw = new byte[rawBytes];
 
             float offX = tw * 0.5f - m_mapCenter.x * phys;
             float offY = th * 0.5f - m_mapCenter.y * phys;
+            // Transform and frustum-cull the footprints once on the main thread; workers then
+            // rasterise disjoint row bands straight into the RGBA32 upload buffer.
+            m_bwW = tw;
+            m_bwH = th;
+            m_bwPhys = phys;
+            m_bwOffX = offX;
+            m_bwOffY = offY;
+            m_bDrawCount = 0;
+            const float pad = 1.5f;
             for (int k = 0; k < m_bFootCount; k++)
             {
                 BuildingFoot f = m_bFoot[k];
                 int kindIdx = colored ? (int)f.kind : (int)BuildingKind.Other;
-                Color32 fill = BuildingFills[kindIdx];
-                Color32 line = BuildingLines[kindIdx];
                 float cx = f.x * phys + offX;
                 float cy = f.z * phys + offY;
                 float hw = f.hw * phys;
@@ -1901,15 +1958,8 @@ namespace CityHorizon
                 float ac = Mathf.Abs(f.cos), asn = Mathf.Abs(f.sin);
                 float ex = ac * hw + asn * hl;
                 float ey = asn * hw + ac * hl;
-                const float pad = 1.5f;
-                float fx0 = cx - ex - pad, fx1 = cx + ex + pad;
-                float fy0 = cy - ey - pad, fy1 = cy + ey + pad;
-                if (fx1 < 0f || fx0 > tw || fy1 < 0f || fy0 > th) continue;
-                int x0 = Mathf.Max(0, Mathf.FloorToInt(fx0));
-                int x1 = Mathf.Min(tw - 1, Mathf.CeilToInt(fx1));
-                int y0 = Mathf.Max(0, Mathf.FloorToInt(fy0));
-                int y1 = Mathf.Min(th - 1, Mathf.CeilToInt(fy1));
-                if (x1 < x0 || y1 < y0) continue;
+                if (cx + ex + pad < 0f || cx - ex - pad > tw || cy + ey + pad < 0f || cy - ey - pad > th)
+                    continue;
 
                 // Hairline inner outline: 1 texel at normal zooms, thinning on small footprints so
                 // the fill always reads and the outline never swamps a building that is a few
@@ -1917,38 +1967,26 @@ namespace CityHorizon
                 float stroke = Mathf.Min(1.05f, 0.32f * Mathf.Min(hw, hl));
                 if (stroke < 0.05f) stroke = 0.05f;
 
-                float c = f.cos, s = f.sin;
-                for (int y = y0; y <= y1; y++)
+                if (m_bDrawCount == m_bDraw.Length) Array.Resize(ref m_bDraw, m_bDraw.Length * 2);
+                BldDraw d;
+                d.cx = cx; d.cy = cy; d.hw = hw; d.hl = hl;
+                d.cos = f.cos; d.sin = f.sin;
+                d.ex = ex; d.ey = ey; d.stroke = stroke; d.kind = kindIdx;
+                m_bDraw[m_bDrawCount++] = d;
+            }
+
+            if (m_bDrawCount == 0)
+            {
+                Array.Clear(m_bldRaw, 0, rawBytes);
+            }
+            else
+            {
+                EnsureBandPool();
+                m_bandPool.Run(BuildingRenderBand);
+                if (m_bandWorkerError != null)
                 {
-                    float dy = y + 0.5f - cy;
-                    float dx = x0 + 0.5f - cx;
-                    // World yaw in map space: footprint axes are (cos, sin) and (sin, -cos).
-                    float u = dx * c + dy * s;
-                    float v = dx * s - dy * c;
-                    int row = y * tw;
-                    for (int x = x0; x <= x1; x++, u += c, v += s)
-                    {
-                        float qx = (u < 0f ? -u : u) - hw;
-                        float qy = (v < 0f ? -v : v) - hl;
-                        // Exact rotated-box SDF; the sqrt is only needed in the rounded corners.
-                        float sd;
-                        if (qx > 0f && qy > 0f) sd = Mathf.Sqrt(qx * qx + qy * qy);
-                        else sd = qx > qy ? qx : qy;
-                        float cov = 0.5f - sd;
-                        if (cov <= 0f) continue;
-                        if (cov > 1f) cov = 1f;
-                        int idx = row + x;
-                        Color32 px = m_bldPx[idx];
-                        BlendBuildingPx(ref px, fill.r, fill.g, fill.b, cov);
-                        float inner = 0.5f - sd - stroke;
-                        if (inner < 1f)
-                        {
-                            if (inner < 0f) inner = 0f;
-                            float scov = cov - inner;
-                            if (scov > 0f) BlendBuildingPx(ref px, line.r, line.g, line.b, scov);
-                        }
-                        m_bldPx[idx] = px;
-                    }
+                    CHLog.Warn("Map building worker failed: " + m_bandWorkerError);
+                    m_bandWorkerError = null;
                 }
             }
 
@@ -1961,7 +1999,7 @@ namespace CityHorizon
                 m_bldTex.wrapMode = TextureWrapMode.Clamp;
                 m_bldTex.filterMode = FilterMode.Bilinear;
             }
-            m_bldTex.SetPixels32(m_bldPx);
+            m_bldTex.LoadRawTextureData(m_bldRaw);
             m_bldTex.Apply(false, false);
             m_bldValid = true;
             m_bldColored = colored;
@@ -1976,26 +2014,152 @@ namespace CityHorizon
             m_bldCanvasH = coverH;
         }
 
-        /// <summary>Straight-alpha source-over of an opaque colour at coverage sa into one layer pixel.</summary>
-        private static void BlendBuildingPx(ref Color32 d, int sr, int sg, int sb, float sa)
+        /// <summary>
+        /// Rasterises one horizontal band of the vector building layer. Every band owns a disjoint
+        /// byte range of <see cref="m_bldRaw"/>, so workers run lock-free; footprints are processed
+        /// in the same order as the original single-threaded pass to keep overlaps deterministic.
+        /// </summary>
+        private void BuildingRenderBand(int band, int bands)
+        {
+            int tw = m_bwW, th = m_bwH;
+            int y0 = th * band / bands;
+            int y1 = th * (band + 1) / bands - 1;
+            if (y1 < y0) return;
+            int startByte = y0 * tw * 4;
+            int byteCount = (y1 - y0 + 1) * tw * 4;
+            byte[] raw = m_bldRaw;
+            Array.Clear(raw, startByte, byteCount);
+
+            int count = m_bDrawCount;
+            if (count == 0) return;
+            const float pad = 1.5f;
+            for (int k = 0; k < count; k++)
+            {
+                BldDraw d = m_bDraw[k];
+                int by0 = Mathf.Max(y0, Mathf.FloorToInt(d.cy - d.ey - pad));
+                int by1 = Mathf.Min(y1, Mathf.CeilToInt(d.cy + d.ey + pad));
+                if (by1 < by0) continue;
+                int bx0 = Mathf.Max(0, Mathf.FloorToInt(d.cx - d.ex - pad));
+                int bx1 = Mathf.Min(tw - 1, Mathf.CeilToInt(d.cx + d.ex + pad));
+                if (bx1 < bx0) continue;
+
+                Color32 fill = BuildingFills[d.kind];
+                Color32 line = BuildingLines[d.kind];
+                int fr = fill.r, fg = fill.g, fb = fill.b;
+                int lr = line.r, lg = line.g, lb = line.b;
+                float cx = d.cx, cy = d.cy, hw = d.hw, hl = d.hl, stroke = d.stroke;
+                float c = d.cos, s = d.sin;
+                for (int y = by0; y <= by1; y++)
+                {
+                    float dy = y + 0.5f - cy;
+                    float dx = bx0 + 0.5f - cx;
+                    // World yaw in map space: footprint axes are (cos, sin) and (sin, -cos).
+                    float u = dx * c + dy * s;
+                    float v = dx * s - dy * c;
+                    int b = (y * tw + bx0) << 2;
+                    for (int x = bx0; x <= bx1; x++, u += c, v += s, b += 4)
+                    {
+                        float qx = (u < 0f ? -u : u) - hw;
+                        float qy = (v < 0f ? -v : v) - hl;
+                        // Exact rotated-box SDF; the sqrt is only needed in the rounded corners.
+                        float sd;
+                        if (qx > 0f && qy > 0f) sd = Mathf.Sqrt(qx * qx + qy * qy);
+                        else sd = qx > qy ? qx : qy;
+                        float cov = 0.5f - sd;
+                        if (cov <= 0f) continue;
+                        if (cov > 1f) cov = 1f;
+
+                        // Fill: fully covered pixels (the vast majority) are a direct opaque write.
+                        if (cov >= 1f)
+                        {
+                            raw[b] = (byte)fr; raw[b + 1] = (byte)fg; raw[b + 2] = (byte)fb; raw[b + 3] = 255;
+                        }
+                        else if (raw[b + 3] == 0)
+                        {
+                            int al = (int)(cov * 255f + 0.5f);
+                            if (al > 0)
+                            {
+                                raw[b] = (byte)fr; raw[b + 1] = (byte)fg; raw[b + 2] = (byte)fb;
+                                raw[b + 3] = (byte)(al > 255 ? 255 : al);
+                            }
+                        }
+                        else
+                        {
+                            BlendBuildingRaw(raw, b, fr, fg, fb, cov);
+                        }
+
+                        float inner = 0.5f - sd - stroke;
+                        if (inner < 1f)
+                        {
+                            if (inner < 0f) inner = 0f;
+                            float scov = cov - inner;
+                            if (scov > 0f)
+                            {
+                                if (scov >= 1f)
+                                {
+                                    raw[b] = (byte)lr; raw[b + 1] = (byte)lg; raw[b + 2] = (byte)lb; raw[b + 3] = 255;
+                                }
+                                else if (raw[b + 3] == 255)
+                                {
+                                    float ia = 1f - scov;
+                                    raw[b] = RoundByte(lr * scov + raw[b] * ia);
+                                    raw[b + 1] = RoundByte(lg * scov + raw[b + 1] * ia);
+                                    raw[b + 2] = RoundByte(lb * scov + raw[b + 2] * ia);
+                                }
+                                else
+                                {
+                                    BlendBuildingRaw(raw, b, lr, lg, lb, scov);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>Rounds a non-negative float in byte range and clamps it to 0..255.</summary>
+        private static byte RoundByte(float v)
+        {
+            int i = (int)(v + 0.5f);
+            return (byte)(i < 0 ? 0 : (i > 255 ? 255 : i));
+        }
+
+        /// <summary>Straight-alpha source-over of an opaque colour at coverage sa into one RGBA32 layer pixel.</summary>
+        private static void BlendBuildingRaw(byte[] raw, int i, int sr, int sg, int sb, float sa)
         {
             if (sa <= 0f) return;
             if (sa >= 1f)
             {
-                d = new Color32((byte)sr, (byte)sg, (byte)sb, 255);
+                raw[i] = (byte)sr; raw[i + 1] = (byte)sg; raw[i + 2] = (byte)sb; raw[i + 3] = 255;
                 return;
             }
-            float da = d.a * (1f / 255f);
-            float oa = sa + da * (1f - sa);
+            int da = raw[i + 3];
+            if (da == 0)
+            {
+                int al = (int)(sa * 255f + 0.5f);
+                if (al <= 0) return;
+                raw[i] = (byte)sr; raw[i + 1] = (byte)sg; raw[i + 2] = (byte)sb;
+                raw[i + 3] = (byte)(al > 255 ? 255 : al);
+                return;
+            }
+            if (da == 255)
+            {
+                float ia = 1f - sa;
+                raw[i] = RoundByte(sr * sa + raw[i] * ia);
+                raw[i + 1] = RoundByte(sg * sa + raw[i + 1] * ia);
+                raw[i + 2] = RoundByte(sb * sa + raw[i + 2] * ia);
+                return;
+            }
+            float daf = da * (1f / 255f);
+            float oa = sa + daf * (1f - sa);
             if (oa <= 0.0001f) return;
             float inv = 1f / oa;
             float ks = sa * inv;
-            float kd = da * (1f - sa) * inv;
-            d = new Color32(
-                (byte)Mathf.Clamp(Mathf.RoundToInt(sr * ks + d.r * kd), 0, 255),
-                (byte)Mathf.Clamp(Mathf.RoundToInt(sg * ks + d.g * kd), 0, 255),
-                (byte)Mathf.Clamp(Mathf.RoundToInt(sb * ks + d.b * kd), 0, 255),
-                (byte)Mathf.Clamp(Mathf.RoundToInt(oa * 255f), 0, 255));
+            float kd = daf * (1f - sa) * inv;
+            raw[i] = RoundByte(sr * ks + raw[i] * kd);
+            raw[i + 1] = RoundByte(sg * ks + raw[i + 1] * kd);
+            raw[i + 2] = RoundByte(sb * ks + raw[i + 2] * kd);
+            raw[i + 3] = RoundByte(oa * 255f);
         }
 
         // =================================================================== hover pick reticle
