@@ -287,6 +287,11 @@ namespace CityHorizon
                 // can never fall through to a second layer in the same frame.
                 if (Input.GetKeyDown(KeyCode.Escape))
                 {
+                    if (m_ui.CancelNumberEdit())
+                    {
+                        ApplyCursorState();
+                        return;
+                    }
                     if (capturing)
                     {
                         m_ui.CancelCapture();

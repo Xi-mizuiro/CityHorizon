@@ -256,10 +256,11 @@ namespace CityHorizon
 
         private static float Clamp(float v, float min, float max, float fallback)
         {
-            if (float.IsNaN(v) || float.IsInfinity(v)) return fallback;
-            if (v < min) return min;
-            if (v > max) return max;
-            return v;
+            if (float.IsNaN(v) || float.IsInfinity(v)) v = fallback;
+            if (v < min) v = min;
+            else if (v > max) v = max;
+            // Sliders expose 0.01 precision; keep stored values equal to what the UI shows.
+            return (float)(Math.Round((double)v * 100.0, MidpointRounding.AwayFromZero) / 100.0);
         }
 
         public void Save()

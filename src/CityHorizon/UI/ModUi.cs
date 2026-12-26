@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Text;
 using UnityEngine;
 
 namespace CityHorizon
@@ -59,6 +61,35 @@ namespace CityHorizon
         private Color m_captureMsgColor = Color.white;
         private float m_keyResetConfirmUntil;
         private int m_swallowUntilFrame = -1;
+
+        // Inline number editing for sliders (click a slider's value to type an exact 0.01 value)
+        private string m_sliderEditKey = "";
+        private string m_sliderEditText = "";
+        private bool m_sliderEditReplaceOnType;
+        private bool m_sliderEditFocusPending;
+        private float m_sliderEditOriginalValue;
+        private string m_sliderPendingKey = "";
+        private string m_sliderRestoreKey = "";
+        private float m_sliderRestoreValue;
+        private int m_sliderCancelFrame = -1;
+
+        /// <summary>True while a slider value text field is being edited.</summary>
+        public bool EditingNumber { get { return m_sliderEditKey.Length > 0; } }
+
+        /// <summary>Cancels an active slider number edit and restores its previous value (Esc layer).</summary>
+        public bool CancelNumberEdit()
+        {
+            if (m_sliderEditKey.Length == 0) return false;
+            m_sliderRestoreKey = m_sliderEditKey;
+            m_sliderRestoreValue = m_sliderEditOriginalValue;
+            m_sliderEditKey = "";
+            m_sliderEditText = "";
+            m_sliderEditFocusPending = false;
+            m_sliderPendingKey = "";
+            m_sliderCancelFrame = Time.frameCount;
+            try { GUIUtility.keyboardControl = 0; } catch { }
+            return true;
+        }
 
         // Custom slim scrollbar state (settings + garage)
         private bool m_scrollDragging;
@@ -128,7 +159,7 @@ namespace CityHorizon
         private GUIStyle m_rowName, m_rowNameSel, m_rowSub, m_valueText;
         private GUIStyle m_hint, m_hintWrap, m_noteWrap, m_noteSmall;
         private GUIStyle m_speed, m_speedDigit, m_unit, m_gearLabel, m_gear, m_gearDigit, m_gearPrefix, m_rpmText, m_statusTxt, m_toastStyle;
-        private GUIStyle m_searchPlaceholder, m_placeTitle, m_placeStatus, m_placeYaw, m_stripHint;
+        private GUIStyle m_searchPlaceholder, m_placeTitle, m_placeStatus, m_placeYaw, m_stripHint, m_sliderField;
         private float m_contentW = 860f;
 
         public void SetToast(string msg, float seconds = 2.2f)
@@ -154,6 +185,7 @@ namespace CityHorizon
             m_captureAction = -1;
             m_captureMsg = "";
             m_scrollDragging = false;
+            ClearSliderEdit();
             try { GUIUtility.keyboardControl = 0; } catch { }
         }
 
@@ -201,6 +233,7 @@ namespace CityHorizon
             m_captureMsg = "";
             m_keyResetConfirmUntil = 0f;
             m_scrollDragging = false;
+            ClearSliderEdit();
         }
 
         public void CloseSettings()
@@ -212,6 +245,7 @@ namespace CityHorizon
             m_captureMsg = "";
             m_keyResetConfirmUntil = 0f;
             m_scrollDragging = false;
+            ClearSliderEdit();
             if (OnSettingsClosed != null) OnSettingsClosed();
         }
 
@@ -339,6 +373,20 @@ namespace CityHorizon
             m_searchField.alignment = TextAnchor.MiddleLeft;
             m_searchField.padding = new RectOffset(30, 8, 5, 5);
             m_searchField.clipping = TextClipping.Clip;
+
+            m_sliderField = new GUIStyle();
+            Texture2D sliderFieldBg = RoundTex(deepBg, deepBg, new Color(accent.r, accent.g, accent.b, 0.72f), 1, 4);
+            m_sliderField.normal.background = sliderFieldBg;
+            m_sliderField.focused.background = sliderFieldBg;
+            m_sliderField.hover.background = sliderFieldBg;
+            m_sliderField.normal.textColor = textMain;
+            m_sliderField.focused.textColor = textMain;
+            m_sliderField.hover.textColor = textMain;
+            m_sliderField.font = m_font;
+            m_sliderField.fontSize = 12;
+            m_sliderField.alignment = TextAnchor.MiddleRight;
+            m_sliderField.padding = new RectOffset(6, 6, 4, 4);
+            m_sliderField.clipping = TextClipping.Clip;
 
             m_toggleLabel = new GUIStyle();
             m_toggleLabel.font = m_font;
@@ -960,6 +1008,7 @@ namespace CityHorizon
 
             if (e.type == EventType.MouseDown && e.button == 0 && hit.Contains(e.mousePosition))
             {
+                ClearSliderEdit();
                 if (e.mousePosition.y >= thumbY && e.mousePosition.y <= thumbY + thumbH)
                 {
                     m_scrollDragOffset = e.mousePosition.y - thumbY;
@@ -1735,6 +1784,9 @@ namespace CityHorizon
         // ------------------------------------------------------------ Settings
         private void DrawSettings(ModSettings s)
         {
+            Event dEv = Event.current;
+            if (dEv != null && m_sliderCancelFrame == Time.frameCount && dEv.type == EventType.KeyDown && dEv.keyCode == KeyCode.Escape)
+                dEv.Use();
             GUI.DrawTexture(new Rect(0, 0, m_vw, m_vh), m_texDim, ScaleMode.StretchToFill, true);
             float pw = Mathf.Min(920f, m_vw - 48f);
             float ph = Mathf.Min(760f, m_vh - 40f);
@@ -1757,6 +1809,7 @@ namespace CityHorizon
             int chosenTab = TextTabs(ix0, tabsY, iw, tabs, m_tabIndex, m_settingsTabAnim);
             if (chosenTab != m_tabIndex)
             {
+                ClearSliderEdit();
                 m_tabIndex = chosenTab;
                 m_settingsScroll = Vector2.zero;
                 m_settingsContentH = 0f;
@@ -1870,7 +1923,7 @@ namespace CityHorizon
                     if (newTurn != oldTurn) { s.LookIntoTurn = newTurn; s.Dirty = true; }
                     y += 34f;
                     Slider(rowW, ref y, I18n.T("速度感 FOV", "Speed FOV boost"), I18n.T("越快视野越广，增加速度感", "Wider FOV at high speed"), ref s.SpeedFov, 0f, 30f, "0.0", "°", s);
-                    Slider(rowW, ref y, I18n.T("镜头颠簸", "Camera shake"), I18n.T("路面与高速震动强度（1 = 旧版 0.5 的手感）", "Road/speed vibration (1 = old 0.5 feel)"), ref s.CameraShake, 0f, 4f, "0.00", "", s);
+                    Slider(rowW, ref y, I18n.T("镜头颠簸", "Camera shake"), I18n.T("路面与高速震动强度（1 = 旧版 0.5 的手感）", "Road/speed vibration (1 = old 0.5 feel)"), ref s.CameraShake, 0f, 4f, "0.0", "", s);
                     Slider(rowW, ref y, I18n.T("加减速俯仰", "Accel pitch effect"), I18n.T("加速抬头/刹车点头幅度", "Nose lift/dive feel"), ref s.CameraPitchEffect, 0f, 2.5f, "0.00", "", s);
                     Slider(rowW, ref y, I18n.T("过弯侧倾", "Cornering roll"), I18n.T("过弯时镜头额外倾斜", "Extra camera lean in turns"), ref s.CameraRollEffect, 0f, 2.5f, "0.00", "", s);
                     y += 10f;
@@ -2295,6 +2348,98 @@ namespace CityHorizon
             return value;
         }
 
+        private static float RoundSliderValue(float v)
+        {
+            if (float.IsNaN(v) || float.IsInfinity(v)) return v;
+            return (float)(Math.Round((double)v * 100.0, MidpointRounding.AwayFromZero) / 100.0);
+        }
+
+        private static string FormatSliderValue(float v, string fmt)
+        {
+            double r = Math.Round((double)v * 100.0, MidpointRounding.AwayFromZero) / 100.0;
+            if (Math.Abs(r) < 0.0000001) r = 0.0;
+            string pattern = fmt == "0" ? "0.##" : "0.0#";
+            return r.ToString(pattern, CultureInfo.InvariantCulture);
+        }
+
+        private static string FilterSliderInput(string text, bool allowNegative)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            StringBuilder sb = new StringBuilder();
+            bool neg = false, dot = false;
+            int decimals = 0;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (c == '-' && allowNegative && sb.Length == 0 && !dot && !neg) { neg = true; continue; }
+                if (c >= '0' && c <= '9')
+                {
+                    if (dot)
+                    {
+                        if (decimals >= 2) continue;
+                        decimals++;
+                    }
+                    sb.Append(c);
+                    continue;
+                }
+                if ((c == '.' || c == ',') && !dot)
+                {
+                    dot = true;
+                    sb.Append('.');
+                }
+            }
+            return (neg ? "-" : "") + sb.ToString();
+        }
+
+        private static bool TryParseSliderValue(string text, out float value)
+        {
+            value = 0f;
+            if (string.IsNullOrEmpty(text)) return false;
+            if (text == "-" || text == "." || text == "-.") return false;
+            if (!float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)) return false;
+            return !float.IsNaN(value) && !float.IsInfinity(value);
+        }
+
+        private void ClearSliderEdit()
+        {
+            bool had = m_sliderEditKey.Length > 0 || m_sliderEditFocusPending || m_sliderPendingKey.Length > 0 || m_sliderRestoreKey.Length > 0;
+            m_sliderEditKey = "";
+            m_sliderEditText = "";
+            m_sliderEditReplaceOnType = false;
+            m_sliderEditFocusPending = false;
+            m_sliderPendingKey = "";
+            m_sliderRestoreKey = "";
+            if (had)
+            {
+                try { GUIUtility.keyboardControl = 0; } catch { }
+            }
+        }
+
+        private void BeginSliderEdit(string key, float value, string fmt)
+        {
+            m_sliderEditKey = key;
+            m_sliderEditText = FormatSliderValue(value, fmt);
+            m_sliderEditOriginalValue = value;
+            m_sliderEditReplaceOnType = true;
+            m_sliderEditFocusPending = true;
+            m_sliderPendingKey = "";
+        }
+
+        private void CommitSliderEdit(ref float value, float min, float max, ModSettings s)
+        {
+            if (TryParseSliderValue(m_sliderEditText, out float parsed))
+            {
+                float r = Mathf.Clamp(RoundSliderValue(parsed), min, max);
+                if (Mathf.Abs(r - value) > 0.00001f) { value = r; s.Dirty = true; }
+            }
+            else if (Mathf.Abs(value - m_sliderEditOriginalValue) > 0.00001f)
+            {
+                value = m_sliderEditOriginalValue;
+                s.Dirty = true;
+            }
+            ClearSliderEdit();
+        }
+
         private void Slider(float rowW, ref float y, string label, string hint, ref float value, float min, float max, string fmt, string unit, ModSettings s)
         {
             const float labelX = 12f;
@@ -2317,11 +2462,106 @@ namespace CityHorizon
 
             float cy = y + 20.5f;
             const float knobSize = 13f;
+            const float valueW = 80f;
+            Rect valRect = new Rect(rowW - valueW, cy - 11f, valueW, 22f);
+            Event e = Event.current;
+            string key = label + "|" + min.ToString(CultureInfo.InvariantCulture) + "|" + max.ToString(CultureInfo.InvariantCulture);
+            bool allowNegative = min < 0f;
+
+            if (m_sliderRestoreKey == key)
+            {
+                if (Mathf.Abs(value - m_sliderRestoreValue) > 0.00001f)
+                {
+                    value = m_sliderRestoreValue;
+                    s.Dirty = true;
+                }
+                m_sliderRestoreKey = "";
+            }
+
+            if (m_sliderPendingKey == key && m_sliderEditKey.Length == 0)
+            {
+                m_sliderPendingKey = "";
+                BeginSliderEdit(key, value, fmt);
+            }
+            bool editing = m_sliderEditKey == key;
+
+            if (editing && e != null)
+            {
+                if (e.type == EventType.KeyDown && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter))
+                {
+                    CommitSliderEdit(ref value, min, max, s);
+                    editing = false;
+                    e.Use();
+                }
+                else if (e.type == EventType.MouseDown && e.button == 0 && !valRect.Contains(e.mousePosition))
+                {
+                    CommitSliderEdit(ref value, min, max, s);
+                    editing = false;
+                }
+            }
+
+            if (!editing && e != null && e.type == EventType.MouseDown && e.button == 0 && valRect.Contains(e.mousePosition))
+            {
+                if (m_sliderEditKey.Length > 0)
+                {
+                    // Another slider is being edited; it will commit on this same click, then open next frame.
+                    m_sliderPendingKey = key;
+                }
+                else
+                {
+                    e.Use();
+                    BeginSliderEdit(key, value, fmt);
+                    editing = true;
+                }
+            }
+
+            if (editing)
+            {
+                GUI.SetNextControlName("CH_SliderValueEdit");
+                string raw = GUI.TextField(valRect, m_sliderEditText, 16, m_sliderField);
+                if (m_sliderEditFocusPending)
+                {
+                    GUI.FocusControl("CH_SliderValueEdit");
+                    if (e != null && e.type == EventType.Repaint)
+                        m_sliderEditFocusPending = false;
+                }
+                if (raw != m_sliderEditText)
+                {
+                    string edited = raw;
+                    if (m_sliderEditReplaceOnType)
+                    {
+                        if (edited.StartsWith(m_sliderEditText) && edited.Length > m_sliderEditText.Length)
+                        {
+                            edited = edited.Substring(m_sliderEditText.Length);
+                            m_sliderEditReplaceOnType = false;
+                        }
+                        else if (edited != m_sliderEditText)
+                        {
+                            m_sliderEditReplaceOnType = false;
+                        }
+                    }
+                    string filtered = FilterSliderInput(edited, allowNegative);
+                    if (filtered.Length == 0 && edited.Length > 0)
+                        filtered = m_sliderEditText; // reject disallowed characters
+                    if (filtered != m_sliderEditText)
+                    {
+                        m_sliderEditText = filtered;
+                        if (TryParseSliderValue(filtered, out float parsed))
+                        {
+                            float r = Mathf.Clamp(RoundSliderValue(parsed), min, max);
+                            if (Mathf.Abs(r - value) > 0.00001f)
+                            {
+                                value = r;
+                                s.Dirty = true;
+                            }
+                        }
+                    }
+                }
+            }
 
             // Custom drawn + custom dragged slider so the knob centre, fill end and track
             // all share the exact same vertical axis (GUI.HorizontalSlider sat ~2 px high).
             float old = value;
-            Event e = Event.current;
             int id = GUIUtility.GetControlID(FocusType.Passive);
             Rect hit = new Rect(sx - knobSize * 0.5f - 1f, cy - 10f, sw + knobSize + 2f, 20f);
             bool active = GUIUtility.hotControl == id;
@@ -2335,7 +2575,8 @@ namespace CityHorizon
                 if (active && (e.type == EventType.MouseDown || e.type == EventType.MouseDrag) && e.button == 0)
                 {
                     float t = Mathf.Clamp01((e.mousePosition.x - sx) / Mathf.Max(1f, sw));
-                    value = min + (max - min) * t;
+                    float raw = min + (max - min) * t;
+                    value = Mathf.Clamp(RoundSliderValue(raw), min, max);
                     e.Use();
                 }
                 else if (active && e.type == EventType.MouseUp && e.button == 0)
@@ -2361,8 +2602,13 @@ namespace CityHorizon
             GUI.DrawTexture(new Rect(kx - knobSize * 0.5f, cy - knobSize * 0.5f, knobSize, knobSize),
                 m_texSliderKnob, ScaleMode.StretchToFill, true);
 
-            string txt = value.ToString(fmt) + (unit ?? "");
-            GUI.Label(new Rect(rowW - 90f, cy - 8f, 90f, 16f), txt, m_valueText);
+            if (!editing)
+            {
+                bool hover = e != null && valRect.Contains(e.mousePosition);
+                if (hover) GUI.Box(valRect, GUIContent.none, m_boxChip);
+                string txt = FormatSliderValue(value, fmt) + (unit ?? "");
+                GUI.Label(new Rect(rowW - 90f, cy - 8f, 90f, 16f), txt, m_valueText);
+            }
             y += h;
         }
     }
