@@ -24,8 +24,8 @@ namespace CityHorizon
         public ushort StartNode, EndNode;
         public Vector2[] Pts;      // oriented start node -> end node, world XZ
         public Vector3[] Pts3;     // centreline in 3D (x, road height, z), aligned with Pts
-        public Vector3[] LaneF;    // rightmost forward-driving lane centreline (start -> end), aligned with Pts
-        public Vector3[] LaneB;    // rightmost backward-driving lane centreline in travel order (end -> start), aligned with Pts
+        public Vector3[][] LanesF; // all forward car lanes, ordered rightmost -> leftmost; each aligned with Pts (start -> end)
+        public Vector3[][] LanesB; // all backward car lanes, ordered rightmost -> leftmost for backward travel; each in travel order (end -> start)
         public float[] Cum;        // cumulative polyline length per point
         public float Length;
         public Vector2 Min, Max;   // world XZ bounding box
@@ -176,19 +176,19 @@ namespace CityHorizon
                         pts3 = new Vector3[] { a, b };
                     }
 
-                    // ---- lane analysis: drivable directions, speed + rightmost driving lane geometry ----
+                    // ---- lane analysis: drivable directions, speed + every driving lane's geometry ----
                     NetInfo.Lane[] laneInfos = info.m_lanes;
                     int carLanes = 0;
                     bool allowF = false, allowB = false;
                     float maxSpeed = 0f;
                     bool inverted = (seg.m_flags & NetSegment.Flags.Invert) != 0;
-                    Bezier3 bestFBez = default(Bezier3), bestBBez = default(Bezier3);
-                    bool hasLaneF = false, hasLaneB = false;
-                    float bestFScore = float.NegativeInfinity, bestBScore = float.NegativeInfinity;
+                    // Candidate lanes keyed by how far they sit to the right of the travel direction
+                    // (larger = further right). The guide picks among the whole ordered set per turn.
+                    List<KeyValuePair<float, Bezier3>> fwdCands = null, backCands = null;
 
                     if (laneInfos != null && laneInfos.Length > 0)
                     {
-                        // Right-hand side of the travel direction, used to pick the rightmost car lane.
+                        // Right-hand side of the travel direction, used to order car lanes right -> left.
                         Vector3 midC = hasBz ? bz.Position(0.5f) : pts3[n / 2];
                         Vector2 tan = hasBz ? new Vector2(bz.Tangent(0.5f).x, bz.Tangent(0.5f).z)
                                             : (pts[pts.Length - 1] - pts[0]);
@@ -227,8 +227,16 @@ namespace CityHorizon
                                     if (ox * ox + oz * oz < 900f)
                                     {
                                         float scoreF = ox * rightF.x + oz * rightF.y;
-                                        if (fwdOk && scoreF > bestFScore) { bestFScore = scoreF; bestFBez = lz; hasLaneF = true; }
-                                        if (backOk && -scoreF > bestBScore) { bestBScore = -scoreF; bestBBez = lz; hasLaneB = true; }
+                                        if (fwdOk)
+                                        {
+                                            if (fwdCands == null) fwdCands = new List<KeyValuePair<float, Bezier3>>(4);
+                                            fwdCands.Add(new KeyValuePair<float, Bezier3>(scoreF, lz));
+                                        }
+                                        if (backOk)
+                                        {
+                                            if (backCands == null) backCands = new List<KeyValuePair<float, Bezier3>>(4);
+                                            backCands.Add(new KeyValuePair<float, Bezier3>(-scoreF, lz));
+                                        }
                                     }
                                 }
                             }
@@ -237,26 +245,15 @@ namespace CityHorizon
                         }
                     }
 
-                    Vector3[] laneF = null, laneB = null;
+                    Vector3[][] lanesF = null, lanesB = null;
                     try
                     {
-                        if (hasLaneF)
-                        {
-                            laneF = new Vector3[n + 1];
-                            for (int i = 0; i <= n; i++) laneF[i] = bestFBez.Position(i / (float)n);
-                        }
-                        if (hasLaneB)
-                        {
-                            Vector3[] raw = new Vector3[n + 1];
-                            for (int i = 0; i <= n; i++) raw[i] = bestBBez.Position(i / (float)n);
-                            // Store in travel order (end node -> start node) so index 0 is always "ahead".
-                            laneB = new Vector3[n + 1];
-                            for (int j = 0; j <= n; j++) laneB[j] = raw[n - j];
-                        }
+                        lanesF = SampleLanes(fwdCands, n, false);
+                        lanesB = SampleLanes(backCands, n, true);
                     }
                     catch
                     {
-                        laneF = null; laneB = null;
+                        lanesF = null; lanesB = null;
                     }
 
                     NavEdge edge = new NavEdge();
@@ -270,8 +267,8 @@ namespace CityHorizon
                     edge.EndPos = new Vector2(en.x, en.z);
                     edge.Pts = pts;
                     edge.Pts3 = pts3;
-                    edge.LaneF = laneF;
-                    edge.LaneB = laneB;
+                    edge.LanesF = lanesF;
+                    edge.LanesB = lanesB;
                     BuildCum(edge);
                     edge.Drivable = carLanes > 0 && (allowF || allowB);
                     edge.AllowF = allowF && carLanes > 0;
@@ -311,6 +308,36 @@ namespace CityHorizon
             map.BuildGraph();
             map.Ready = true;
             return map;
+        }
+
+        /// <summary>
+        /// Samples every candidate lane of one travel direction into arrays aligned with the edge
+        /// samples. Ordered rightmost -> leftmost (candidates are keyed by right-hand offset, so a
+        /// plain descending sort does it). Backward-travel lanes are stored in travel order
+        /// (end node -> start node) just like the old single LaneB.
+        /// </summary>
+        private static Vector3[][] SampleLanes(List<KeyValuePair<float, Bezier3>> cands, int n, bool reverseTravel)
+        {
+            if (cands == null || cands.Count == 0) return null;
+            cands.Sort(delegate(KeyValuePair<float, Bezier3> a, KeyValuePair<float, Bezier3> b)
+            {
+                return b.Key.CompareTo(a.Key);
+            });
+            Vector3[][] result = new Vector3[cands.Count][];
+            for (int k = 0; k < cands.Count; k++)
+            {
+                Bezier3 bz = cands[k].Value;
+                Vector3[] arr = new Vector3[n + 1];
+                for (int i = 0; i <= n; i++) arr[i] = bz.Position(i / (float)n);
+                if (reverseTravel)
+                {
+                    Vector3[] rev = new Vector3[n + 1];
+                    for (int j = 0; j <= n; j++) rev[j] = arr[n - j];
+                    arr = rev;
+                }
+                result[k] = arr;
+            }
+            return result;
         }
 
         private void BuildGraph()

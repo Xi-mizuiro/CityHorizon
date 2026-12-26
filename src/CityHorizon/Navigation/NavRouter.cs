@@ -118,6 +118,25 @@ namespace CityHorizon
     {
         private const float ReversePenalty = 8f;
 
+        // ---- 3D guide lane planning ----
+        // Each arc gets one lane role from the manoeuvre at its end: right turns use the rightmost
+        // lane, left turns / U-turns the leftmost, straight driving the middle lane (even lane
+        // counts lean toward the road centre). The lane change eases in over the final metres of
+        // the arc that leads into the junction asking for it, instead of snapping sideways at the
+        // stop line.
+        private const float LaneBlendSpeedFactor = 1.6f; // metres of blend per m/s of road speed
+        private const float LaneBlendMinLen = 30f;       // city streets: ~30 m lane change
+        private const float LaneBlendMaxLen = 54f;       // highways: up to ~54 m, still smooth
+        private const float LaneBlendStep = 3.5f;        // extra lane samples inside the blend zone
+        private const float LaneBlendMaxFrac = 0.85f;    // short edges spread the change over at most this share
+
+        private enum LaneRole
+        {
+            Right = 0,
+            Center = 1,
+            Left = 2
+        }
+
         private NavMap m_map;
         private float[] m_g;
         private int[] m_parent;
@@ -264,7 +283,9 @@ namespace CityHorizon
                 float fDest = startF ? dh.U : 1f - dh.U;
                 if (fDest >= fStart - 0.0005f)
                 {
-                    NavRoute direct = BuildEdgeSubRoute(sEdge, startF, fStart, fDest, sh.Point, dh.Point, mapVersion, dh);
+                    // No turn involved: stay in the lane the car is already in.
+                    int subLane = NearestLaneIndex(sEdge, startF, fStart * sEdge.Length, startPos);
+                    NavRoute direct = BuildEdgeSubRoute(sEdge, startF, fStart, fDest, sh.Point, dh.Point, mapVersion, dh, subLane);
                     if (direct != null) return direct;
                 }
             }
@@ -348,6 +369,34 @@ namespace CityHorizon
             chain.Reverse();
             chain.Insert(0, startArc);
 
+            // ---- lane plan: one lane role per arc ----
+            // Only the arc that feeds a real turn adopts a turn lane (right turn -> rightmost lane,
+            // left turn / U-turn -> leftmost, straight -> middle). Straight arcs and the arrival arc
+            // keep the lane they arrive in, so turns on the same side never force a lane change
+            // (consecutive right turns stay right). When a change is needed it happens on the last
+            // arc before the junction that asks for it, easing across over that arc's final metres
+            // (see AppendEdgeRange).
+            float lenStart = sa.Length;
+            float startMeters = fStart * lenStart;
+            int startLaneCount = LaneCount(sEdge, startF);
+            int startLaneIn = NearestLaneIndex(sEdge, startF, startMeters, startPos);
+            int cn = chain.Count;
+            LaneRole[] roles = new LaneRole[cn];
+            LaneRole carry = RoleForLaneIndex(startLaneIn, startLaneCount);
+            for (int i = 0; i < cn; i++)
+            {
+                LaneRole r = LaneRole.Center;
+                if (i < cn - 1)
+                {
+                    NavArc ai = map.Arcs[chain[i]];
+                    NavArc an = map.Arcs[chain[i + 1]];
+                    r = DesiredLaneRole(ClassifyTurn(ai.DirEnd, an.DirStart));
+                }
+                if (r == LaneRole.Center) r = carry; // straight / arrival: stay in the current lane
+                roles[i] = r;
+                carry = r;
+            }
+
             // ---- build polyline + 3D lane path + turn events ----
             List<Vector2> pts = new List<Vector2>(128);
             List<NavTurnEvent> turns = new List<NavTurnEvent>(12);
@@ -359,10 +408,9 @@ namespace CityHorizon
             pts.Add(sh.Point);
             float eta = 0f;
 
-            // remainder of start arc
-            float lenStart = sa.Length;
-            float startMeters = fStart * lenStart;
-            AppendEdgeRange(pts, lanePts, laneS, laneSeg, ref cum, sEdge, startF, startMeters, lenStart);
+            // remainder of start arc (starts in the lane nearest to the car, ends in the planned lane)
+            int startLaneOut = RoleLaneIndex(roles[0], startLaneCount);
+            AppendEdgeRange(pts, lanePts, laneS, laneSeg, ref cum, sEdge, startF, startMeters, lenStart, startLaneIn, startLaneOut);
             eta += (1f - fStart) * sa.Time;
             float plannedLen = (1f - fStart) * lenStart;
 
@@ -387,16 +435,19 @@ namespace CityHorizon
                     turns.Add(ev);
                 }
 
+                int laneCnt = LaneCount(e, a.Forward);
+                int laneIn = RoleLaneIndex(roles[i - 1], laneCnt);
+                int laneOut = RoleLaneIndex(roles[i], laneCnt);
                 if (last)
                 {
                     float endMeters = fGoal * a.Length;
-                    AppendEdgeRange(pts, lanePts, laneS, laneSeg, ref cum, e, a.Forward, 0f, endMeters);
+                    AppendEdgeRange(pts, lanePts, laneS, laneSeg, ref cum, e, a.Forward, 0f, endMeters, laneIn, laneOut);
                     eta += fGoal * a.Time;
                     plannedLen += endMeters;
                 }
                 else
                 {
-                    AppendEdgeRange(pts, lanePts, laneS, laneSeg, ref cum, e, a.Forward, 0f, a.Length);
+                    AppendEdgeRange(pts, lanePts, laneS, laneSeg, ref cum, e, a.Forward, 0f, a.Length, laneIn, laneOut);
                     eta += a.Time;
                     plannedLen += a.Length;
                 }
@@ -406,7 +457,8 @@ namespace CityHorizon
 
             // arrival event
             NavEdge destEdge = map.Edges[dh.Edge];
-            Vector3 dest3 = LanePointAtEdgeDistance(destEdge, dh.U * destEdge.Length, prev.Forward);
+            int destLane = RoleLaneIndex(roles[cn - 1], LaneCount(destEdge, prev.Forward));
+            Vector3 dest3 = LanePointAtEdgeDistance(destEdge, dh.U * destEdge.Length, prev.Forward, destLane);
             AddPoint2D(pts, dh.Point, ref cum);
             // recompute cum strictly from final points
             float[] cumArr = new float[pts.Count];
@@ -465,7 +517,7 @@ namespace CityHorizon
             return route;
         }
 
-        private NavRoute BuildEdgeSubRoute(NavEdge e, bool forward, float fStart, float fDest, Vector2 a, Vector2 b, int mapVersion, NavRoadHit dh)
+        private NavRoute BuildEdgeSubRoute(NavEdge e, bool forward, float fStart, float fDest, Vector2 a, Vector2 b, int mapVersion, NavRoadHit dh, int laneIdx)
         {
             List<Vector2> pts = new List<Vector2>(8);
             List<Vector3> lanePts = new List<Vector3>(16);
@@ -474,10 +526,10 @@ namespace CityHorizon
             float cum = 0f;
             float len = e.Length;
             float startEdgeDist = forward ? fStart * len : len - fStart * len;
-            Vector3 a3 = LanePointAtEdgeDistance(e, startEdgeDist, forward);
-            Vector3 b3 = LanePointAtEdgeDistance(e, dh.U * len, forward);
+            Vector3 a3 = LanePointAtEdgeDistance(e, startEdgeDist, forward, laneIdx);
+            Vector3 b3 = LanePointAtEdgeDistance(e, dh.U * len, forward, laneIdx);
             pts.Add(a);
-            AppendEdgeRange(pts, lanePts, laneS, laneSeg, ref cum, e, forward, fStart * len, fDest * len);
+            AppendEdgeRange(pts, lanePts, laneS, laneSeg, ref cum, e, forward, fStart * len, fDest * len, laneIdx, laneIdx);
             float[] cumArr = new float[pts.Count];
             float total = 0f;
             for (int i = 1; i < pts.Count; i++)
@@ -671,29 +723,26 @@ namespace CityHorizon
         /// Every lane point's route station is taken from the same 2D polyline advance (cum), so
         /// Path3/Cum3 stay in lock-step with Points/Cum for both travel directions. Getting this
         /// wrong collapses a whole reversed edge onto one station and makes the guide skip it.
+        /// The 3D path travels on laneIn and, when that differs from laneOut, eases across to
+        /// laneOut over the final metres before the junction (extra samples keep the drift smooth).
         /// </summary>
         private static void AppendEdgeRange(List<Vector2> pts, List<Vector3> lanePts, List<float> laneS, List<ushort> laneSeg,
-            ref float cum, NavEdge e, bool forward, float fromM, float toM)
+            ref float cum, NavEdge e, bool forward, float fromM, float toM, int laneIn, int laneOut)
         {
+            if (fromM < 0f) fromM = 0f;
+            if (toM > e.Length) toM = e.Length;
             if (toM < fromM) toM = fromM;
             Vector2[] p = e.Pts;
             float[] c = e.Cum;
             int n = p.Length;
             float span = toM - fromM;
             float startEdge = forward ? fromM : e.Length - fromM;
-            float endEdge = forward ? toM : e.Length - toM;
 
+            // ---- pass 1: centreline points for this range, with (travel station, route station) pairs ----
+            List<float> qs = new List<float>(n + 2);
+            List<float> ss = new List<float>(n + 2);
             AddPoint2D(pts, PointAtDistance(e, startEdge), ref cum);
-            float sStart = cum;
-            Vector3 laneStart = LanePointAtEdgeDistance(e, startEdge, forward);
-            float tangStep = Mathf.Min(3f, span * 0.5f);
-            Vector3 laneAfter = span > 0.6f
-                ? LanePointAtEdgeDistance(e, forward ? startEdge + tangStep : startEdge - tangStep, forward)
-                : LanePointAtEdgeDistance(e, endEdge, forward);
-            if (lanePts.Count > 0)
-                AddJunctionConnector(lanePts, laneS, laneSeg, laneStart, laneAfter, laneS[laneS.Count - 1], sStart);
-            AddLanePoint(lanePts, laneS, laneSeg, laneStart, sStart, e.SegId);
-
+            qs.Add(fromM); ss.Add(cum);
             if (forward)
             {
                 for (int i = 0; i < n; i++)
@@ -701,7 +750,7 @@ namespace CityHorizon
                     if (c[i] > fromM + 0.05f && c[i] < toM - 0.05f)
                     {
                         AddPoint2D(pts, p[i], ref cum);
-                        AddLanePoint(lanePts, laneS, laneSeg, SampleLaneSample(e, forward, i), cum, e.SegId);
+                        qs.Add(c[i]); ss.Add(cum);
                     }
                 }
             }
@@ -713,12 +762,64 @@ namespace CityHorizon
                     if (d > fromM + 0.05f && d < toM - 0.05f)
                     {
                         AddPoint2D(pts, p[i], ref cum);
-                        AddLanePoint(lanePts, laneS, laneSeg, SampleLaneSample(e, forward, i), cum, e.SegId);
+                        qs.Add(d); ss.Add(cum);
                     }
                 }
             }
-            AddPoint2D(pts, PointAtDistance(e, endEdge), ref cum);
-            AddLanePoint(lanePts, laneS, laneSeg, LanePointAtEdgeDistance(e, endEdge, forward), cum, e.SegId);
+            AddPoint2D(pts, PointAtDistance(e, forward ? toM : e.Length - toM), ref cum);
+            qs.Add(toM); ss.Add(cum);
+
+            // Lane change window: the last W metres of this range (never more than 85 % of it, so
+            // even a short block keeps a straight stretch before the drift begins). Longer roads
+            // get a slightly longer, gentler change.
+            float blendStart = toM, blendEnd = toM;
+            if (laneIn != laneOut && span > 0.001f)
+            {
+                float blendLen = Mathf.Clamp(e.Speed * LaneBlendSpeedFactor, LaneBlendMinLen, LaneBlendMaxLen);
+                float w = Mathf.Min(blendLen, span * LaneBlendMaxFrac);
+                if (w < 0.3f) w = span;
+                blendStart = toM - w;
+                blendEnd = toM;
+            }
+
+            // Edge start: lane point plus the junction link from the previous edge's lane end.
+            float sStart = ss[0];
+            Vector3 laneStart = RoadPoint(e, LaneBlendRaw(e, forward, fromM, laneIn, laneOut, blendStart, blendEnd));
+            float tangStep = Mathf.Min(3f, span * 0.5f);
+            Vector3 laneAfter = span > 0.6f
+                ? RoadPoint(e, LaneBlendRaw(e, forward, Mathf.Min(toM, fromM + tangStep), laneIn, laneOut, blendStart, blendEnd))
+                : RoadPoint(e, LaneBlendRaw(e, forward, toM, laneIn, laneOut, blendStart, blendEnd));
+            if (lanePts.Count > 0)
+                AddJunctionConnector(lanePts, laneS, laneSeg, laneStart, laneAfter, laneS[laneS.Count - 1], sStart);
+            AddLanePoint(lanePts, laneS, laneSeg, laneStart, sStart, e.SegId);
+
+            // ---- pass 2: lane points in travel order (centreline samples + extra blend samples) ----
+            int cnt = qs.Count;
+            int extraCount = 0;
+            if (laneIn != laneOut && blendEnd - blendStart > 0.3f)
+                extraCount = Mathf.Max(2, Mathf.CeilToInt((blendEnd - blendStart) / LaneBlendStep));
+            int extraJ = 0;
+            for (int k = 1; k < cnt; k++)
+            {
+                float qPrev = qs[k - 1], qCur = qs[k];
+                float sPrev = ss[k - 1], sCur = ss[k];
+                if (extraCount > 0)
+                {
+                    while (extraJ < extraCount)
+                    {
+                        float qe = blendStart + (blendEnd - blendStart) * (extraJ / (float)extraCount);
+                        if (qe <= qPrev + 0.6f) { extraJ++; continue; } // already covered by a centreline sample
+                        if (qe >= qCur - 0.6f) break;                    // belongs after this interval
+                        float frac = (qCur - qPrev) > 0.0001f ? (qe - qPrev) / (qCur - qPrev) : 0f;
+                        float se = sPrev + (sCur - sPrev) * frac;
+                        Vector3 pe = RoadPoint(e, LaneBlendRaw(e, forward, qe, laneIn, laneOut, blendStart, blendEnd));
+                        AddLanePoint(lanePts, laneS, laneSeg, pe, se, e.SegId);
+                        extraJ++;
+                    }
+                }
+                Vector3 pk = RoadPoint(e, LaneBlendRaw(e, forward, qCur, laneIn, laneOut, blendStart, blendEnd));
+                AddLanePoint(lanePts, laneS, laneSeg, pk, sCur, e.SegId);
+            }
         }
 
         /// <summary>Snaps a lane point's height onto the rendered road surface (crown, kerbs, custom road templates).</summary>
@@ -735,38 +836,130 @@ namespace CityHorizon
             return p;
         }
 
-        /// <summary>Lane 3D point aligned with centreline sample index i (edge order start -> end).</summary>
-        private static Vector3 SampleLaneSample(NavEdge e, bool forward, int edgeIndex)
+        private static float SmoothStep01(float t)
         {
-            int n = e.Pts.Length - 1;
-            Vector3[] lane = forward ? e.LaneF : e.LaneB;
-            if (lane != null && lane.Length == n + 1)
-            {
-                int idx = forward ? edgeIndex : n - edgeIndex;
-                return RoadPoint(e, lane[Mathf.Clamp(idx, 0, n)]);
-            }
-            Vector3[] center = e.Pts3;
-            if (center != null && center.Length == n + 1) return RoadPoint(e, center[Mathf.Clamp(edgeIndex, 0, n)]);
-            Vector2 p = e.Pts[Mathf.Clamp(edgeIndex, 0, n)];
-            return RoadPoint(e, new Vector3(p.x, 0f, p.y));
+            t = Mathf.Clamp01(t);
+            return t * t * (3f - 2f * t);
         }
 
-        /// <summary>3D driving-lane point at an edge distance (from StartNode), using the lane for the travel direction.</summary>
-        private static Vector3 LanePointAtEdgeDistance(NavEdge e, float d, bool forwardTravel)
+        private static float BlendWeight(float qTravel, float blendStart, float blendEnd)
+        {
+            if (qTravel <= blendStart) return 0f;
+            if (qTravel >= blendEnd) return 1f;
+            float d = blendEnd - blendStart;
+            return d > 0.0001f ? SmoothStep01((qTravel - blendStart) / d) : 1f;
+        }
+
+        // =================================================================== lane geometry helpers
+
+        private static int LaneCount(NavEdge e, bool forwardTravel)
+        {
+            Vector3[][] sets = forwardTravel ? e.LanesF : e.LanesB;
+            return sets != null && sets.Length > 0 ? sets.Length : 1;
+        }
+
+        /// <summary>Lane index for a turn role. Lane 0 is the rightmost lane of the travel direction.</summary>
+        private static int RoleLaneIndex(LaneRole role, int count)
+        {
+            if (count <= 1) return 0;
+            switch (role)
+            {
+                case LaneRole.Right: return 0;
+                case LaneRole.Left: return count - 1;
+                default: return count >> 1; // 2->1 (inner), 3->1 (middle), 4->2 (inner of the middle pair), 5->2
+            }
+        }
+
+        /// <summary>Role of a lane index the car already sits in (inverse of <see cref="RoleLaneIndex"/>).</summary>
+        private static LaneRole RoleForLaneIndex(int laneIdx, int count)
+        {
+            if (count <= 1) return LaneRole.Center;
+            if (laneIdx <= 0) return LaneRole.Right;
+            if (laneIdx >= count - 1) return LaneRole.Left;
+            return LaneRole.Center;
+        }
+
+        private static LaneRole DesiredLaneRole(TurnKind kind)
+        {
+            switch (kind)
+            {
+                case TurnKind.Right:
+                case TurnKind.SharpRight:
+                case TurnKind.SlightRight:
+                    return LaneRole.Right;
+                case TurnKind.Left:
+                case TurnKind.SharpLeft:
+                case TurnKind.SlightLeft:
+                case TurnKind.Uturn:
+                    return LaneRole.Left;
+                default:
+                    return LaneRole.Center;
+            }
+        }
+
+        private static Vector3[] LaneArray(NavEdge e, bool forwardTravel, int laneIdx)
         {
             int n = e.Pts.Length - 1;
-            if (n < 1) return RoadPoint(e, new Vector3(e.Pts[0].x, 0f, e.Pts[0].y));
-            Vector3[] lane = forwardTravel ? e.LaneF : e.LaneB;
-            bool useLane = lane != null && lane.Length == n + 1;
-            if (!useLane)
+            Vector3[][] sets = forwardTravel ? e.LanesF : e.LanesB;
+            if (sets == null || sets.Length == 0) return null;
+            if (laneIdx < 0) laneIdx = 0;
+            if (laneIdx >= sets.Length) laneIdx = sets.Length - 1;
+            Vector3[] lane = sets[laneIdx];
+            if (lane == null || lane.Length != n + 1) return null;
+            return lane;
+        }
+
+        /// <summary>Un-snapped 3D point on a lane at an edge distance (from StartNode). Falls back to the centreline.</summary>
+        private static Vector3 LaneRaw(NavEdge e, bool forwardTravel, int laneIdx, float edgeDist)
+        {
+            int n = e.Pts.Length - 1;
+            if (n < 1)
             {
-                Vector3[] center = e.Pts3;
-                if (center != null && center.Length == n + 1)
-                    return RoadPoint(e, InterpEdgeAligned(center, e, n, d, false));
-                Vector2 pp = PointAtDistance(e, d);
-                return RoadPoint(e, new Vector3(pp.x, 0f, pp.y));
+                Vector2 p0 = e.Pts[0];
+                return new Vector3(p0.x, 0f, p0.y);
             }
-            return RoadPoint(e, InterpEdgeAligned(lane, e, n, d, !forwardTravel));
+            Vector3[] lane = LaneArray(e, forwardTravel, laneIdx);
+            if (lane != null) return InterpEdgeAligned(lane, e, n, edgeDist, !forwardTravel);
+            Vector3[] center = e.Pts3;
+            if (center != null && center.Length == n + 1) return InterpEdgeAligned(center, e, n, edgeDist, false);
+            Vector2 pp = PointAtDistance(e, edgeDist);
+            return new Vector3(pp.x, 0f, pp.y);
+        }
+
+        /// <summary>Blended lane point at a travel station (distance from the travel start).</summary>
+        private static Vector3 LaneBlendRaw(NavEdge e, bool forward, float qTravel, int laneIn, int laneOut, float blendStart, float blendEnd)
+        {
+            float d = forward ? qTravel : e.Length - qTravel;
+            if (laneIn == laneOut || qTravel <= blendStart) return LaneRaw(e, forward, laneIn, d);
+            if (qTravel >= blendEnd) return LaneRaw(e, forward, laneOut, d);
+            float w = BlendWeight(qTravel, blendStart, blendEnd);
+            Vector3 a = LaneRaw(e, forward, laneIn, d);
+            Vector3 b = LaneRaw(e, forward, laneOut, d);
+            return Vector3.Lerp(a, b, w);
+        }
+
+        /// <summary>Lane whose centre sits closest to pos at travel station qTravel (used on the first edge).</summary>
+        private static int NearestLaneIndex(NavEdge e, bool forwardTravel, float qTravel, Vector2 pos)
+        {
+            int count = LaneCount(e, forwardTravel);
+            if (count <= 1) return 0;
+            float d = forwardTravel ? qTravel : e.Length - qTravel;
+            int best = 0;
+            float bestD2 = float.MaxValue;
+            for (int k = 0; k < count; k++)
+            {
+                Vector3 p = LaneRaw(e, forwardTravel, k, d);
+                float dx = p.x - pos.x, dz = p.z - pos.y;
+                float d2 = dx * dx + dz * dz;
+                if (d2 < bestD2) { bestD2 = d2; best = k; }
+            }
+            return best;
+        }
+
+        /// <summary>3D driving-lane point at an edge distance (from StartNode) on the given lane of the travel direction.</summary>
+        private static Vector3 LanePointAtEdgeDistance(NavEdge e, float d, bool forwardTravel, int laneIdx)
+        {
+            return RoadPoint(e, LaneRaw(e, forwardTravel, laneIdx, d));
         }
 
         /// <summary>

@@ -1470,6 +1470,45 @@ namespace CityHorizon
                 if (!ok) return false;
 
                 pos = lp;
+
+                // Heading = the snapped lane's legal travel direction (start node -> end node or the
+                // reverse, from the lane's direction flags). NetLane.CalculateDirection only returns
+                // the lane bezier's parameter tangent: backward/one-way lanes share the start -> end
+                // parameterisation, so using it dropped the car in facing against traffic (wrong side
+                // of the road, route and guide then started on the other carriageway).
+                Vector3 axis = Vector3.zero;
+                try
+                {
+                    Vector3 a = nm.m_nodes.m_buffer[seg.m_startNode].m_position;
+                    Vector3 b = nm.m_nodes.m_buffer[seg.m_endNode].m_position;
+                    axis = b - a;
+                    axis.y = 0f;
+                }
+                catch { }
+                if (axis.sqrMagnitude > 0.01f)
+                {
+                    axis.Normalize();
+                    bool travelForward = true; // relative to start -> end, same flags as NavMap uses
+                    try
+                    {
+                        NetInfo info = seg.Info;
+                        NetInfo.Lane[] lanes = info != null ? info.m_lanes : null;
+                        if (lanes != null && laneIdx >= 0 && laneIdx < lanes.Length && lanes[laneIdx] != null)
+                        {
+                            NetInfo.Direction ld = lanes[laneIdx].m_finalDirection;
+                            bool bothDirs = ld == NetInfo.Direction.Both || ld == NetInfo.Direction.AvoidBoth;
+                            bool backward = ((ld & NetInfo.Direction.Both) == NetInfo.Direction.Backward)
+                                            || ((ld & NetInfo.Direction.AvoidBoth) == NetInfo.Direction.AvoidForward);
+                            bool inverted = (seg.m_flags & NetSegment.Flags.Invert) != 0;
+                            if (bothDirs) travelForward = Vector3.Dot(axis, pref) >= 0f;
+                            else travelForward = backward == inverted;
+                        }
+                    }
+                    catch { }
+                    dir = travelForward ? axis : -axis;
+                    return true;
+                }
+
                 Vector3 t = Vector3.zero;
                 try
                 {
@@ -1483,11 +1522,7 @@ namespace CityHorizon
                 }
                 else
                 {
-                    // Follow the lane's real travel direction. Snapping the heading to the camera
-                    // forward used to drop cars into the nearest lane facing against traffic (wrong
-                    // side of a divided road), which made the navigation guide start on the opposite
-                    // carriageway and look like it was running away from the car. Q/E still rotates
-                    // the heading afterwards when a custom direction is wanted.
+                    // No usable lane flags: keep the bezier tangent so the preview still has a heading.
                     t.Normalize();
                     dir = t;
                 }
