@@ -623,7 +623,8 @@ namespace CityHorizon
                 if (m_placer.Valid) ConfirmPlacement();
                 else
                 {
-                    string msg = m_placer.Reason == 1 ? I18n.T("此处无法召唤：水面", "Cannot spawn here: water")
+                    string msg = m_placer.Reason == 4 ? I18n.T("视角太远，请拉近视角后再放置", "View too far — zoom in to place")
+                        : m_placer.Reason == 1 ? I18n.T("此处无法召唤：水面", "Cannot spawn here: water")
                         : m_placer.Reason == 2 ? I18n.T("此处无法召唤：建筑物", "Cannot spawn here: building")
                         : I18n.T("请把鼠标移到道路或地面上", "Point at a road or the ground");
                     m_ui.SetToast(msg, 1.4f);

@@ -933,7 +933,12 @@ namespace CityHorizon
                                   "Place vehicle · LMB confirm · Esc / RMB cancel · Q / E rotate");
             string status;
             Color statusCol;
-            if (!h.PlaceHasSpot)
+            if (h.PlaceReason == 4)
+            {
+                status = I18n.T("视角太远 · 请拉近视角后再放置", "View too far · zoom in to place");
+                statusCol = new Color(0.902f, 0.678f, 0.302f, 1f);
+            }
+            else if (!h.PlaceHasSpot)
             {
                 status = I18n.T("把鼠标移到道路或地面上选择位置", "Move the mouse onto a road or the ground");
                 statusCol = new Color(0.58f, 0.656f, 0.698f, 1f);

@@ -19,7 +19,8 @@ namespace CityHorizon
         public bool HasSpot { get; private set; }
         public bool Valid { get; private set; }
         public bool OnRoad { get; private set; }
-        public int Reason { get; private set; }
+        public bool TooFar { get; private set; }
+        public int Reason { get; private set; }   // 0 ok, 1 water, 2 building, 3 no hit, 4 view too far
         public Vector3 Pos { get; private set; }
         public Quaternion Rot { get; private set; }
         public float YawOffsetDeg { get; private set; }
@@ -32,6 +33,16 @@ namespace CityHorizon
         private Texture2D m_blueTex;
         private Texture2D m_redTex;
         private Vector3 m_lastPref = Vector3.forward;
+
+        // Beyond this camera-to-target distance the ghost preview shrinks to a few pixels and
+        // placement becomes a guessing game, so the placer refuses with a clear "zoom in" hint
+        // instead of letting the finite pick ray silently miss the ground.
+        public const float MaxPlaceDistance = 3000f;
+        // The pick ray must reach the ground from any screen position while within MaxPlaceDistance.
+        private const float RayLengthGroundFactor = 3f;
+        private const float RayLengthPadding = 2500f;
+        private const float RayLengthMin = 8000f;
+        private const float RayLengthMax = 24000f;
 
         private readonly GhostOutline m_outline = new GhostOutline();
         private Camera m_cam;
@@ -96,6 +107,7 @@ namespace CityHorizon
             HasSpot = false;
             Valid = false;
             OnRoad = false;
+            TooFar = false;
             Reason = 3;
             Pos = Vector3.zero;
             Rot = Quaternion.identity;
@@ -137,6 +149,7 @@ namespace CityHorizon
             HasSpot = false;
             Valid = false;
             OnRoad = false;
+            TooFar = false;
             Reason = 3;
             Pos = Vector3.zero;
             Rot = Quaternion.identity;
@@ -199,10 +212,35 @@ namespace CityHorizon
                 }
 
                 Camera cam = null;
+                CameraController cc = null;
                 try { if (m_cc != null) cam = m_cc.m_camera; } catch { }
                 if (cam == null) cam = Camera.main;
                 if (cam == null) return;
                 m_cam = cam;
+
+                // Too far out: the ghost preview is sub-pixel and road picking turns into guesswork.
+                // Refuse with an explicit "zoom in" state instead of letting the pick ray miss.
+                bool tooFar = false;
+                float camDist = 0f;
+                try
+                {
+                    cc = m_cc != null ? m_cc : ToolsModifierControl.cameraController;
+                    if (cc != null)
+                    {
+                        camDist = Vector3.Distance(cam.transform.position, cc.m_currentPosition);
+                        tooFar = camDist > MaxPlaceDistance;
+                    }
+                }
+                catch { }
+                TooFar = tooFar;
+                if (tooFar)
+                {
+                    HasSpot = false;
+                    Valid = false;
+                    OnRoad = false;
+                    Reason = 4;
+                    return;
+                }
 
                 Vector3 pref = cam.transform.forward;
                 pref.y = 0f;
@@ -217,10 +255,11 @@ namespace CityHorizon
 
                 Vector3 mp = Input.mousePosition;
                 Ray ray = cam.ScreenPointToRay(new Vector3(mp.x, mp.y, 0f));
+                float rayLen = Mathf.Clamp(camDist * RayLengthGroundFactor + RayLengthPadding, RayLengthMin, RayLengthMax);
                 GameBridge.SpawnSpot spot = GameBridge.QuerySpawnSpot(ray, pref,
                     Spec != null ? Spec.HalfLength : 0f,
                     Spec != null ? Spec.HalfWidth : 0f,
-                    YawOffsetDeg);
+                    YawOffsetDeg, rayLen);
                 HasSpot = spot.hasRaw;
                 Valid = spot.valid;
                 OnRoad = spot.onRoad;

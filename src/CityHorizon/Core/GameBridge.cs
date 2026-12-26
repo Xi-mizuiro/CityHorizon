@@ -1228,7 +1228,7 @@ namespace CityHorizon
         ///  * nothing hit (sky / outside map) -> invalid.
         /// </summary>
         public static SpawnSpot QuerySpawnSpot(Ray ray, Vector3 preferredForward,
-            float halfLength = 0f, float halfWidth = 0f, float yawOffsetDeg = 0f)
+            float halfLength = 0f, float halfWidth = 0f, float yawOffsetDeg = 0f, float maxRayLength = 8000f)
         {
             SpawnSpot spot = new SpawnSpot();
             spot.reason = 3;
@@ -1240,7 +1240,7 @@ namespace CityHorizon
             try
             {
                 ToolBase.RaycastOutput output;
-                ToolBase.RaycastInput input = new ToolBase.RaycastInput(ray, 8000f);
+                ToolBase.RaycastInput input = new ToolBase.RaycastInput(ray, maxRayLength);
                 input.m_ignoreTerrain = false;
                 input.m_netService = GroundRoadService();
                 input.m_netService2 = NoneService();
@@ -1255,7 +1255,7 @@ namespace CityHorizon
                 try
                 {
                     ToolBase.RaycastOutput bOut;
-                    ToolBase.RaycastInput bIn = new ToolBase.RaycastInput(ray, 8000f);
+                    ToolBase.RaycastInput bIn = new ToolBase.RaycastInput(ray, maxRayLength);
                     bIn.m_ignoreTerrain = true;
                     bIn.m_netService = NoneService();
                     bIn.m_netService2 = NoneService();
