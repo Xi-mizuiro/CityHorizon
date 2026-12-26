@@ -74,7 +74,7 @@ namespace CityHorizon
         private const float BuildingFadeZoom = 0.07f;    // px/m: completely gone at or below this zoom
         private const float BuildingFadeTau = 0.11f;    // seconds, exponential smoothing of the fade
         private const float BuildingInset = 0.4f;       // metres trimmed per side (clean road gap)
-        private const int BuildingFillR = 94, BuildingFillG = 114, BuildingFillB = 132;
+        private const int BuildingFillR = 80, BuildingFillG = 98, BuildingFillB = 114;
         private const int BuildingLineR = 130, BuildingLineG = 152, BuildingLineB = 172;
         private const int BuildingMaxTexels = 1536;     // resting layer long side
         private const int BuildingDragTexels = 1024;    // lighter while dragging
@@ -667,7 +667,7 @@ namespace CityHorizon
                             float ang = Mathf.Atan2(rel.y, rel.x) * Mathf.Rad2Deg + 90f;
                             Matrix4x4 savedEdge = GUI.matrix;
                             RotateGui(ang, dp, savedEdge, mapClip);
-                            DrawIconShadowed(m_iconNavArrow, dp, 18f, new Color(m_cAmber.r, m_cAmber.g, m_cAmber.b, 0.96f), 1.4f, 0.5f);
+                            DrawIconShadowed(m_iconNavArrow, dp, 12f, new Color(m_cAmber.r, m_cAmber.g, m_cAmber.b, 0.96f), 1.0f, 0.5f);
                             GUI.matrix = savedEdge;
                         }
                         else
