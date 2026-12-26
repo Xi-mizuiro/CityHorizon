@@ -13,7 +13,7 @@ namespace CityHorizon
     /// </summary>
     public class NavSystem
     {
-        public const float ArriveRadius = 22f;
+        public const float ArriveRadius = 8f;
         public const float OffRouteThreshold = 32f;
         private const float OffRouteHold = 0.85f;
         private const float OffRouteCooldown = 1.1f;
@@ -321,7 +321,7 @@ namespace CityHorizon
             float toDest = Vector2.Distance(VehiclePos, Route.DestPos);
             bool arrived;
             if (Route.Length > 35f)
-                arrived = wasValid && Progress > 8f && (toDest <= ArriveRadius || RemainingDistance <= 12f);
+                arrived = wasValid && Progress > 8f && (toDest <= ArriveRadius || RemainingDistance <= 4f);
             else if (Route.Length > 8f)
                 arrived = wasValid && Progress >= Route.Length - 2.5f;
             else
