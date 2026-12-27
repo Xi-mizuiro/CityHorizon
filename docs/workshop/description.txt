@@ -1,8 +1,8 @@
 City Horizon · 城市地平线 — First-Person Physics Driving for Cities: Skylines
 
-A first-person driving mod that lives entirely outside the vanilla simulation. You drive your own simulation-external vehicle with custom four-wheel physics, automatic gearbox, a procedural cockpit, a city map with full turn-by-turn navigation, ten camera views, fully rebindable keys, keyboard + gamepad support, and switchable collision — while the city, its AI traffic, citizens and logistics keep running untouched.
+A first-person driving mod that lives entirely outside the vanilla simulation. You drive your own simulation-external vehicle with custom four-wheel physics, automatic gearbox, a detailed hand-built cockpit, a city map with full turn-by-turn navigation, ten camera views, fully rebindable keys, keyboard + gamepad support, and switchable collision — while the city, its AI traffic, citizens and logistics keep running untouched.
 
-城市天际线 1 的第一人称物理自由驾驶 Mod：自研四轮物理、自动挡、专属座驾召唤、通用程序化座舱、城市地图与导航、十种视角、可完全重绑的键位、键鼠+手柄、可开关碰撞。你的座驾是独立于原版模拟的实体，不占用原版交通，不影响市民、AI 车辆与城市运行。
+城市天际线 1 的第一人称物理自由驾驶 Mod：自研四轮物理、自动挡、专属座驾召唤、高精度座舱、城市地图与导航、十种视角、可完全重绑的键位、键鼠+手柄、可开关碰撞。你的座驾是独立于原版模拟的实体，不占用原版交通，不影响市民、AI 车辆与城市运行。
 
 FEATURES / 功能
 • Custom 240 Hz four-wheel physics: independent suspension, tire grip and slip, drifts, automatic D/R gearbox, handbrake, ABS/TC/ESC. Wheels spin around their fitted hub centre with speed and compress with their suspension.
@@ -11,8 +11,8 @@ FEATURES / 功能
   轮胎刹车印与少量轮胎白烟：侧滑漂移和手刹锁后轮会在地面留下柔边轮胎印，贴合真实地面、下车后仍留在原处并约 42 秒渐隐（环形缓冲满了顶掉最旧的印）；草地和地形也会留痕但略淡，白烟使用随机不规则烟团。可在 F10「视角相机」→「轮胎特效」分别开关轮胎印与白烟并调节轮胎印浓度。
 • 42 vanilla road vehicles to summon from the garage (F9), with Chinese vehicle names in the list and search. Click "Place", then pick the spawn spot accurately with the mouse: a translucent preview and heading arrow follow the cursor, roads snap to lane centres, terrain drops exactly where you point, water/buildings turn red and refuse confirmation, Q/E rotate the heading, LMB confirms and Esc/right-click cancels.
   F9 座驾库提供 42 辆原版道路载具（列表与搜索均为中文车型名）。点击「选择位置」后用鼠标精确选点：半透明车模与朝向箭头跟随指针，道路自动吸附车道中心，地面精确落点，任何深度的水面（含浅水、高出海平面的湖泊/河流，并采样整车轮廓）/建筑变红禁止确认，Q/E 转车头，左键确认、Esc/右键取消。
-• Procedural cockpit auto-fitted to vehicle size, steering wheel that turns with input, live speed/RPM gauges.
-  程序化座舱按车型尺寸自动适配，方向盘随转向转动，实时速度/转速表。
+• Hand-built first-person cockpit: dual analogue gauges with inertia-damped needles, centre digital gear/speed display, centre screen and rear-view mirror in solid satin bezels; the steering wheel turns with input and the cockpit scales with vehicle size.
+  手工建模的第一人称驾驶舱：双机械表盘配带惯性的丝滑指针、中央数字挡位/车速屏、实体缎面边框的中控屏与后视镜；方向盘随转向转动，座舱按车型尺寸缩放适配。
 • City map & navigation (N): a live dark basemap of your city's real roads, water, land, building footprints and boundary. Building footprints can be colour-coded by type or switched to a neutral slate palette. Click any road to set a destination; A* routing follows lane directions (one-way streets respected, real junction turns), shows turn arrows, remaining distance and ETA, reroutes automatically when you leave the route, and brakes the car while the map is open during driving. Smooth wheel zoom anchored under the cursor, middle-drag to pan, left-click a road to set the destination, right-click to clear, and a bottom-right fullscreen button that expands the map edge-to-edge (Esc exits fullscreen before closing the map). The bottom-left rounded minimap is heading-up by default (switchable to north-up), auto-zooms with speed and hides the part of the route already driven.
   城市地图与导航（N）：实时生成城市真实路网、水体、陆地、建筑轮廓与边界的深色底图，建筑轮廓支持按类型着色或切换为中性蓝灰统一色；点击任意道路设置目的地，A* 按真实车道方向规划路线（单行道不逆行、路口按实际连接转向），显示转向箭头、剩余距离与预计时间，偏离约 30 米自动重算，驾驶时打开地图会自动刹停。滚轮平滑缩放（鼠标指向位置固定）、中键拖拽平移、左键点击道路设置目的地、右键清除目的地，画布右下角提供全屏按钮可铺满整个画面（Esc 先退出全屏再关闭地图）；左下角圆角方形小地图默认车头朝上（可切固定北向）、随车速自动缩放并隐藏已驶过的路线。
 • Ten camera views: Cockpit / Hood / Bumper / Chase / Roof / Close Chase / Drone / Side / Wheel / Orbit (Numpad 1–9, 0 to jump straight to one, C to cycle). Every exterior view is clamped against terrain, road decks and bridges so the camera never clips underground. Hold right mouse or the arrow keys (←→↑↓) to look around; release to recenter. On exit the camera blends smoothly (~0.45 s) while the car smoothly fades away; choose Restore original / Stay · Map camera / Stay · Driving-like in F10 → Camera.

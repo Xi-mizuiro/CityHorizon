@@ -814,7 +814,7 @@ namespace CityHorizon
                         {
                             m_cockpit.UpdatePose(eye, v.BodyOffsetY, s.CockpitScale, s.SeatOffsetZ);
                             m_cockpit.MaxSpeedKmh = maxSpeed * 3.6f;
-                            m_cockpit.UpdateGauges(v.SteerAngle, v.SpeedKmh, v.Rpm);
+                            m_cockpit.UpdateGauges(v.SteerAngle, v.SpeedKmh, v.Rpm, v.GearText, dt);
                         }
                         camPos = rootPos + rot * local;
                         camPos += rot * new Vector3(shakeX, shakeY, 0f);

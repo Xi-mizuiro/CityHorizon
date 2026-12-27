@@ -1,20 +1,28 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace CityHorizon
 {
     /// <summary>
-    /// Generic procedural cockpit. Built in "eye-local" space: origin is the driver's eye,
-    /// +Z is forward, +Y is up. The whole rig is parented to the vehicle root and scaled by
-    /// the CockpitScale setting, while the camera eye is positioned independently so the
-    /// seat-offset sliders change the view relative to the dashboard.
+    /// First-person cockpit built from the baked Blender cockpit asset embedded in the DLL.
+    /// The rig lives in "eye-local" space: origin is the driver's eye, +Z is forward, +Y is up.
     /// </summary>
     public class CockpitVisual
     {
         /// <summary>
-        /// Smallest allowed distance between the camera eye and any cockpit vertex. The driving
-        /// camera runs with a 0.5 near clip plane (see DriveCamera.DriveNearClip), so every part
-        /// of the rig has to stay comfortably outside of it.
+        /// Extra forward offset applied to the high-detail cockpit so that the geometry inside the
+        /// default 62 degree view stays clear of the driving camera's 0.5 m near clip plane.
+        /// </summary>
+        public const float ModelClearance = 0.14f;
+
+        /// <summary>
+        /// Smallest allowed distance between the camera eye and any cockpit vertex when the rig
+        /// is scaled down or the seat is slid forward. The driving camera runs with a 0.5 near
+        /// clip plane (see DriveCamera.DriveNearClip).
         /// </summary>
         public const float EyeClearance = 0.56f;
 
@@ -22,17 +30,45 @@ namespace CityHorizon
         public Transform WheelSpin;
         public Transform SpeedNeedle;
         public Transform RpmNeedle;
-        public float SpeedNeedleMaxDeg = 120f;
-        public float RpmNeedleMaxDeg = 120f;
         public float MaxSpeedKmh = 160f;
         public float IdleRpm = 800f;
         public float RedlineRpm = 6800f;
         public float BodyOffsetY;
 
+        // Dial scales printed on the gauge faces (see make_textures.py in the cockpit project).
+        public const float DialMaxSpeedKmh = 240f;
+        public const float DialMaxRpm = 8000f;
+
+        private ClusterLcdController m_lcd;
+
+        // Mechanical needle response. The simulated speed/RPM stay exact (LCD and HUD unchanged);
+        // only the two physical needles carry inertia, integrated once per rendered frame with a
+        // closed-form critically damped spring (no allocations, frame-rate independent).
+        private float m_speedNeedleAngle;
+        private float m_speedNeedleVel;
+        private float m_rpmNeedleAngle;
+        private float m_rpmNeedleVel;
+        private bool m_needlesReady;
+        private const float SpeedNeedleSmoothTime = 0.06f;
+        private const float TachRiseTime = 0.09f;
+        private const float TachFallTime = 0.13f;
+        private const float SpeedNeedleMaxRate = 600f;
+        private const float TachNeedleMaxRate = 900f;
+
+        internal void BindLcd(ClusterLcdController lcd)
+        {
+            m_lcd = lcd;
+        }
+
         public void SetVisible(bool visible)
         {
             if (Root != null && Root.activeSelf != visible)
+            {
                 Root.SetActive(visible);
+                // Re-entering the cockpit snaps the needles to the current readings instead of
+                // sweeping across the dial from a stale angle.
+                if (visible) m_needlesReady = false;
+            }
         }
 
         public void UpdatePose(Vector3 eyeLocal, float bodyOffsetY, float cockpitScale, float seatOffsetZ)
@@ -41,9 +77,9 @@ namespace CityHorizon
             if (Root == null) return;
             float sc = Mathf.Max(0.3f, cockpitScale);
             // Scaling shrinks the rig toward the eye and sliding the seat forward moves the eye
-            // toward the rig; either can pull nearby parts (mirror, roof header, sun visors)
-            // inside the near plane. Push the whole rig forward just enough to keep the clearance.
-            float push = Mathf.Max(0f, EyeClearance * (1f - sc) + seatOffsetZ);
+            // toward the rig; either can pull nearby parts inside the near plane. Push the whole
+            // rig forward just enough to keep the clearance.
+            float push = ModelClearance + Mathf.Max(0f, EyeClearance * (1f - sc) + seatOffsetZ);
             Root.transform.localPosition = new Vector3(eyeLocal.x, eyeLocal.y + bodyOffsetY, eyeLocal.z + push);
             Root.transform.localRotation = Quaternion.identity;
             Root.transform.localScale = Vector3.one * sc;
@@ -51,41 +87,144 @@ namespace CityHorizon
 
         public void UpdateGauges(float steerAngleRad, float speedKmh, float rpm)
         {
+            UpdateGauges(steerAngleRad, speedKmh, rpm, "D1", Time.deltaTime);
+        }
+
+        public void UpdateGauges(float steerAngleRad, float speedKmh, float rpm, string gearText)
+        {
+            UpdateGauges(steerAngleRad, speedKmh, rpm, gearText, Time.deltaTime);
+        }
+
+        public void UpdateGauges(float steerAngleRad, float speedKmh, float rpm, string gearText, float dt)
+        {
             if (WheelSpin != null)
             {
                 float steerDeg = -steerAngleRad * Mathf.Rad2Deg * 10f;
                 WheelSpin.localEulerAngles = new Vector3(0f, 0f, steerDeg);
             }
+            // Both needles sweep 270 degrees clockwise, starting at 225 deg (lower left) and
+            // ending at -45 deg (lower right), matching the printed dial faces.
+            float speedT = Mathf.Clamp01(Mathf.Abs(speedKmh) / DialMaxSpeedKmh);
+            float rpmT = Mathf.Clamp01(rpm / DialMaxRpm);
+            float speedTarget = 225f - 270f * speedT;
+            float rpmTarget = 225f - 270f * rpmT;
+
+            if (!m_needlesReady)
+            {
+                m_speedNeedleAngle = speedTarget;
+                m_speedNeedleVel = 0f;
+                m_rpmNeedleAngle = rpmTarget;
+                m_rpmNeedleVel = 0f;
+                m_needlesReady = true;
+            }
+            else if (dt > 0f)
+            {
+                StepNeedle(ref m_speedNeedleAngle, ref m_speedNeedleVel, speedTarget, dt,
+                    SpeedNeedleSmoothTime, SpeedNeedleMaxRate);
+                // Angle decreases as RPM rises: rising revs answer briskly, falling revs ease
+                // back a little slower like a real engine hanging on the way down.
+                float tachTime = rpmTarget < m_rpmNeedleAngle ? TachRiseTime : TachFallTime;
+                StepNeedle(ref m_rpmNeedleAngle, ref m_rpmNeedleVel, rpmTarget, dt,
+                    tachTime, TachNeedleMaxRate);
+            }
+
             if (SpeedNeedle != null)
-            {
-                float t = Mathf.Clamp01(Mathf.Abs(speedKmh) / Mathf.Max(1f, MaxSpeedKmh));
-                float ang = Mathf.Lerp(-SpeedNeedleMaxDeg, SpeedNeedleMaxDeg, t);
-                SpeedNeedle.localEulerAngles = new Vector3(0f, 0f, -ang);
-            }
+                SpeedNeedle.localEulerAngles = new Vector3(0f, 0f, m_speedNeedleAngle);
             if (RpmNeedle != null)
+                RpmNeedle.localEulerAngles = new Vector3(0f, 0f, m_rpmNeedleAngle);
+            if (m_lcd != null)
+                m_lcd.Update(speedKmh, rpm, gearText);
+        }
+
+        // Exact step of a critically damped spring toward a (locally constant) target angle.
+        // Closed form: no iteration, no per-frame allocation, identical motion at any frame rate.
+        private static void StepNeedle(ref float angle, ref float velocity, float target, float dt,
+            float smoothTime, float maxRateDegPerSec)
+        {
+            float omega = 2f / Mathf.Max(0.01f, smoothTime);
+            float y = angle - target;
+            float c2 = velocity + omega * y;
+            float decay = Mathf.Exp(-omega * dt);
+            float newY = (y + c2 * dt) * decay;
+            float newV = (velocity - omega * c2 * dt) * decay;
+            float newAngle = target + newY;
+
+            // Rate cap protects against absurd kicks (e.g. teleporting targets); it never engages
+            // for normal rev drops or braking sweeps.
+            float maxDelta = maxRateDegPerSec * dt;
+            float delta = newAngle - angle;
+            if (delta > maxDelta)
             {
-                float t = Mathf.Clamp01((rpm - IdleRpm) / Mathf.Max(1f, RedlineRpm - IdleRpm));
-                float ang = Mathf.Lerp(-RpmNeedleMaxDeg, RpmNeedleMaxDeg, t);
-                RpmNeedle.localEulerAngles = new Vector3(0f, 0f, -ang);
+                newAngle = angle + maxDelta;
+                newV = maxRateDegPerSec;
             }
+            else if (delta < -maxDelta)
+            {
+                newAngle = angle - maxDelta;
+                newV = -maxRateDegPerSec;
+            }
+
+            if (Mathf.Abs(target - newAngle) < 0.01f && Mathf.Abs(newV) < 0.05f)
+            {
+                newAngle = target;
+                newV = 0f;
+            }
+            angle = newAngle;
+            velocity = newV;
         }
     }
 
-    public static class CockpitBuilder
+    internal static class CockpitBuilder
     {
-        private static Mesh s_cube;
-        private static readonly Dictionary<string, Mesh> s_meshCache = new Dictionary<string, Mesh>();
+        private const string ResourcePrefix = "CityHorizon.Cockpit.";
 
-        private static Material s_matDark;
-        private static Material s_matMid;
-        private static Material s_matSoftBlack;
-        private static Material s_matLeather;
-        private static Material s_matTrimTeal;
-        private static Material s_matGaugeFace;
-        private static Material s_matGaugeRing;
-        private static Material s_matNeedle;
-        private static Material s_matScreen;
-        private static Material s_matMirror;
+        // Studio-style lighting baked into per-vertex ramp coordinates so the cabin reads the
+        // same at noon and midnight without depending on the game's outdoor lights/probes.
+        private const float ShadeMin = 0.30f;
+        private const float ShadeMax = 1.80f;
+        private static readonly Vector3 KeyLightDir = new Vector3(-0.35f, 0.72f, -0.60f).normalized;
+        private static readonly Vector3 FillLightDir = new Vector3(0.62f, 0.18f, -0.50f).normalized;
+
+        private class MaterialDef
+        {
+            public string Name;
+            public Color BaseColor;
+            public float Metallic;
+            public float Roughness;
+            public Color Emission;
+            public int TextureIndex;
+            public Material UnityMaterial;
+            public bool UseRamp;
+            public bool FlatRamp;
+            public float Gain = 1f;
+            public float SpecStrength;
+            public float SpecPower = 32f;
+            public Texture2D RampTexture;
+        }
+
+        private class SubMeshDef
+        {
+            public int MaterialIndex;
+            public Vector3[] Vertices;
+            public Vector3[] Normals;
+            public Vector2[] Uvs;
+            public int[] Triangles;
+        }
+
+        private class GroupDef
+        {
+            public string Name;
+            public Vector3 NodePosition;
+            public Quaternion NodeRotation;
+            public List<SubMeshDef> SubMeshes = new List<SubMeshDef>();
+        }
+
+        private static bool s_loaded;
+        private static bool s_failed;
+        private static MaterialDef[] s_materials;
+        private static Texture2D[] s_textures;
+        private static Dictionary<string, GroupDef> s_groups;
+        private static ClusterLcdController s_lcd;
 
         public static CockpitVisual Build(Transform vehicleRoot, VehicleSpec spec)
         {
@@ -99,265 +238,660 @@ namespace CityHorizon
             vis.IdleRpm = spec.IdleRpm;
             vis.RedlineRpm = spec.RedlineRpm;
 
-            EnsureMaterials();
+            EnsureAssets();
+            if (s_groups == null)
+                return vis;
 
-            // ---- Dashboard body ----
-            Box(root.transform, "DashLower", new Vector3(0f, -0.365f, 0.80f), new Vector3(0f, 0f, 0f), new Vector3(1.50f, 0.14f, 0.52f), s_matDark);
-            Box(root.transform, "DashTopPad", new Vector3(0f, -0.288f, 0.86f), new Vector3(4f, 0f, 0f), new Vector3(1.45f, 0.035f, 0.30f), s_matMid);
-            Box(root.transform, "DashTrimTeal", new Vector3(0f, -0.268f, 0.708f), Vector3.zero, new Vector3(1.05f, 0.006f, 0.008f), s_matTrimTeal);
-            Box(root.transform, "DashLowerKnee", new Vector3(0f, -0.52f, 0.68f), new Vector3(0f, 0f, 0f), new Vector3(1.46f, 0.22f, 0.34f), s_matDark);
+            GroupDef staticGroup;
+            if (s_groups.TryGetValue("root", out staticGroup))
+                AttachSubMeshes(root.transform, "Cockpit", staticGroup.SubMeshes, Vector3.zero, Quaternion.identity);
 
-            // ---- Instrument binnacle ----
-            Box(root.transform, "BinnacleHood", new Vector3(0f, -0.166f, 0.735f), new Vector3(10f, 0f, 0f), new Vector3(0.38f, 0.030f, 0.19f), s_matSoftBlack);
-            Box(root.transform, "ClusterPanel", new Vector3(0f, -0.236f, 0.776f), Vector3.zero, new Vector3(0.33f, 0.112f, 0.035f), s_matSoftBlack);
-            Box(root.transform, "ClusterFace", new Vector3(0f, -0.236f, 0.756f), Vector3.zero, new Vector3(0.295f, 0.090f, 0.004f), s_matGaugeFace);
+            GroupDef wheelGroup;
+            if (s_groups.TryGetValue("wheel", out wheelGroup))
+            {
+                GameObject pivot = new GameObject("WheelPivot");
+                pivot.transform.SetParent(root.transform, false);
+                pivot.transform.localPosition = wheelGroup.NodePosition;
+                pivot.transform.localRotation = wheelGroup.NodeRotation;
 
-            vis.SpeedNeedle = BuildGauge(root.transform, "SpeedGauge", new Vector3(-0.073f, -0.236f, 0.750f));
-            vis.RpmNeedle = BuildGauge(root.transform, "RpmGauge", new Vector3(0.073f, -0.236f, 0.750f));
+                GameObject spin = new GameObject("WheelSpin");
+                spin.transform.SetParent(pivot.transform, false);
+                spin.transform.localPosition = Vector3.zero;
+                spin.transform.localRotation = Quaternion.identity;
+                AttachSubMeshes(spin.transform, "Wheel", wheelGroup.SubMeshes, wheelGroup.NodePosition, wheelGroup.NodeRotation);
+                vis.WheelSpin = spin.transform;
+            }
 
-            // ---- Center stack (passenger side of the driver) ----
-            Box(root.transform, "CenterStack", new Vector3(0.405f, -0.335f, 0.805f), Vector3.zero, new Vector3(0.34f, 0.17f, 0.36f), s_matDark);
-            Box(root.transform, "CenterScreen", new Vector3(0.405f, -0.288f, 0.618f), new Vector3(-12f, 0f, 0f), new Vector3(0.205f, 0.105f, 0.012f), s_matScreen);
-            Box(root.transform, "CenterScreenTrim", new Vector3(0.405f, -0.288f, 0.626f), new Vector3(-12f, 0f, 0f), new Vector3(0.222f, 0.121f, 0.010f), s_matSoftBlack);
-            Box(root.transform, "CenterVent", new Vector3(0.405f, -0.355f, 0.612f), Vector3.zero, new Vector3(0.19f, 0.035f, 0.012f), s_matSoftBlack);
+            GroupDef tachGroup;
+            if (s_groups.TryGetValue("tach_needle", out tachGroup))
+            {
+                GameObject tach = new GameObject("TachNeedlePivot");
+                tach.transform.SetParent(root.transform, false);
+                tach.transform.localPosition = tachGroup.NodePosition;
+                tach.transform.localRotation = tachGroup.NodeRotation;
+                AttachSubMeshes(tach.transform, "TachNeedle", tachGroup.SubMeshes, Vector3.zero, Quaternion.identity);
+                vis.RpmNeedle = tach.transform;
+            }
 
-            // ---- Steering column + wheel ----
-            Box(root.transform, "SteeringColumn", new Vector3(0f, -0.355f, 0.695f), new Vector3(22f, 0f, 0f), new Vector3(0.085f, 0.085f, 0.24f), s_matSoftBlack);
-            GameObject wheelPivot = new GameObject("WheelPivot");
-            wheelPivot.transform.SetParent(root.transform, false);
-            wheelPivot.transform.localPosition = new Vector3(0f, -0.262f, 0.605f);
-            wheelPivot.transform.localRotation = Quaternion.Euler(22f, 0f, 0f);
+            GroupDef speedGroup;
+            if (s_groups.TryGetValue("speed_needle", out speedGroup))
+            {
+                GameObject speed = new GameObject("SpeedNeedlePivot");
+                speed.transform.SetParent(root.transform, false);
+                speed.transform.localPosition = speedGroup.NodePosition;
+                speed.transform.localRotation = speedGroup.NodeRotation;
+                AttachSubMeshes(speed.transform, "SpeedNeedle", speedGroup.SubMeshes, Vector3.zero, Quaternion.identity);
+                vis.SpeedNeedle = speed.transform;
+            }
 
-            GameObject spin = new GameObject("WheelSpin");
-            spin.transform.SetParent(wheelPivot.transform, false);
-            spin.transform.localPosition = Vector3.zero;
-            spin.transform.localRotation = Quaternion.identity;
-            vis.WheelSpin = spin.transform;
-
-            Torus(spin.transform, "WheelRim", Vector3.zero, Quaternion.identity, 0.185f, 0.022f, s_matLeather, 32, 10);
-            Torus(spin.transform, "WheelStitch", Vector3.zero, Quaternion.identity, 0.168f, 0.004f, s_matMid, 28, 6);
-            // Three spokes (left, right, bottom)
-            Box(spin.transform, "SpokeL", new Vector3(-0.088f, 0.004f, 0f), new Vector3(0f, 0f, 3f), new Vector3(0.155f, 0.030f, 0.020f), s_matSoftBlack);
-            Box(spin.transform, "SpokeR", new Vector3(0.088f, 0.004f, 0f), new Vector3(0f, 0f, -3f), new Vector3(0.155f, 0.030f, 0.020f), s_matSoftBlack);
-            Box(spin.transform, "SpokeB", new Vector3(0f, -0.085f, 0f), new Vector3(0f, 0f, 0f), new Vector3(0.030f, 0.135f, 0.020f), s_matSoftBlack);
-            Box(spin.transform, "Hub", new Vector3(0f, 0f, 0.006f), Vector3.zero, new Vector3(0.082f, 0.076f, 0.038f), s_matSoftBlack);
-            Torus(spin.transform, "HubBadge", new Vector3(0f, 0.002f, -0.018f), Quaternion.identity, 0.026f, 0.005f, s_matTrimTeal, 18, 6);
-            // Top marker so steering rotation is readable at a glance
-            Box(spin.transform, "TopMarker", new Vector3(0f, 0.185f, -0.018f), Vector3.zero, new Vector3(0.048f, 0.013f, 0.024f), s_matTrimTeal);
-
-            // ---- A-pillars, roof, mirror ----
-            // Roof header, sun visors and mirror sit far enough ahead that even their nearest
-            // corner stays outside CockpitVisual.EyeClearance (>= 0.56 m from the eye).
-            Box(root.transform, "PillarL", new Vector3(-0.545f, -0.02f, 0.555f), new Vector3(-20f, 0f, -14f), new Vector3(0.075f, 0.86f, 0.085f), s_matMid);
-            Box(root.transform, "PillarR", new Vector3(0.545f, -0.02f, 0.555f), new Vector3(-20f, 0f, 14f), new Vector3(0.075f, 0.86f, 0.085f), s_matMid);
-            Box(root.transform, "RoofHeader", new Vector3(0f, 0.238f, 0.62f), new Vector3(8f, 0f, 0f), new Vector3(1.32f, 0.065f, 0.12f), s_matMid);
-            Box(root.transform, "SunVisorL", new Vector3(-0.335f, 0.205f, 0.60f), new Vector3(8f, 0f, 0f), new Vector3(0.43f, 0.018f, 0.14f), s_matSoftBlack);
-            Box(root.transform, "SunVisorR", new Vector3(0.335f, 0.205f, 0.60f), new Vector3(8f, 0f, 0f), new Vector3(0.43f, 0.018f, 0.14f), s_matSoftBlack);
-            Box(root.transform, "MirrorStem", new Vector3(0f, 0.213f, 0.575f), Vector3.zero, new Vector3(0.022f, 0.055f, 0.022f), s_matSoftBlack);
-            Box(root.transform, "MirrorBody", new Vector3(0f, 0.178f, 0.565f), new Vector3(6f, 0f, 0f), new Vector3(0.21f, 0.058f, 0.030f), s_matSoftBlack);
-            Box(root.transform, "MirrorGlass", new Vector3(0f, 0.178f, 0.549f), new Vector3(6f, 0f, 0f), new Vector3(0.185f, 0.042f, 0.004f), s_matMirror);
-
-            // ---- Door cards ----
-            Box(root.transform, "DoorL", new Vector3(-0.69f, -0.49f, 0.22f), Vector3.zero, new Vector3(0.06f, 0.50f, 1.05f), s_matDark);
-            Box(root.transform, "DoorR", new Vector3(0.69f, -0.49f, 0.22f), Vector3.zero, new Vector3(0.06f, 0.50f, 1.05f), s_matDark);
-            Box(root.transform, "ArmRestL", new Vector3(-0.65f, -0.385f, 0.30f), Vector3.zero, new Vector3(0.06f, 0.045f, 0.50f), s_matSoftBlack);
-            Box(root.transform, "ArmRestR", new Vector3(0.65f, -0.385f, 0.30f), Vector3.zero, new Vector3(0.06f, 0.045f, 0.50f), s_matSoftBlack);
-
+            vis.BindLcd(s_lcd);
+            if (s_lcd != null)
+                s_lcd.UpdateFromCockpit(0f, spec.IdleRpm, "D1", true);
             return vis;
         }
 
-        private static Transform BuildGauge(Transform parent, string name, Vector3 pos)
+        private static void AttachSubMeshes(Transform parent, string prefix, List<SubMeshDef> list, Vector3 groupPos, Quaternion groupRot)
         {
-            GameObject gauge = new GameObject(name);
-            gauge.transform.SetParent(parent, false);
-            gauge.transform.localPosition = pos;
-            gauge.transform.localRotation = Quaternion.identity;
-
-            Torus(gauge.transform, "Ring", Vector3.zero, Quaternion.identity, 0.049f, 0.0042f, s_matGaugeRing, 24, 6);
-            // Tick marks around the upper arc
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < list.Count; i++)
             {
-                float ang = Mathf.Lerp(-120f, 120f, i / 4f);
-                float rad = ang * Mathf.Deg2Rad;
-                Vector3 p = new Vector3(Mathf.Sin(rad) * 0.039f, Mathf.Cos(rad) * 0.039f, 0f);
-                GameObject tick = Box(gauge.transform, "Tick" + i, p, new Vector3(0f, 0f, -ang), new Vector3(0.004f, 0.010f, 0.002f), s_matGaugeRing);
+                SubMeshDef sm = list[i];
+                MaterialDef md = s_materials[sm.MaterialIndex];
+                GameObject go = new GameObject(prefix + "_" + md.Name);
+                go.transform.SetParent(parent, false);
+                go.transform.localPosition = Vector3.zero;
+                go.transform.localRotation = Quaternion.identity;
+                go.transform.localScale = Vector3.one;
+
+                Mesh mesh = new Mesh();
+                mesh.name = prefix + "_" + md.Name;
+                mesh.vertices = sm.Vertices;
+                mesh.normals = sm.Normals;
+                if (md.UseRamp)
+                    mesh.uv = BuildShadeUvs(sm, md, groupPos, groupRot);
+                else
+                    mesh.uv = sm.Uvs;
+                mesh.triangles = sm.Triangles;
+                mesh.RecalculateBounds();
+
+                MeshFilter mf = go.AddComponent<MeshFilter>();
+                mf.sharedMesh = mesh;
+                MeshRenderer mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = md.UnityMaterial;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                try { mr.lightProbeUsage = LightProbeUsage.Off; } catch { }
             }
-            GameObject needle = Box(gauge.transform, "Needle", new Vector3(0f, 0.018f, 0.003f), Vector3.zero, new Vector3(0.0055f, 0.044f, 0.003f), s_matNeedle);
-            Box(gauge.transform, "NeedleCap", new Vector3(0f, 0f, 0.004f), Vector3.zero, new Vector3(0.016f, 0.016f, 0.006f), s_matSoftBlack);
-            return needle.transform;
         }
 
-        private static GameObject Box(Transform parent, string name, Vector3 pos, Vector3 euler, Vector3 scale, Material mat)
+        private static Vector2[] BuildShadeUvs(SubMeshDef sm, MaterialDef md, Vector3 groupPos, Quaternion groupRot)
         {
-            GameObject go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = pos;
-            go.transform.localRotation = Quaternion.Euler(euler);
-            go.transform.localScale = scale;
-            MeshFilter mf = go.AddComponent<MeshFilter>();
-            mf.sharedMesh = GetCubeMesh();
-            MeshRenderer mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = mat;
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            mr.receiveShadows = false;
-            return go;
-        }
-
-        private static GameObject Torus(Transform parent, string name, Vector3 pos, Quaternion rot, float radius, float tube, Material mat, int segRadial, int segTube)
-        {
-            GameObject go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = pos;
-            go.transform.localRotation = rot;
-            MeshFilter mf = go.AddComponent<MeshFilter>();
-            mf.sharedMesh = GetTorusMesh(radius, tube, segRadial, segTube);
-            MeshRenderer mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = mat;
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            mr.receiveShadows = false;
-            return go;
-        }
-
-        private static Mesh GetCubeMesh()
-        {
-            if (s_cube != null) return s_cube;
-            Mesh m = new Mesh();
-            m.name = "CityHorizonCube";
-            Vector3[] v = new Vector3[24];
-            Vector3[] n = new Vector3[24];
-            int[] tri = new int[36];
-            Vector3[] normals = {
-                Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back
-            };
-            Vector3[] axesU = {
-                Vector3.forward, Vector3.back, Vector3.right, Vector3.right, Vector3.left, Vector3.right
-            };
-            Vector3[] axesV = {
-                Vector3.up, Vector3.up, Vector3.forward, Vector3.back, Vector3.up, Vector3.up
-            };
-            for (int f = 0; f < 6; f++)
+            int n = sm.Vertices.Length;
+            Vector2[] uvs = new Vector2[n];
+            if (md.FlatRamp)
             {
-                Vector3 nrm = normals[f];
-                Vector3 u = axesU[f];
-                Vector3 vv = axesV[f];
-                int b = f * 4;
-                v[b + 0] = (-u - vv + nrm) * 0.5f;
-                v[b + 1] = (u - vv + nrm) * 0.5f;
-                v[b + 2] = (u + vv + nrm) * 0.5f;
-                v[b + 3] = (-u + vv + nrm) * 0.5f;
-                for (int k = 0; k < 4; k++) n[b + k] = nrm;
-                int t = f * 6;
-                tri[t + 0] = b; tri[t + 1] = b + 2; tri[t + 2] = b + 1;
-                tri[t + 3] = b; tri[t + 4] = b + 3; tri[t + 5] = b + 2;
+                Vector2 mid = new Vector2(0.5f, 0.5f);
+                for (int i = 0; i < n; i++) uvs[i] = mid;
+                return uvs;
             }
-            m.vertices = v;
-            m.normals = n;
-            m.triangles = tri;
-            m.RecalculateBounds();
-            s_cube = m;
-            return m;
-        }
-
-        private static Mesh GetTorusMesh(float radius, float tube, int segRadial, int segTube)
-        {
-            string key = radius.ToString("F3") + "_" + tube.ToString("F3") + "_" + segRadial + "_" + segTube;
-            Mesh cached;
-            if (s_meshCache.TryGetValue(key, out cached) && cached != null) return cached;
-
-            Mesh m = new Mesh();
-            m.name = "CityHorizonTorus_" + key;
-            int count = (segRadial + 1) * (segTube + 1);
-            Vector3[] verts = new Vector3[count];
-            Vector3[] normals = new Vector3[count];
-            int[] tris = new int[segRadial * segTube * 6];
-            int idx = 0;
-            for (int i = 0; i <= segRadial; i++)
+            float range = ShadeMax - ShadeMin;
+            for (int i = 0; i < n; i++)
             {
-                float u = (float)i / segRadial * Mathf.PI * 2f;
-                float cu = Mathf.Cos(u), su = Mathf.Sin(u);
-                for (int j = 0; j <= segTube; j++)
+                Vector3 nr = groupRot * sm.Normals[i];
+                float nl = nr.magnitude;
+                if (nl > 1e-5f) nr /= nl;
+                float key = Mathf.Max(0f, Vector3.Dot(nr, KeyLightDir));
+                float fill = Mathf.Max(0f, Vector3.Dot(nr, FillLightDir));
+                float shade = 0.56f + 0.70f * key + 0.32f * fill;
+                if (md.SpecStrength > 0f)
                 {
-                    float vv = (float)j / segTube * Mathf.PI * 2f;
-                    float cv = Mathf.Cos(vv), sv = Mathf.Sin(vv);
-                    float rr = radius + tube * cv;
-                    verts[idx] = new Vector3(rr * cu, rr * su, tube * sv);
-                    normals[idx] = new Vector3(cv * cu, cv * su, sv);
-                    idx++;
+                    Vector3 pr = groupPos + groupRot * sm.Vertices[i];
+                    Vector3 view = -pr;
+                    float vl = view.magnitude;
+                    if (vl > 1e-4f)
+                    {
+                        view /= vl;
+                        Vector3 hv = KeyLightDir + view;
+                        float hl = hv.magnitude;
+                        if (hl > 1e-4f)
+                        {
+                            hv /= hl;
+                            float s = Mathf.Pow(Mathf.Max(0f, Vector3.Dot(nr, hv)), md.SpecPower);
+                            shade += md.SpecStrength * s;
+                        }
+                    }
                 }
+                float u = Mathf.Clamp01((shade - ShadeMin) / range);
+                uvs[i] = new Vector2(u, 0.5f);
             }
-            int ti = 0;
-            for (int i = 0; i < segRadial; i++)
-            {
-                for (int j = 0; j < segTube; j++)
-                {
-                    int a = i * (segTube + 1) + j;
-                    int b = a + (segTube + 1);
-                    tris[ti++] = a; tris[ti++] = b; tris[ti++] = a + 1;
-                    tris[ti++] = a + 1; tris[ti++] = b; tris[ti++] = b + 1;
-                }
-            }
-            m.vertices = verts;
-            m.normals = normals;
-            m.triangles = tris;
-            m.RecalculateBounds();
-            s_meshCache[key] = m;
-            return m;
+            return uvs;
         }
 
-        private static Material MakeMaterial(string name, Color color, float smoothness, float metallic, Color emission)
+        private static void EnsureAssets()
         {
-            Shader sh = null;
-            try { sh = Shader.Find("Standard"); } catch { }
-            if (sh == null) { try { sh = Shader.Find("Diffuse"); } catch { } }
-            if (sh == null) { try { sh = Shader.Find("Sprites/Default"); } catch { } }
-            Material mat = sh != null ? new Material(sh) : new Material(Shader.Find("Diffuse"));
-            mat.name = name;
-            try { mat.color = color; } catch { }
+            if (s_loaded || s_failed) return;
             try
             {
-                if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
-                if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", smoothness);
-                if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
-                if (emission.maxColorComponent > 0.01f)
+                s_lcd = new ClusterLcdController(512, 344);
+                LoadEmbeddedCockpit();
+                s_loaded = true;
+                CHLog.Info("Cockpit asset loaded: " + s_materials.Length + " materials, " + s_groups.Count + " groups");
+            }
+            catch (Exception e)
+            {
+                s_failed = true;
+                CHLog.Error("Cockpit asset load failed", e);
+            }
+        }
+
+        private static void LoadEmbeddedCockpit()
+        {
+            System.Reflection.Assembly asm = typeof(CockpitBuilder).Assembly;
+            using (Stream stream = asm.GetManifestResourceStream(ResourcePrefix + "cockpit.bin"))
+            {
+                if (stream == null)
+                    throw new Exception("missing embedded cockpit.bin");
+
+                using (BinaryReader br = new BinaryReader(stream, Encoding.UTF8))
                 {
-                    mat.EnableKeyword("_EMISSION");
-                    mat.SetColor("_EmissionColor", emission);
-                    mat.SetFloat("_GlossMapScale", 0f);
+                    byte[] magic = br.ReadBytes(4);
+                    if (magic.Length != 4 || magic[0] != (byte)'C' || magic[1] != (byte)'H' || magic[2] != (byte)'C' || magic[3] != (byte)'K')
+                        throw new Exception("bad cockpit magic");
+                    int version = br.ReadInt32();
+                    if (version != 1)
+                        throw new Exception("unsupported cockpit version " + version);
+
+                    int matCount = br.ReadInt32();
+                    MaterialDef[] mats = new MaterialDef[matCount];
+                    for (int i = 0; i < matCount; i++)
+                    {
+                        MaterialDef m = new MaterialDef();
+                        m.Name = ReadUtf8(br);
+                        m.BaseColor = new Color(br.ReadSingle(), br.ReadSingle(), br.ReadSingle(), br.ReadSingle());
+                        m.Metallic = br.ReadSingle();
+                        m.Roughness = br.ReadSingle();
+                        m.Emission = new Color(br.ReadSingle(), br.ReadSingle(), br.ReadSingle(), 1f);
+                        m.TextureIndex = br.ReadInt32();
+                        mats[i] = m;
+                    }
+
+                    int texCount = br.ReadInt32();
+                    s_textures = new Texture2D[texCount];
+                    for (int i = 0; i < texCount; i++)
+                    {
+                        string texName = ReadUtf8(br);
+                        s_textures[i] = LoadEmbeddedTexture(asm, texName);
+                    }
+
+                    // Register the shared dynamic LCD texture as the cluster screen texture.
+                    int lcdTexIndex = -1;
+                    for (int i = 0; i < matCount; i++)
+                    {
+                        if (mats[i].Name == "CH_ClusterLCD")
+                        {
+                            lcdTexIndex = mats[i].TextureIndex;
+                            break;
+                        }
+                    }
+                    if (lcdTexIndex >= 0 && lcdTexIndex < s_textures.Length)
+                        s_textures[lcdTexIndex] = s_lcd.Texture;
+
+                    for (int i = 0; i < matCount; i++)
+                        mats[i].UnityMaterial = BuildMaterial(mats[i]);
+
+                    s_materials = mats;
+
+                    s_groups = new Dictionary<string, GroupDef>();
+                    int groupCount = br.ReadInt32();
+                    for (int g = 0; g < groupCount; g++)
+                    {
+                        GroupDef gd = new GroupDef();
+                        gd.Name = ReadUtf8(br);
+                        gd.NodePosition = new Vector3(br.ReadSingle(), br.ReadSingle(), br.ReadSingle());
+                        gd.NodeRotation = new Quaternion(br.ReadSingle(), br.ReadSingle(), br.ReadSingle(), br.ReadSingle());
+                        int subCount = br.ReadInt32();
+                        for (int s = 0; s < subCount; s++)
+                        {
+                            SubMeshDef sm = new SubMeshDef();
+                            sm.MaterialIndex = br.ReadInt32();
+                            int vc = br.ReadInt32();
+                            int tc = br.ReadInt32();
+                            sm.Vertices = new Vector3[vc];
+                            sm.Normals = new Vector3[vc];
+                            sm.Uvs = new Vector2[vc];
+                            const float invPos = 1f / 16000f;
+                            const float invNorm = 1f / 127f;
+                            const float invUv = 1f / 65535f;
+                            for (int v = 0; v < vc; v++)
+                            {
+                                short qx = br.ReadInt16();
+                                short qy = br.ReadInt16();
+                                short qz = br.ReadInt16();
+                                sbyte nx = br.ReadSByte();
+                                sbyte ny = br.ReadSByte();
+                                sbyte nz = br.ReadSByte();
+                                ushort u = br.ReadUInt16();
+                                ushort vv = br.ReadUInt16();
+                                sm.Vertices[v] = new Vector3(qx * invPos, qy * invPos, qz * invPos);
+                                sm.Normals[v] = new Vector3(nx * invNorm, ny * invNorm, nz * invNorm);
+                                sm.Uvs[v] = new Vector2(u * invUv, vv * invUv);
+                            }
+                            int indexCount = tc * 3;
+                            sm.Triangles = new int[indexCount];
+                            for (int t = 0; t < indexCount; t++)
+                                sm.Triangles[t] = br.ReadUInt16();
+                            gd.SubMeshes.Add(sm);
+                        }
+                        s_groups[gd.Name] = gd;
+                    }
                 }
             }
-            catch { }
-            return mat;
         }
 
-        private static Material MakeUnlit(string name, Color color)
+        private static string ReadUtf8(BinaryReader br)
+        {
+            int len = br.ReadInt32();
+            byte[] bytes = br.ReadBytes(len);
+            return Encoding.UTF8.GetString(bytes);
+        }
+
+        private static Texture2D LoadEmbeddedTexture(System.Reflection.Assembly asm, string filename)
+        {
+            using (Stream stream = asm.GetManifestResourceStream(ResourcePrefix + filename))
+            {
+                if (stream == null)
+                    throw new Exception("missing embedded cockpit texture " + filename);
+                byte[] data = new byte[stream.Length];
+                int read = 0;
+                while (read < data.Length)
+                {
+                    int n = stream.Read(data, read, data.Length - read);
+                    if (n <= 0) break;
+                    read += n;
+                }
+                Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                tex.name = filename;
+                if (!tex.LoadImage(data))
+                    throw new Exception("failed to decode cockpit texture " + filename);
+                tex.wrapMode = TextureWrapMode.Clamp;
+                tex.filterMode = FilterMode.Bilinear;
+                tex.anisoLevel = 4;
+                return tex;
+            }
+        }
+
+        private static Shader FindShader(string name, string fallback)
         {
             Shader sh = null;
-            try { sh = Shader.Find("Unlit/Color"); } catch { }
-            if (sh == null) { try { sh = Shader.Find("Sprites/Default"); } catch { } }
-            Material mat = sh != null ? new Material(sh) : new Material(Shader.Find("Diffuse"));
-            mat.name = name;
-            try
+            try { sh = Shader.Find(name); } catch { }
+            if (sh == null)
             {
-                if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
-                mat.color = color;
+                try { sh = Shader.Find(fallback); } catch { }
             }
-            catch { }
-            return mat;
+            if (sh == null)
+            {
+                try { sh = Shader.Find("Diffuse"); } catch { }
+            }
+            return sh;
         }
 
-        private static void EnsureMaterials()
+        private static float LinearToSrgb(float c)
         {
-            if (s_matDark != null) return;
-            s_matDark = MakeMaterial("CH_CockpitDark", new Color(0.075f, 0.082f, 0.092f), 0.18f, 0.05f, Color.black);
-            s_matMid = MakeMaterial("CH_CockpitMid", new Color(0.115f, 0.125f, 0.140f), 0.22f, 0.05f, Color.black);
-            s_matSoftBlack = MakeMaterial("CH_CockpitBlack", new Color(0.030f, 0.033f, 0.038f), 0.38f, 0.02f, Color.black);
-            s_matLeather = MakeMaterial("CH_CockpitLeather", new Color(0.055f, 0.058f, 0.065f), 0.32f, 0.0f, Color.black);
-            s_matTrimTeal = MakeUnlit("CH_CockpitTeal", new Color(0.10f, 0.72f, 0.68f));
-            s_matGaugeFace = MakeUnlit("CH_CockpitGaugeFace", new Color(0.018f, 0.024f, 0.028f));
-            s_matGaugeRing = MakeUnlit("CH_CockpitGaugeRing", new Color(0.52f, 0.86f, 0.84f));
-            s_matNeedle = MakeUnlit("CH_CockpitNeedle", new Color(1.0f, 0.42f, 0.18f));
-            s_matScreen = MakeUnlit("CH_CockpitScreen", new Color(0.045f, 0.24f, 0.27f));
-            s_matMirror = MakeMaterial("CH_CockpitMirror", new Color(0.16f, 0.21f, 0.24f), 0.85f, 0.8f, Color.black);
+            if (c <= 0f) return 0f;
+            if (c >= 1f) return 1f;
+            if (c <= 0.0031308f) return 12.92f * c;
+            return 1.055f * Mathf.Pow(c, 1f / 2.4f) - 0.055f;
+        }
+
+        private static Color32 EncodeSrgb(Color linear)
+        {
+            return new Color32(
+                (byte)Mathf.Clamp(Mathf.RoundToInt(LinearToSrgb(linear.r) * 255f), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt(LinearToSrgb(linear.g) * 255f), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt(LinearToSrgb(linear.b) * 255f), 0, 255),
+                255);
+        }
+
+        private static void ConfigureRamp(MaterialDef m)
+        {
+            m.UseRamp = true;
+            float emitMax = Mathf.Max(m.Emission.r, Mathf.Max(m.Emission.g, m.Emission.b));
+            if (emitMax > 0.001f)
+            {
+                // LEDs and needles stay at their authored colour; no studio shading.
+                m.FlatRamp = true;
+                m.Gain = 1f;
+                m.SpecStrength = 0f;
+                return;
+            }
+
+            switch (m.Name)
+            {
+                // Gains are calibrated for the self-lit particle pass (Custom/Particles/Alpha Tested with
+                // _Lighting = 1): the ramp is shown directly, so the cabin looks identical at noon,
+                // dusk and midnight. Body panels stay dark charcoal/navy; satin trims stay restrained.
+                case "CH_RoofFabric": m.Gain = 3.6f; break;
+                case "CH_Pillar": m.Gain = 2.8f; break;
+                case "CH_Carpet": m.Gain = 2.4f; break;
+                case "CH_DashUpper": m.Gain = 2.6f; break;
+                case "CH_DashLower": m.Gain = 3.0f; break;
+                case "CH_Leather": m.Gain = 3.8f; break;
+                case "CH_Rubber": m.Gain = 2.8f; break;
+                case "CH_SoftBlack": m.Gain = 3.1f; break;
+                case "CH_PianoBlack": m.Gain = 3.2f; m.SpecStrength = 0.30f; m.SpecPower = 96f; break;
+                case "CH_HubPad": m.Gain = 3.5f; m.SpecStrength = 0.05f; m.SpecPower = 40f; break;
+                case "CH_KeyPad": m.Gain = 3.0f; break;
+                case "CH_SpokeFascia": m.Gain = 3.0f; m.SpecStrength = 0.04f; m.SpecPower = 45f; break;
+                case "CH_WheelArm": m.Gain = 3.2f; break;
+                case "CH_PodBlack": m.Gain = 2.8f; break;
+                case "CH_StalkSatin": m.Gain = 3.2f; m.SpecStrength = 0.10f; m.SpecPower = 64f; break;
+                case "CH_SeamThread": m.Gain = 0.75f; break;
+                case "CH_WheelSatin": m.Gain = 0.64f; m.SpecStrength = 0.22f; m.SpecPower = 22f; break;
+                case "CH_SatinAlu": m.Gain = 0.44f; m.SpecStrength = 0.16f; m.SpecPower = 24f; break;
+                case "CH_SatinBrushed": m.Gain = 0.78f; m.SpecStrength = 0.10f; m.SpecPower = 26f; break;
+                case "CH_DarkMetal": m.Gain = 2.8f; m.SpecStrength = 0.16f; m.SpecPower = 24f; break;
+                case "CH_VentSlat": m.Gain = 1.05f; m.SpecStrength = 0.03f; m.SpecPower = 32f; break;
+                case "CH_RollerDark": m.Gain = 2.9f; m.SpecStrength = 0.22f; m.SpecPower = 24f; break;
+                default: m.Gain = 2.8f; break;
+            }
+        }
+
+        private static Texture2D BuildRampTexture(MaterialDef m)
+        {
+            const int w = 64;
+            const int h = 2;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            tex.name = "CockpitRamp_" + m.Name;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            tex.anisoLevel = 0;
+            Color32[] px = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    Color32 c;
+                    if (m.FlatRamp)
+                    {
+                        c = EncodeSrgb(m.BaseColor);
+                    }
+                    else
+                    {
+                        float t = x / (float)(w - 1);
+                        float shade = ShadeMin + (ShadeMax - ShadeMin) * t;
+                        float k = m.Gain * shade;
+                        c = EncodeSrgb(new Color(m.BaseColor.r * k, m.BaseColor.g * k, m.BaseColor.b * k, 1f));
+                    }
+                    px[y * w + x] = c;
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+            return tex;
+        }
+
+        private static Material BuildMaterial(MaterialDef m)
+        {
+            bool textured = m.TextureIndex >= 0 && m.TextureIndex < s_textures.Length && s_textures[m.TextureIndex] != null;
+            Texture2D tex = textured ? s_textures[m.TextureIndex] : null;
+
+            if (textured)
+            {
+                // Self-lit displays, gauges and mirror: the artwork is shown directly so it stays
+                // crisp regardless of the city's time-of-day lighting.
+                Shader unlit = FindShader("Unlit/Transparent", "Diffuse");
+                Material um = unlit != null ? new Material(unlit) : new Material(Shader.Find("Diffuse"));
+                um.name = m.Name;
+                um.mainTexture = tex;
+                if (um.HasProperty("_MainTex")) um.SetTexture("_MainTex", tex);
+                return um;
+            }
+
+            // Body panels: an opaque, depth-writing self-lit pass. Unlit/Transparent lacks ZWrite and
+            // sorts by object centre (which let dash panels paint over the gauges); the game's
+            // alpha-tested particle pass writes depth and, with _Lighting = 1, shows the baked
+            // ramp directly, so the cabin keeps the same look at noon, dusk and midnight.
+            ConfigureRamp(m);
+            m.RampTexture = BuildRampTexture(m);
+            Shader matShader = FindShader("Custom/Particles/Alpha Tested", "Legacy Shaders/Diffuse");
+            Material mat = matShader != null ? new Material(matShader) : new Material(Shader.Find("Diffuse"));
+            mat.name = m.Name;
+            mat.mainTexture = m.RampTexture;
+            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", m.RampTexture);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
+            if (mat.HasProperty("_TintColor")) mat.SetColor("_TintColor", Color.white);
+            if (mat.HasProperty("_Lighting")) mat.SetFloat("_Lighting", 1f);
+            return mat;
+        }
+    }
+
+    /// <summary>
+    /// Renders the instrument cluster's centre digital display (speed + gear + clock).
+    /// Shared across cockpit rebuilds; redraws only when the displayed values change.
+    /// </summary>
+    internal class ClusterLcdController
+    {
+        public Texture2D Texture { get; private set; }
+        private readonly int m_w;
+        private readonly int m_h;
+        private readonly Color32[] m_bg;
+        private readonly Color32[] m_pixels;
+        private int m_lastSpeed = -1;
+        private int m_lastMinute = -1;
+        private string m_lastGear = "";
+        private float m_lastDrawTime = -10f;
+
+        private static Dictionary<char, string[]> s_glyphs;
+
+        public ClusterLcdController(int w, int h)
+        {
+            m_w = w;
+            m_h = h;
+            m_pixels = new Color32[w * h];
+            m_bg = new Color32[w * h];
+            EnsureGlyphs();
+            BuildBackground();
+            Texture = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            Texture.name = "CityHorizonClusterLCD";
+            Texture.wrapMode = TextureWrapMode.Clamp;
+            Texture.filterMode = FilterMode.Bilinear;
+            Texture.anisoLevel = 4;
+            Redraw(0, "D1", 0, 0f);
+        }
+
+        public void Update(float speedKmh, float rpm, string gearText)
+        {
+            UpdateFromCockpit(speedKmh, rpm, gearText, false);
+        }
+
+        public void UpdateFromCockpit(float speedKmh, float rpm, string gearText, bool force)
+        {
+            int speed = Mathf.Clamp(Mathf.RoundToInt(Mathf.Abs(speedKmh)), 0, 999);
+            string gear = string.IsNullOrEmpty(gearText) ? "D1" : gearText;
+            int minute = DateTime.Now.Hour * 60 + DateTime.Now.Minute;
+            if (!force && speed == m_lastSpeed && gear == m_lastGear && minute == m_lastMinute)
+                return;
+            float now = Time.realtimeSinceStartup;
+            if (!force && now - m_lastDrawTime < 0.05f)
+                return;
+            Redraw(speed, gear, minute, rpm);
+        }
+
+        private void BuildBackground()
+        {
+            for (int y = 0; y < m_h; y++)
+            {
+                float t = y / (float)(m_h - 1);
+                byte r = (byte)Mathf.RoundToInt(Mathf.Lerp(9f, 4f, t));
+                byte g = (byte)Mathf.RoundToInt(Mathf.Lerp(15f, 7f, t));
+                byte b = (byte)Mathf.RoundToInt(Mathf.Lerp(19f, 10f, t));
+                Color32 c = new Color32(r, g, b, 255);
+                int row = (m_h - 1 - y) * m_w;
+                for (int x = 0; x < m_w; x++) m_bg[row + x] = c;
+            }
+        }
+
+        private void Redraw(int speed, string gear, int minute, float rpm)
+        {
+            m_lastSpeed = speed;
+            m_lastGear = gear;
+            m_lastMinute = minute;
+            m_lastDrawTime = Time.realtimeSinceStartup;
+
+            Array.Copy(m_bg, m_pixels, m_bg.Length);
+
+            Color32 cyan = new Color32(126, 222, 250, 255);
+            Color32 white = new Color32(237, 243, 246, 255);
+            Color32 soft = new Color32(168, 190, 201, 255);
+            Color32 muted = new Color32(118, 142, 154, 255);
+            Color32 dim = new Color32(58, 82, 94, 255);
+            Color32 line = new Color32(42, 84, 98, 255);
+            Color32 track = new Color32(28, 46, 55, 255);
+
+            // The screen is only about 160 px wide on a 1440p display, so the layout is kept to
+            // a few large elements: clock on top, huge gear on the left, huge speed on the right.
+            const int left = 24;
+            int right = m_w - 24;
+
+            // Top row: brand + clock
+            DrawText("CITY HORIZON", left, 18, 3, 1, new Color32(126, 158, 174, 255));
+            string clock = (minute / 60).ToString("00") + ":" + (minute % 60).ToString("00");
+            DrawTextRight(clock, right, 18, 3, 1, soft);
+            FillRect(left, 50, m_w - 48, 3, line);
+            FillRect(left, 50, 118, 3, cyan);
+
+            // Left column: gear
+            DrawText("GEAR", left, 78, 3, 1, muted);
+            DrawText(gear, left - 2, 118, 15, 1, cyan);
+
+            // Divider
+            FillRect(214, 76, 3, 188, new Color32(30, 58, 70, 255));
+
+            // Right column: speed (leading zeros are dimmed)
+            DrawText("SPEED", 238, 78, 3, 1, muted);
+            string sp = speed.ToString("000");
+            int digits = speed >= 100 ? 3 : (speed >= 10 ? 2 : 1);
+            const int scale = 16;
+            const int adv = (5 + 1) * scale;
+            int totalW = 3 * adv - scale;
+            int sx = right - totalW;
+            int sy = 110;
+            for (int i = 0; i < 3; i++)
+            {
+                bool active = i >= 3 - digits;
+                DrawGlyph(sp[i], sx + i * adv, sy, scale, 1, active ? white : dim);
+            }
+            DrawTextRight("km/h", right, 232, 3, 1, soft);
+
+            // Bottom speed bar
+            float ratio = Mathf.Clamp01(speed / 240f);
+            FillRect(left, 296, m_w - 48, 10, track);
+            int fillW = Mathf.RoundToInt((m_w - 48) * ratio);
+            if (fillW > 0)
+                FillRect(left, 296, fillW, 10, ratio > 0.82f ? new Color32(229, 165, 75, 255) : cyan);
+
+            Texture.SetPixels32(m_pixels);
+            Texture.Apply(false);
+        }
+
+        private void FillRect(int x, int y, int w, int h, Color32 c)
+        {
+            int x0 = Mathf.Max(0, x);
+            int y0 = Mathf.Max(0, y);
+            int x1 = Mathf.Min(m_w, x + w);
+            int y1 = Mathf.Min(m_h, y + h);
+            for (int yy = y0; yy < y1; yy++)
+            {
+                int row = (m_h - 1 - yy) * m_w;
+                for (int xx = x0; xx < x1; xx++)
+                    m_pixels[row + xx] = c;
+            }
+        }
+
+        private void DrawGlyph(char ch, int x, int y, int scale, int spacing, Color32 c)
+        {
+            string[] rows;
+            if (!s_glyphs.TryGetValue(ch, out rows))
+                return;
+            for (int gy = 0; gy < 7; gy++)
+            {
+                string row = rows[gy];
+                for (int gx = 0; gx < 5; gx++)
+                {
+                    if (row[gx] == '1' || row[gx] == '#')
+                        FillRect(x + gx * scale, y + gy * scale, scale, scale, c);
+                }
+            }
+        }
+
+        private int MeasureText(string text, int scale, int spacing)
+        {
+            if (string.IsNullOrEmpty(text)) return 0;
+            return text.Length * (5 + spacing) * scale - spacing * scale;
+        }
+
+        private void DrawText(string text, int x, int y, int scale, int spacing, Color32 c)
+        {
+            int adv = (5 + spacing) * scale;
+            for (int i = 0; i < text.Length; i++)
+                DrawGlyph(char.ToUpperInvariant(text[i]), x + i * adv, y, scale, spacing, c);
+        }
+
+        private void DrawTextRight(string text, int rightX, int y, int scale, int spacing, Color32 c)
+        {
+            int w = MeasureText(text, scale, spacing);
+            DrawText(text, rightX - w, y, scale, spacing, c);
+        }
+
+        private static void EnsureGlyphs()
+        {
+            if (s_glyphs != null) return;
+            s_glyphs = new Dictionary<char, string[]>();
+            Add('0', "01110", "10001", "10011", "10101", "11001", "10001", "01110");
+            Add('1', "00100", "01100", "00100", "00100", "00100", "00100", "01110");
+            Add('2', "01110", "10001", "00001", "00010", "00100", "01000", "11111");
+            Add('3', "11110", "00001", "00001", "01110", "00001", "00001", "11110");
+            Add('4', "00010", "00110", "01010", "10010", "11111", "00010", "00010");
+            Add('5', "11111", "10000", "10000", "11110", "00001", "00001", "11110");
+            Add('6', "01110", "10000", "10000", "11110", "10001", "10001", "01110");
+            Add('7', "11111", "00001", "00010", "00100", "01000", "01000", "01000");
+            Add('8', "01110", "10001", "10001", "01110", "10001", "10001", "01110");
+            Add('9', "01110", "10001", "10001", "01111", "00001", "00001", "01110");
+            Add('A', "01110", "10001", "10001", "11111", "10001", "10001", "10001");
+            Add('B', "11110", "10001", "10001", "11110", "10001", "10001", "11110");
+            Add('C', "01110", "10001", "10000", "10000", "10000", "10001", "01110");
+            Add('D', "11110", "10001", "10001", "10001", "10001", "10001", "11110");
+            Add('E', "11111", "10000", "10000", "11110", "10000", "10000", "11111");
+            Add('F', "11111", "10000", "10000", "11110", "10000", "10000", "10000");
+            Add('G', "01110", "10001", "10000", "10111", "10001", "10001", "01111");
+            Add('H', "10001", "10001", "10001", "11111", "10001", "10001", "10001");
+            Add('I', "01110", "00100", "00100", "00100", "00100", "00100", "01110");
+            Add('J', "00111", "00010", "00010", "00010", "00010", "10010", "01100");
+            Add('K', "10001", "10010", "10100", "11000", "10100", "10010", "10001");
+            Add('L', "10000", "10000", "10000", "10000", "10000", "10000", "11111");
+            Add('M', "10001", "11011", "10101", "10101", "10001", "10001", "10001");
+            Add('N', "10001", "11001", "10101", "10011", "10001", "10001", "10001");
+            Add('O', "01110", "10001", "10001", "10001", "10001", "10001", "01110");
+            Add('P', "11110", "10001", "10001", "11110", "10000", "10000", "10000");
+            Add('Q', "01110", "10001", "10001", "10001", "10101", "10010", "01101");
+            Add('R', "11110", "10001", "10001", "11110", "10100", "10010", "10001");
+            Add('S', "01111", "10000", "10000", "01110", "00001", "00001", "11110");
+            Add('T', "11111", "00100", "00100", "00100", "00100", "00100", "00100");
+            Add('U', "10001", "10001", "10001", "10001", "10001", "10001", "01110");
+            Add('V', "10001", "10001", "10001", "10001", "10001", "01010", "00100");
+            Add('W', "10001", "10001", "10001", "10101", "10101", "11011", "10001");
+            Add('X', "10001", "10001", "01010", "00100", "01010", "10001", "10001");
+            Add('Y', "10001", "10001", "01010", "00100", "00100", "00100", "00100");
+            Add('Z', "11111", "00001", "00010", "00100", "01000", "10000", "11111");
+            Add('/', "00001", "00010", "00010", "00100", "01000", "01000", "10000");
+            Add(':', "00000", "00100", "00100", "00000", "00100", "00100", "00000");
+            Add('.', "00000", "00000", "00000", "00000", "00000", "01100", "01100");
+            Add('-', "00000", "00000", "00000", "11111", "00000", "00000", "00000");
+            Add(' ', "00000", "00000", "00000", "00000", "00000", "00000", "00000");
+        }
+
+        private static void Add(char c, string r0, string r1, string r2, string r3, string r4, string r5, string r6)
+        {
+            s_glyphs[c] = new string[] { r0, r1, r2, r3, r4, r5, r6 };
         }
     }
 }

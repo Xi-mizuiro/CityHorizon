@@ -2250,7 +2250,7 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("座椅前后", "Seat fore/aft"), I18n.T("正值向后挪，看清仪表台", "Positive moves camera back"), ref s.SeatOffsetZ, -0.6f, 0.6f, "0.00", "m", s);
                     Slider(rowW, ref y, I18n.T("座椅高度", "Seat height"), I18n.T("调整驾驶员视点高度", "Eye height offset"), ref s.SeatOffsetY, -0.35f, 0.35f, "0.00", "m", s);
                     Slider(rowW, ref y, I18n.T("座椅左右", "Seat lateral"), I18n.T("左右微调视点", "Eye lateral offset"), ref s.SeatOffsetX, -0.5f, 0.5f, "0.00", "m", s);
-                    Slider(rowW, ref y, I18n.T("座舱缩放", "Cockpit scale"), I18n.T("整体放大/缩小程序化座舱", "Scale the procedural cockpit"), ref s.CockpitScale, 0.65f, 1.4f, "0.00", "x", s);
+                    Slider(rowW, ref y, I18n.T("座舱缩放", "Cockpit scale"), I18n.T("整体放大/缩小座舱模型", "Scale the cockpit model"), ref s.CockpitScale, 0.65f, 1.4f, "0.00", "x", s);
                     bool oldHud = s.HideHud;
                     bool newHud = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.HideHud, I18n.T("隐藏驾驶 HUD（只保留纯视角画面）", "Hide driving HUD (clean view)"));
                     if (newHud != oldHud) { s.HideHud = newHud; s.Dirty = true; }

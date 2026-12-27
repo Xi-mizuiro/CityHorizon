@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.9.7%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.10.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -22,6 +22,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 ## ✨ The 30-second tour
 
 - 🚗 **Real first-person driving**: custom four-wheel physics at ~240 Hz sub-steps — independent suspension, tire grip and slip, automatic D/R gearbox, handbrake, ABS/TC/ESC. Drift if you like, leave the lane whenever you want, and leave fading tire marks with a light puff of tire smoke while drifting or handbraking.
+- 🪑 **Hand-built first-person cockpit**: dual analogue gauges, a centre digital gear/speed display, centre screen and rear-view mirror, wrapped around a modern three-spoke wheel. Needles carry critically damped inertia so the tach sweeps smoothly on shifts instead of snapping, and the cabin scales to fit each vehicle.
 - 🪄 **Summon your ride with the mouse**: pick one of 42 vanilla road vehicles in the `F9` garage; a translucent preview and heading arrow follow the cursor. Roads snap to lane centres, terrain drops exactly under the pointer, water and buildings turn red and refuse placement.
 - 🗺️ **City map & navigation**: press `N` for a live dark basemap of your city, click any road to set a destination, and let lane-aware A* routing guide you; auto-reroutes when you leave the route, with a rounded-square minimap along for the ride.
 - 🛣️ **3D road guide**: a soft sky-blue light ribbon runs down the centre of your driving lane with flowing chevrons pointing to the destination; it shifts to amber as a turn approaches, and a gentle pulsing halo marks the arrival point. Toggle it on its own and tune its length and brightness in `F10` → Navigation & Map.
@@ -70,6 +71,17 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 - Realistic by default without being punishing: drift and leave the lanes freely; ABS / TC / ESC and downforce are tunable.
 - Wheel animation: the four wheels are split out of the vanilla mesh and drawn separately, spinning around their fitted hub centre (no off-centre wobble); front wheels follow steering and every wheel compresses and rebounds with its suspension while the body rises and settles.
 - Tire effects: only real side-slip drifts or handbrake-locked rear wheels leave marks and a light puff of white smoke. Marks hug the actual ground height, are occluded by cars and buildings, and fade out over ~42 s (the oldest segment is overwritten when a wheel's ring buffer fills); they also appear on grass and terrain, slightly fainter. Toggle marks and smoke separately and tune mark strength (20–100%) in `F10` → Camera → Tire Effects.
+
+</details>
+
+<details>
+<summary><b>🪑 Hand-built cockpit</b></summary>
+
+- Modern three-spoke wheel: compact shield-shaped airbag pad, satin trim and side-spoke key panels; it turns with steering input.
+- Dual analogue dials: tachometer left, speedometer right, with printed scales and an amber-red redline. The centre LCD shows gear, speed and clock, while the centre screen and rear-view mirror sit inside solid satin bezels.
+- Solid bezels and vents: mirror, centre screen, centre vent and both side vents are real profiled rounded frames instead of thin tubes; the side vents are fitted flush to the dash surface.
+- Needle motion: driven by true speed and RPM through critically damped springs — brisk rise, slightly slower tach fall and light speedometer damping — so shifts glide instead of teleporting. LCD and HUD numbers stay instantaneous.
+- One detailed cabin is shared by every vehicle and scaled to fit body size.
 
 </details>
 
@@ -134,7 +146,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 - **Does it conflict with FPSCamera / IOperateIt?** FPSCamera coexists; exiting fully restores the vanilla camera, FOV, shadows and UI. Disable the driving feature of IOperateIt and similar mods first.
 - **Why isn't it on Steam Workshop?** Not uploaded yet — install manually as above.
 - **Does the mouse wheel leak to the camera when a panel or the map is open?** No; it only scrolls the panel, and inside the map it only zooms the map.
-- **Known limitations**: the cockpit is a generic procedural interior auto-fitted to vehicle size; collision blocks but never pushes; steering-wheel peripherals are not supported; articulated trucks, trams, trains, metro, ships and planes are not supported yet.
+- **Known limitations**: every vehicle shares the same hand-built, detailed cockpit (dual analogue gauges, centre digital display, centre screen and rear-view mirror), scaled to fit body size; collision blocks but never pushes; steering-wheel peripherals are not supported; articulated trucks, trams, trains, metro, ships and planes are not supported yet.
 
 ## 🛠 Building from source
 
