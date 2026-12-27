@@ -657,7 +657,7 @@ namespace CityHorizon
         /// <summary>Draws the driving minimap (bottom-left) and the turn-by-turn card above it.</summary>
         private void DrawNavigation(ModSettings s, HudData h)
         {
-            if (Nav == null || !s.MinimapEnabled) return;
+            if (Nav == null) return;
             const float inset = 6f;
             float inner = Mathf.Round(196f * Mathf.Clamp(s.MinimapScale, 0.8f, 1.4f));
             float outer = inner + inset * 2f;
@@ -665,11 +665,14 @@ namespace CityHorizon
             float oy = m_vh - 26f - 12f - outer;
             float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0.001f, 0.05f);
 
-            // ---------------- turn card above minimap ----------------
+            // ---------------- turn card above minimap (stays when the minimap is hidden) ----------------
             float turnTarget = Nav.HasDestination ? 1f : 0f;
             float turnAlpha = StepSmooth(ref m_turnCardAnim, turnTarget, 0.065f);
+            float turnBottom = s.MinimapEnabled ? oy - 10f : oy + outer;
             if (Nav.HasDestination || (turnAlpha > 0.002f && m_turnCacheValid))
-                DrawTurnCard(s, ox, oy - 10f, Mathf.Max(outer, 286f), turnAlpha);
+                DrawTurnCard(s, ox, turnBottom, Mathf.Max(outer, 286f), turnAlpha);
+
+            if (!s.MinimapEnabled) return;
 
             // ---------------- minimap panel ----------------
             Color oldCol = GUI.color;
@@ -1478,7 +1481,10 @@ namespace CityHorizon
                     && m_bldZoom == m_mapZoom && m_bldPhys == bPhys
                     && m_bldCanvasW == bCoverW && m_bldCanvasH == bCoverH;
                 bool covers = cacheFresh && LayerCoversViewport(m_bldCenter, m_bldZoom, bCoverW, bCoverH, canvas);
-                if (!covers && (viewSettled || !hasCache))
+                // A palette toggle is not a pan/zoom gesture: rebuild immediately even if the
+                // user happens to be dragging or zooming so the checkbox responds at once.
+                bool paletteChanged = hasCache && m_bldColored != s.MapColorBuildings;
+                if (!covers && (viewSettled || !hasCache || paletteChanged))
                 {
                     RebuildBuildingLayer(btw, bth, bPhys, bCoverW, bCoverH, s.MapColorBuildings);
                     rebuiltBuilding = true;

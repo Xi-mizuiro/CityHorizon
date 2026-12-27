@@ -120,6 +120,7 @@ namespace CityHorizon
             {
                 S.Save();
                 m_camera.ResetLook();
+                m_launcher.ResetStandalonePosition();
             };
             m_ui.Nav = m_nav;
             m_nav.OnNotify = delegate(string msg, float dur)
@@ -556,7 +557,8 @@ namespace CityHorizon
                     m_hud.GearText = v.GearText;
                     m_hud.Handbrake = v.HandbrakeInput;
                     m_hud.OnRoad = v.OnRoad;
-                    m_hud.CollisionEnabled = S.CollisionEnabled;
+                    m_hud.CollisionEnabled = S.CollisionEnabled
+                                             && (S.CollideBuildings || S.CollideVehicles || S.CollidePedestrians);
                     m_hud.ViewName = m_camera.ViewName();
                     m_hud.UsingGamepad = m_lastInput != null && m_lastInput.UsingGamepad;
                 }

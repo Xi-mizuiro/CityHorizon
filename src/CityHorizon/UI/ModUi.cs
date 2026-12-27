@@ -2180,8 +2180,8 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("刹车响应时间", "Brake response"), I18n.T("0 = 零延迟，越大越柔和", "0 = instant, higher = softer"), ref s.BrakeResponse, 0f, 0.4f, "0.00", "s", s);
                     y += 10f;
                     y = Section(y, I18n.T("手柄", "Gamepad"));
-                    Slider(rowW, ref y, I18n.T("摇杆死区", "Stick deadzone"), I18n.T("低于该阈值视为回中", "Ignore stick input below this"), ref s.GamepadDeadzone, 0f, 0.4f, "0.00", "", s);
-                    Slider(rowW, ref y, I18n.T("摇杆曲线", "Stick curve"), I18n.T("越大越容易微操，1 为线性", "Higher = finer near center, 1 = linear"), ref s.GamepadCurve, 1f, 3f, "0.00", "", s);
+                    Slider(rowW, ref y, I18n.T("手柄死区", "Gamepad deadzone"), I18n.T("摇杆与扳机低于该阈值视为回中", "Ignore stick/trigger input below this"), ref s.GamepadDeadzone, 0f, 0.4f, "0.00", "", s);
+                    Slider(rowW, ref y, I18n.T("手柄输入曲线", "Gamepad input curve"), I18n.T("摇杆与扳机的响应曲线，越大越容易微操，1 为线性", "Stick/trigger response curve; higher = finer near center, 1 = linear"), ref s.GamepadCurve, 1f, 3f, "0.00", "", s);
                 }
                 else if (m_tabIndex == 1)
                 {
@@ -2214,7 +2214,11 @@ namespace CityHorizon
                             s.Dirty = true;
                         }
                     }
-                    y += 106f;
+                    y += 100f;
+                    GUI.Label(new Rect(12f, y, rowW - 12f, 20f),
+                        I18n.T("默认视角在下次召唤车辆时应用。", "The default view applies on the next spawn."),
+                        m_lblTiny);
+                    y += 26f;
                     y = Section(y, I18n.T("退出驾驶后的视角", "Camera after exiting"));
                     GUI.Label(new Rect(12f, y, 296f, 32f), I18n.T("下车镜头", "On exit"), m_lbl);
                     string[] exitNames = {
@@ -2234,7 +2238,7 @@ namespace CityHorizon
                     y += 32f;
                     GUI.Label(new Rect(12f, y, rowW - 12f, 20f),
                         I18n.T("下车时镜头约 0.45 秒平滑过渡到所选视角；座驾会淡出消失。",
-                               "The camera blends for ~0.45 s to the chosen view; the car fades out."),
+                               "The camera blends for ~0.45 s to the chosen exit view; the car fades out."),
                         m_lblTiny);
                     y += 26f;
                     Slider(rowW, ref y, I18n.T("座舱视场角 FOV", "Cockpit FOV"), I18n.T("座舱第一人称的纵向视野角度", "Vertical field of view in cockpit"), ref s.CockpitFov, 45f, 105f, "0", "°", s);

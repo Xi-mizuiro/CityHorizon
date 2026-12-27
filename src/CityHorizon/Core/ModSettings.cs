@@ -352,6 +352,10 @@ namespace CityHorizon
             GuidelineDestHalo = d.GuidelineDestHalo;
             GuidelineRange = d.GuidelineRange;
             GuidelineBrightness = d.GuidelineBrightness;
+            Language = d.Language;
+            LauncherX = d.LauncherX;
+            LauncherY = d.LauncherY;
+            LauncherFoldUui = d.LauncherFoldUui;
             Dirty = true;
         }
     }

@@ -168,6 +168,15 @@ namespace CityHorizon
             }
         }
 
+        public void ResetStandalonePosition()
+        {
+            // Settings reset restores LauncherX/Y to -1: drop the standalone button so the
+            // next Tick rebuilds it at the default right-hand slot.
+            if (m_uuiActive || m_button == null) return;
+            CleanupStandaloneResources();
+            m_initializedThisLevel = false;
+        }
+
         public void Shutdown()
         {
             try

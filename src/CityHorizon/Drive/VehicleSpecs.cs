@@ -415,7 +415,18 @@ namespace CityHorizon
             float peakRpmRad = s.PeakTorqueRpm * 2f * Mathf.PI / 60f;
             float powerTorque = (wheelPower / 0.85f) / Mathf.Max(1f, peakRpmRad);
             float accelTorque = s.BaseAccel * s.Mass * r / Mathf.Max(0.1f, s.GearRatios[0] * s.FinalDrive * 0.90f * 0.95f);
-            s.PeakTorque = Mathf.Max(accelTorque, powerTorque * 1.02f);
+            // Default (1.0x) drivetrain calibration: scale power per vehicle class so the stock
+            // feel is responsive without maxing the acceleration slider. The AccelerationScale
+            // setting still multiplies on top of this at runtime (0.3x .. 3.0x).
+            float classPowerScale;
+            switch (s.Class)
+            {
+                case VehicleClass.Bus: classPowerScale = 1.30f; break;
+                case VehicleClass.Truck: classPowerScale = 1.30f; break;
+                case VehicleClass.Van: classPowerScale = 1.60f; break;
+                default: classPowerScale = 1.80f; break; // Car / Other
+            }
+            s.PeakTorque = Mathf.Max(accelTorque, powerTorque * 1.02f) * classPowerScale;
             if (float.IsNaN(s.PeakTorque) || s.PeakTorque <= 0f) s.PeakTorque = 300f;
         }
     }

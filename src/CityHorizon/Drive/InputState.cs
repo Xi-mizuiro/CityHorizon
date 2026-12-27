@@ -166,11 +166,13 @@ namespace CityHorizon
             float rawRt = m_padConnected ? (m_pad.bRightTrigger / 255f) : 0f;
 
             float gpSteer = ApplyDeadzoneCurve(rawLx, s.GamepadDeadzone, s.GamepadCurve);
-            float gpThrottle = rawRt > 0.04f ? Mathf.Clamp01((rawRt - 0.04f) / 0.96f) : 0f;
-            float gpBrake = rawLt > 0.04f ? Mathf.Clamp01((rawLt - 0.04f) / 0.96f) : 0f;
+            float gpThrottle = ApplyDeadzoneCurve(rawRt, s.GamepadDeadzone, s.GamepadCurve);
+            float gpBrake = ApplyDeadzoneCurve(rawLt, s.GamepadDeadzone, s.GamepadCurve);
+            float gpLookX = ApplyDeadzoneCurve(rawRx, s.GamepadDeadzone, s.GamepadCurve);
+            float gpLookY = ApplyDeadzoneCurve(rawRy, s.GamepadDeadzone, s.GamepadCurve);
 
             bool gpActive = Mathf.Abs(gpSteer) > 0.02f || gpThrottle > 0.02f || gpBrake > 0.02f
-                            || Mathf.Abs(rawRx) > 0.2f || Mathf.Abs(rawRy) > 0.2f
+                            || Mathf.Abs(gpLookX) > 0.02f || Mathf.Abs(gpLookY) > 0.02f
                             || (m_padConnected && (m_buttons & (PAD_A | PAD_B | PAD_X | PAD_Y | PAD_LB | PAD_RB)) != 0);
             if (gpActive) m_usingGamepad = true;
             else if (Input.anyKeyDown || Mathf.Abs(Input.GetAxisRaw("Mouse X")) > 0.01f || Mathf.Abs(Input.GetAxisRaw("Mouse Y")) > 0.01f)
@@ -221,8 +223,8 @@ namespace CityHorizon
             bool rmb = Input.GetMouseButton(1);
             inp.LookMouseX = rmb ? Input.GetAxisRaw("Mouse X") : 0f;
             inp.LookMouseY = rmb ? Input.GetAxisRaw("Mouse Y") : 0f;
-            inp.LookStickX = Mathf.Abs(rawRx) > 0.15f ? rawRx : 0f;
-            inp.LookStickY = Mathf.Abs(rawRy) > 0.15f ? rawRy : 0f;
+            inp.LookStickX = Mathf.Abs(gpLookX) > 0.02f ? gpLookX : 0f;
+            inp.LookStickY = Mathf.Abs(gpLookY) > 0.02f ? gpLookY : 0f;
 
             // Arrow keys: hold to turn the view direction (look around), release to recenter.
             float keyLookX = 0f, keyLookY = 0f;

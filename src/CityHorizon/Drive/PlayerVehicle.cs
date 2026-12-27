@@ -130,6 +130,12 @@ namespace CityHorizon
             return true;
         }
 
+        // Longitudinal slip ratio currently carried by wheel i (relaxed tire state, signed:
+        // positive = wheel spinning faster than the road along travel, negative = braking slip).
+        public float WheelSlipRatio(int i) { return (i >= 0 && i < 4) ? m_wheelKappa[i] : 0f; }
+        /// <summary>Actual angular velocity of wheel i (rad/s, + = rolling forward).</summary>
+        public float WheelOmega(int i) { return (i >= 0 && i < 4) ? m_wheelOmega[i] : 0f; }
+
         // Internal
         private float[] m_groundY = new float[4];
         private bool[] m_groundRoad = new bool[4];
@@ -138,6 +144,11 @@ namespace CityHorizon
         private float[] m_wheelComp = new float[4];
         private float[] m_visComp = new float[4]; // frame-smoothed compression for the wheel rig
         private float[] m_wheelSpin = new float[4]; // accumulated wheel roll angle (radians)
+        // Per-wheel rotational state for the longitudinal tire model. m_wheelOmega is the real
+        // wheel angular velocity (rad/s, + = rolling forward); m_wheelKappa is the relaxed
+        // longitudinal slip ratio used by the combined-slip tire force.
+        private float[] m_wheelOmega = new float[4];
+        private float[] m_wheelKappa = new float[4];
         private Vector3 m_groundNormal = Vector3.up;
         private float m_centerGroundY;
         private bool m_centerOnRoad = true;
@@ -222,7 +233,12 @@ namespace CityHorizon
             m_liftBudget = 0f;
             m_bodyOffset = 0f;
             BodyOffsetY = 0f;
-            for (int i = 0; i < 4; i++) { m_wheelComp[i] = 0f; m_visComp[i] = 0f; m_wheelSpin[i] = 0f; m_wheelGrounded[i] = false; m_wheelSlip[i] = 0f; }
+            for (int i = 0; i < 4; i++)
+            {
+                m_wheelComp[i] = 0f; m_visComp[i] = 0f; m_wheelSpin[i] = 0f;
+                m_wheelGrounded[i] = false; m_wheelSlip[i] = 0f;
+                m_wheelOmega[i] = 0f; m_wheelKappa[i] = 0f;
+            }
             SyncVisual();
         }
 
@@ -252,7 +268,12 @@ namespace CityHorizon
             LateralAccelSmoothed = 0f;
             m_hasPrevPlane = false;
             m_liftBudget = 0f;
-            for (int i = 0; i < 4; i++) { m_wheelComp[i] = 0f; m_visComp[i] = 0f; m_wheelSpin[i] = 0f; m_wheelGrounded[i] = false; m_wheelSlip[i] = 0f; }
+            for (int i = 0; i < 4; i++)
+            {
+                m_wheelComp[i] = 0f; m_visComp[i] = 0f; m_wheelSpin[i] = 0f;
+                m_wheelGrounded[i] = false; m_wheelSlip[i] = 0f;
+                m_wheelOmega[i] = 0f; m_wheelKappa[i] = 0f;
+            }
             SyncVisual();
         }
 
@@ -534,7 +555,6 @@ namespace CityHorizon
             float v2 = speed * speed;
 
             float maxSpeed = Mathf.Max(5f, Spec.BaseMaxSpeed * Settings.SpeedScale);
-            float baseAccel = Spec.BaseAccel * Settings.AccelerationScale;
 
             // ---------------- Steering ----------------
             float steerLockScale = Mathf.Clamp(Settings.SteeringMaxAngle / 35f, 0.3f, 2f);
@@ -596,7 +616,29 @@ namespace CityHorizon
             // Brake overrides throttle while both pressed
             if (brakePedal > 0.15f) drivePedal = 0f;
 
-            float wheelRpm = absFwd / (2f * Mathf.PI * Mathf.Max(0.1f, Spec.AvgRadius)) * 60f;
+            // Top speed scale is a real re-gearing: taller final drive (so redline lands at
+            // BaseMaxSpeed * SpeedScale), torque multiplied by the same factor so wheel force and
+            // low-speed acceleration are unchanged, and aero loads scaled by 1/scale^2 so the
+            // scaled top speed is physically reachable instead of just moving a soft cap.
+            float speedScale = Mathf.Clamp(Settings.SpeedScale, 0.4f, 4f);
+            float effFinalDrive = Spec.FinalDrive / speedScale;
+            float aeroScale = 1f / (speedScale * speedScale);
+            float radiusAvg = Mathf.Max(0.1f, Spec.AvgRadius);
+
+            // Driven-wheel speed drives gearbox / clutch RPM. Shift scheduling still follows
+            // vehicle speed so wheelspin cannot cause a bogging upshift cascade.
+            float drivenOmegaSum = 0f, drivenShareSum = 0f;
+            for (int i = 0; i < 4; i++)
+            {
+                float share = Spec.IsFront[i] ? Spec.DriveBiasFront * 0.5f : (1f - Spec.DriveBiasFront) * 0.5f;
+                if (share <= 0.001f) continue;
+                drivenOmegaSum += m_wheelOmega[i] * share;
+                drivenShareSum += share;
+            }
+            float drivenOmega = drivenShareSum > 0.001f ? drivenOmegaSum / drivenShareSum : forwardSpeed / radiusAvg;
+            float drivenWheelRpm = Mathf.Abs(drivenOmega) / (2f * Mathf.PI) * 60f;
+
+            float wheelRpm = absFwd / (2f * Mathf.PI * radiusAvg) * 60f;
             int gearCount = Spec.GearRatios.Length;
             float ratio;
             if (DriveDir > 0)
@@ -604,7 +646,7 @@ namespace CityHorizon
                 if (m_gear < 1) m_gear = 1;
                 if (m_gear > gearCount) m_gear = gearCount;
                 if (m_shiftTimer > 0f) m_shiftTimer -= h;
-                float rpmNow = Mathf.Max(Spec.IdleRpm, wheelRpm * Spec.GearRatios[m_gear - 1] * Spec.FinalDrive);
+                float rpmNow = Mathf.Max(Spec.IdleRpm, wheelRpm * Spec.GearRatios[m_gear - 1] * effFinalDrive);
                 if (m_shiftTimer <= 0f)
                 {
                     if (rpmNow > Spec.ShiftUpRpm && m_gear < gearCount && drivePedal > 0.15f)
@@ -624,12 +666,12 @@ namespace CityHorizon
                     }
                 }
                 ratio = Spec.GearRatios[m_gear - 1];
-                m_rpm = Mathf.Max(Spec.IdleRpm, wheelRpm * ratio * Spec.FinalDrive);
+                m_rpm = Mathf.Max(Spec.IdleRpm, drivenWheelRpm * ratio * effFinalDrive);
             }
             else
             {
                 ratio = Spec.ReverseRatio;
-                m_rpm = Mathf.Max(Spec.IdleRpm, wheelRpm * ratio * Spec.FinalDrive);
+                m_rpm = Mathf.Max(Spec.IdleRpm, drivenWheelRpm * ratio * effFinalDrive);
             }
 
             // Clutch-slip launch RPM for feel / torque curve
@@ -645,21 +687,22 @@ namespace CityHorizon
             float torqueFactor = 0.72f + 0.28f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(t * 0.82f + 0.09f));
             if (m_shiftTimer > 0f) torqueFactor *= 0.22f;
 
-            float engineTorque = Spec.PeakTorque * torqueFactor * Mathf.Clamp01(drivePedal);
-            float totalDriveForce = engineTorque * ratio * Spec.FinalDrive * 0.90f / Mathf.Max(0.1f, Spec.AvgRadius) * DriveDir;
-            if (handbrake) totalDriveForce *= 0.25f;
+            // Acceleration scale multiplies engine torque (0.3x .. 3.0x). Speed scale multiplies
+            // torque too, cancelling the taller final drive, so the two sliders stay independent.
+            float engineTorque = Spec.PeakTorque * speedScale * torqueFactor * Mathf.Clamp01(drivePedal) * Settings.AccelerationScale;
+            float axleDriveTorque = engineTorque * ratio * effFinalDrive * 0.90f * DriveDir;
             float speedLimit = DriveDir > 0 ? maxSpeed : maxSpeed * Spec.ReverseSpeedFactor;
-            if (forwardSpeed * DriveDir > speedLimit) totalDriveForce = 0f;
-            if (absFwd > speedLimit + 0.5f && drivePedal > 0.01f) totalDriveForce = 0f;
+            if (forwardSpeed * DriveDir > speedLimit) axleDriveTorque = 0f;
+            if (absFwd > speedLimit + 0.5f && drivePedal > 0.01f) axleDriveTorque = 0f;
 
             // ---------------- Aerodynamics ----------------
-            float downforceN = Settings.Downforce * Spec.DownforceCoeff * v2;
+            float downforceN = Settings.Downforce * Spec.DownforceCoeff * aeroScale * v2;
             force += -up * downforceN;
             float extraDownPerWheel = downforceN * 0.25f;
 
             if (speed > 0.05f)
             {
-                float dragF = Spec.DragCoeff * v2;
+                float dragF = Spec.DragCoeff * aeroScale * v2;
                 float rollF = Spec.RollingCoeff * mass * g * (m_centerOnRoad ? 1f : 2.2f);
                 force += -Velocity * ((dragF + rollF) / speed);
             }
@@ -729,28 +772,26 @@ namespace CityHorizon
             for (int i = 0; i < 4; i++)
             {
                 bool front = Spec.IsFront[i];
-                float radius = Spec.WheelRadius[i];
-                // Wheel roll angle for the visual rig: pure rolling at road speed; handbrake
-                // locks the rear wheels and a touch of launch slip spins the driven axle.
+                float radius = Mathf.Max(0.12f, Spec.WheelRadius[i]);
+                // Visual wheel angle follows the real wheel angular velocity (wheelspin / lockup included).
                 {
-                    bool lockWheel = handbrake && !front && Mathf.Abs(forwardSpeed) > 0.25f;
-                    if (!lockWheel)
-                    {
-                        float rate = forwardSpeed / Mathf.Max(0.12f, radius);
-                        float share = front ? Spec.DriveBiasFront * 0.5f : (1f - Spec.DriveBiasFront) * 0.5f;
-                        if (share > 0.15f && drivePedal > 0.5f && forwardSpeed > -0.5f && forwardSpeed < 8f)
-                            rate += drivePedal * (1f - Mathf.Clamp01(forwardSpeed / 8f)) * 12f;
-                        float ang = m_wheelSpin[i] + rate * h;
-                        if (ang > 6283.185f || ang < -6283.185f) ang = ang % 6.2831853f;
-                        m_wheelSpin[i] = ang;
-                    }
+                    float ang = m_wheelSpin[i] + m_wheelOmega[i] * h;
+                    if (ang > 6283.185f || ang < -6283.185f) ang = ang % 6.2831853f;
+                    m_wheelSpin[i] = ang;
                 }
                 Vector3 anchorWorld = anchors[i];
                 float comp = comps[i];
                 m_wheelComp[i] = Mathf.Clamp(comp, -0.1f, travel);
 
                 if (comp <= 0f)
+                {
+                    // Airborne: let the wheel settle toward road speed instead of spinning up
+                    // unbounded on the throttle and producing a huge slip spike on landing.
+                    float airK = h / (h + 0.10f);
+                    m_wheelOmega[i] += (forwardSpeed / radius - m_wheelOmega[i]) * airK;
+                    m_wheelKappa[i] += (0f - m_wheelKappa[i]) * airK;
                     continue;
+                }
 
                 m_wheelGrounded[i] = true;
                 compSum += Mathf.Min(comp, travel);
@@ -788,7 +829,13 @@ namespace CityHorizon
                 grounded++;
 
                 float Fz = Fspring + extraDownPerWheel;
-                if (Fz <= 1f) continue;
+                if (Fz <= 1f)
+                {
+                    float airK = h / (h + 0.10f);
+                    m_wheelOmega[i] += (forwardSpeed / radius - m_wheelOmega[i]) * airK;
+                    m_wheelKappa[i] += (0f - m_wheelKappa[i]) * airK;
+                    continue;
+                }
 
                 // Tire local frame on the ground plane
                 Vector3 fp = fwd, rp = right;
@@ -813,20 +860,13 @@ namespace CityHorizon
                 float vLat = Vector3.Dot(vPoint, wheelRight);
 
                 float mu = muSurface * Settings.Grip * (front ? Spec.GripFront : Spec.GripRear);
-                if (!front && handbrake) mu *= 0.55f;
                 float peak = front ? Spec.SlipPeakFront : Spec.SlipPeakRear;
-
-                // Lateral force (Pacejka-lite)
-                float alpha = Mathf.Atan2(vLat, Mathf.Abs(vLong) + 0.6f);
-                float ax = Mathf.Abs(alpha) / Mathf.Max(0.02f, peak);
-                float latCurve;
-                if (ax <= 1f) latCurve = ax * (2f - ax);
-                else latCurve = 1f - 0.16f * (1f - Mathf.Exp(-(ax - 1f) * 0.9f));
 
                 // ---- Tire-effect intensity: lateral slide (drifting) or locked rear wheels under handbrake ----
                 // Straight-line braking and standing burnouts intentionally do not trigger marks/smoke.
                 // Realistic gates: visible rubber marks need a proper drift angle at speed, or a
                 // handbrake-locked rear axle while the car is still moving at a meaningful speed.
+                float alpha = Mathf.Atan2(vLat, Mathf.Abs(vLong) + 0.6f);
                 float slideK = 0f;
                 float absLat = Mathf.Abs(vLat);
                 float absAng = Mathf.Abs(alpha);
@@ -842,64 +882,120 @@ namespace CityHorizon
                 m_wheelSlip[i] = Mathf.Clamp01(Mathf.Max(slideK, lockK));
 
                 float FzCap = mu * Fz;
-                float Fy = -Mathf.Sign(alpha) * FzCap * Mathf.Clamp01(latCurve);
+                float kappaPeak = KappaPeak;
+                float vRef = Mathf.Max(Mathf.Abs(vLong), 2.0f);
+                float omega = m_wheelOmega[i];
+                float kappa = m_wheelKappa[i];
+
+                // Combined-slip tire force at the current relaxed slip state. dfxdk is the
+                // longitudinal stiffness on the rising side of the curve, used to integrate the
+                // wheel speed implicitly so stiff low-speed tire forces cannot oscillate.
+                float fx0, fy0, dfxdk;
+                TireSlipForces(kappa, alpha, kappaPeak, peak, FzCap, out fx0, out fy0, out dfxdk);
+
+                // ---- Wheel torques ----
+                float driveShare = front ? Spec.DriveBiasFront * 0.5f : (1f - Spec.DriveBiasFront) * 0.5f;
+                float wheelDriveTorque = axleDriveTorque * driveShare;
+
+                // Traction control: trim drive torque when a driven wheel spins faster than the road.
+                if (Settings.TcStrength > 0.01f && driveShare > 0.001f && drivePedal > 0.05f && wheelDriveTorque != 0f)
+                {
+                    float driveDirSign = wheelDriveTorque >= 0f ? 1f : -1f;
+                    float driveSlip = Mathf.Max(0f, kappa * driveDirSign);
+                    float over = Mathf.Clamp01((driveSlip - 0.55f * kappaPeak) / (0.85f * kappaPeak));
+                    if (over > 0f)
+                        wheelDriveTorque *= Mathf.Clamp01(1f - 3.0f * Settings.TcStrength * over);
+                }
+
+                // Service brake torque. Grip is no longer baked in here: the tire model itself
+                // limits how much brake torque the road can accept, which is what allows lockup.
+                float brakeShare = front ? Spec.BrakeBiasFront * 0.5f : (1f - Spec.BrakeBiasFront) * 0.5f;
+                float serviceBrakeTorque = brakePedal * Spec.BaseBrakeDecel * mass * brakeShare * radius;
+                if (Settings.AbsStrength > 0.01f && brakePedal > 0.02f && Mathf.Abs(vLong) > 1.0f)
+                {
+                    float travelSign = vLong >= 0f ? 1f : -1f;
+                    float brakeSlip = Mathf.Max(0f, -kappa * travelSign);
+                    float cut = Mathf.Clamp01((brakeSlip - 0.45f * kappaPeak) / (0.85f * kappaPeak));
+                    if (cut > 0f)
+                        serviceBrakeTorque *= Mathf.Max(0.04f, 1f - 0.94f * Settings.AbsStrength * cut);
+                }
+                float engineBrakeTorque = 0f;
+                if (drivePedal < 0.05f && absFwd > 0.3f && driveShare > 0.001f)
+                    engineBrakeTorque = 0.35f * mass * driveShare * 2f * radius; // same coast drag as before
+                // Handbrake: strong enough per rear wheel to hold a locked wheel against peak grip
+            // (a weaker torque let the tire torque break lockup and chatter around the threshold).
+            float hbTorque = (handbrake && !front) ? Spec.BaseBrakeDecel * mass * 0.75f * radius : 0f;
+                float brakeTorque = serviceBrakeTorque + engineBrakeTorque + hbTorque;
+
+                // ---- Wheel rotational dynamics ----
+                // Semi-implicit 2-state step (wheel omega + relaxed slip). Solving the tire
+                // stiffness inside the matrix keeps the stiff low-speed/lockup contact stable at
+                // the existing 4.5 ms sub-step without extra CPU.
+                float wheelMass = Mathf.Clamp(mass * 0.022f, 20f, 90f);
+                float wheelInertia = Mathf.Clamp(0.55f * wheelMass * radius * radius, 0.9f, 16f);
+                float relaxTau = Mathf.Clamp(0.30f / Mathf.Max(Mathf.Abs(vLong), 3.0f), 0.014f, 0.08f);
+                float relaxK = h / (h + relaxTau);
+                float K = Mathf.Max(0f, dfxdk);
+                float C = K * relaxK * radius / vRef;
+                float denom = 1f + h * radius * C / wheelInertia;
+                float rhs = omega + (h / wheelInertia) * (wheelDriveTorque - radius * fx0
+                             + radius * K * relaxK * (vLong / vRef + kappa));
+                float omegaTrial = rhs / denom;
+
+                float omegaFinal = omegaTrial;
+                if (brakeTorque > 0.0001f)
+                {
+                    float brakeImpulse = brakeTorque / wheelInertia * h;
+                    if (Mathf.Abs(omega) < 1e-4f)
+                    {
+                        if (Mathf.Abs(omegaTrial) <= brakeImpulse) omegaFinal = 0f;
+                        else omegaFinal = Mathf.Sign(omegaTrial) * (Mathf.Abs(omegaTrial) - brakeImpulse);
+                    }
+                    else if (Mathf.Abs(omegaTrial) <= brakeImpulse)
+                    {
+                        omegaFinal = 0f;
+                    }
+                    else
+                    {
+                        float dir = Mathf.Sign(omega);
+                        omegaFinal = omegaTrial - dir * brakeImpulse;
+                        if (omegaFinal * dir < 0f) omegaFinal = 0f;
+                    }
+                }
+
+                float kappaNew = (1f - relaxK) * kappa
+                                 + relaxK * Mathf.Clamp((radius * omegaFinal - vLong) / vRef, -3f, 3f);
+                float fxNew, fyNew, derivNew;
+                TireSlipForces(kappaNew, alpha, kappaPeak, peak, FzCap, out fxNew, out fyNew, out derivNew);
 
                 // Low-speed lateral damping (blend in when almost stopped)
                 if (absFwd < 1.5f)
                 {
                     float lowBlend = 1f - Mathf.Clamp01(absFwd / 1.5f);
                     float dampLat = Mathf.Clamp(-vLat * Fz * 0.30f, -FzCap, FzCap);
-                    Fy = Mathf.Lerp(Fy, dampLat, lowBlend * 0.7f);
+                    fyNew = Mathf.Lerp(fyNew, dampLat, lowBlend * 0.7f);
                 }
 
-                // Longitudinal request
-                float driveShare = front ? Spec.DriveBiasFront * 0.5f : (1f - Spec.DriveBiasFront) * 0.5f;
-                float driveF = totalDriveForce * driveShare;
+                // Combined friction circle: the tire force vector never exceeds mu * Fz.
+                float frictionRoom = Mathf.Sqrt(Mathf.Max(0f, FzCap * FzCap - fyNew * fyNew));
+                if (fxNew > frictionRoom) fxNew = frictionRoom;
+                else if (fxNew < -frictionRoom) fxNew = -frictionRoom;
 
-                float brakeShare = front ? Spec.BrakeBiasFront * 0.5f : (1f - Spec.BrakeBiasFront) * 0.5f;
-                float brakeF = brakePedal * Spec.BaseBrakeDecel * mass * brakeShare * (0.6f + 0.4f * Settings.Grip);
-                if (!front && handbrake)
-                    brakeF += Spec.BaseBrakeDecel * mass * 0.50f * (0.6f + 0.4f * Settings.Grip);
-                if (drivePedal < 0.05f && absFwd > 0.3f)
+                // Static hold: with the brake or handbrake held at walking pace, a locked wheel
+                // must not keep pushing the car with stale slip (that used to creep it backwards).
+                // Replace the slip curve with symmetric viscous hold clamped by tire grip.
+                bool frictionBrake = serviceBrakeTorque > 0.001f || hbTorque > 0.001f;
+                if (frictionBrake && Mathf.Abs(vLong) < 0.5f && Mathf.Abs(omegaFinal) < 0.8f)
                 {
-                    // Engine braking / coast drag
-                    brakeF += 0.35f * mass * driveShare * 2f;
+                    omegaFinal = 0f;
+                    kappaNew = 0f;
+                    fxNew = Mathf.Clamp(-vLong * mass * 25f, -frictionRoom, frictionRoom);
                 }
 
-                float brakeCap = FzCap * 0.98f;
-                if (Settings.AbsStrength > 0.01f)
-                    brakeCap *= 1f - 0.20f * Settings.AbsStrength * Mathf.Clamp01(Mathf.Abs(alpha) * 2.2f);
-                if (brakeF > brakeCap) brakeF = brakeCap;
+                m_wheelOmega[i] = Mathf.Clamp(omegaFinal, -400f, 400f);
+                m_wheelKappa[i] = kappaNew;
 
-                float Fx = driveF;
-                if (driveF != 0f && Settings.TcStrength > 0.01f)
-                {
-                    float slide = Mathf.Clamp01(Mathf.Abs(alpha) / Mathf.Max(0.05f, peak) - 0.6f);
-                    float tcCap = FzCap * (1f - 0.35f * Settings.TcStrength * slide);
-                    if (Fx > tcCap) Fx = tcCap;
-                    else if (Fx < -tcCap) Fx = -tcCap;
-                }
-
-                if (brakeF > 0f)
-                {
-                    if (Mathf.Abs(vLong) > 0.15f)
-                    {
-                        Fx -= Mathf.Sign(vLong) * brakeF;
-                    }
-                    else
-                    {
-                        Fx -= vLong * mass * 6f;
-                        if (Fx > brakeF) Fx = brakeF;
-                        else if (Fx < -brakeF) Fx = -brakeF;
-                    }
-                }
-
-                // Friction circle
-                float frictionRoom = Mathf.Sqrt(Mathf.Max(0f, FzCap * FzCap - Fy * Fy));
-                if (Fx > frictionRoom) Fx = frictionRoom;
-                else if (Fx < -frictionRoom) Fx = -frictionRoom;
-
-                Vector3 Ft = wheelFwd * Fx + wheelRight * Fy;
+                Vector3 Ft = wheelFwd * fxNew + wheelRight * fyNew;
                 force += Ft;
                 torque += Vector3.Cross(contactPoint - com, Ft);
             }
@@ -914,16 +1010,6 @@ namespace CityHorizon
             else
             {
                 m_bodyOffset = Mathf.Lerp(m_bodyOffset, 0f, 1f - Mathf.Exp(-h * 14f));
-            }
-
-            // Handbrake: additional longitudinal deceleration at the chassis level
-            if (handbrake && grounded >= 1)
-            {
-                float hbDecel = Spec.BaseBrakeDecel * 0.55f * (0.6f + 0.4f * Settings.Grip) * mass;
-                if (Mathf.Abs(forwardSpeed) > 0.15f)
-                    force -= fwdH * (Mathf.Sign(forwardSpeed) * hbDecel);
-                else
-                    force -= fwdH * (forwardSpeed * mass * 12f);
             }
 
             // ---------------- ESC (yaw stabilization) ----------------
@@ -970,10 +1056,54 @@ namespace CityHorizon
 
             Rotation = RotateLocal(Rotation, OmegaLocal, h);
 
-            // Static stop: kill tiny residual rolling when brake is held
-            if (brakePedal > 0.2f && !handbrake && Mathf.Abs(forwardSpeed) < 0.12f && Mathf.Abs(lateralSpeed) < 0.5f)
+            // Static stop: kill tiny residual rolling when the brake or handbrake is held.
+            if ((brakePedal > 0.2f || handbrake) && Mathf.Abs(forwardSpeed) < 0.25f && Mathf.Abs(lateralSpeed) < 0.5f)
             {
                 Velocity -= fwdH * Vector3.Dot(Velocity, fwdH);
+                if (handbrake) Velocity -= rightH * Vector3.Dot(Velocity, rightH);
+            }
+        }
+
+        private const float KappaPeak = 0.12f;
+
+        /// <summary>
+        /// Combined-slip tire force (Pacejka-lite) for a given longitudinal slip ratio and slip
+        /// angle. At zero slip ratio this reproduces the original lateral force curve exactly;
+        /// with longitudinal slip it forms a friction ellipse-like total force limit and returns
+        /// dFx/dkappa on the rising side for the implicit wheel-speed update.
+        /// </summary>
+        private static void TireSlipForces(float kappa, float alpha, float kappaPeak, float alphaPeak, float fzCap,
+                                           out float fx, out float fy, out float dfxdk)
+        {
+            float kp = Mathf.Max(0.02f, kappaPeak);
+            float ap = Mathf.Max(0.02f, alphaPeak);
+            float sx = kappa / kp;
+            float sy = alpha / ap;
+            float s = Mathf.Sqrt(sx * sx + sy * sy);
+            if (s < 1e-5f)
+            {
+                fx = 0f;
+                fy = 0f;
+                dfxdk = 2f * fzCap / kp;
+                return;
+            }
+            if (s <= 1f)
+            {
+                float scale = 2f - s;
+                fx = sx * scale * fzCap;
+                fy = -sy * scale * fzCap;
+                // dFx/dkappa = fzCap/kp * ((2 - s) - sx^2 / s)
+                dfxdk = fzCap * Mathf.Max(0f, scale - (sx * sx) / s) / kp;
+            }
+            else
+            {
+                float f = 1f - 0.16f * (1f - Mathf.Exp(-(s - 1f) * 0.9f));
+                float scale = f / s;
+                fx = sx * scale * fzCap;
+                fy = -sy * scale * fzCap;
+                // Post-peak slope is negative; the implicit wheel solve uses explicit coupling
+                // there (the wheel is already past grip and is caught by TC / brake / rev cap).
+                dfxdk = 0f;
             }
         }
 

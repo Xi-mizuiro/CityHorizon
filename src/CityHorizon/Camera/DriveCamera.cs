@@ -746,8 +746,10 @@ namespace CityHorizon
                 Vector3 rightH = Vector3.Cross(Vector3.up, fwdH);
                 float yaw = Mathf.Atan2(fwdH.x, fwdH.z) * Mathf.Rad2Deg;
 
-                float maxSpeed = Mathf.Max(1f, v.MaxSpeedNow);
-                float speedRatio = Mathf.Clamp01(v.SpeedKmh / (maxSpeed * 3.6f));
+                // Speed effects (FOV boost, shake, look-ahead) follow absolute road speed against the
+                // vehicle's stock top speed, so raising Top Speed Scale no longer dilutes them.
+                float baseTopKmh = Mathf.Max(1f, spec.BaseMaxSpeed * 3.6f);
+                float speedRatio = Mathf.Clamp01(v.SpeedKmh / baseTopKmh);
                 float speedMs = Mathf.Abs(v.ForwardSpeed);
                 float vehL = spec.Length, vehH = spec.Height, vehW = spec.Width;
 
@@ -813,7 +815,7 @@ namespace CityHorizon
                         if (m_cockpit != null)
                         {
                             m_cockpit.UpdatePose(eye, v.BodyOffsetY, s.CockpitScale, s.SeatOffsetZ);
-                            m_cockpit.MaxSpeedKmh = maxSpeed * 3.6f;
+                            m_cockpit.MaxSpeedKmh = v.MaxSpeedNow * 3.6f;
                             m_cockpit.UpdateGauges(v.SteerAngle, v.SpeedKmh, v.Rpm, v.GearText, dt);
                         }
                         camPos = rootPos + rot * local;
@@ -924,6 +926,7 @@ namespace CityHorizon
                         float orbitYaw = yaw + m_lookYaw * 0.6f + m_turnYaw * 0.5f;
                         Vector3 dir = Quaternion.Euler(elev, orbitYaw, 0f) * Vector3.back;
                         Vector3 desired = lookAt + dir * radius;
+                        desired.y = lookAt.y + (desired.y - lookAt.y) * s.ChaseHeight;
 
                         if (!m_smoothInit)
                         {
