@@ -269,7 +269,7 @@ namespace CityHorizon
         private Texture2D m_iconPin, m_iconNavArrow, m_iconCompass, m_iconCompassNorth, m_iconDisc, m_iconTurnStraight;
         private Texture2D m_iconTurnLeft, m_iconTurnRight, m_iconTurnSlightLeft, m_iconTurnSlightRight;
         private Texture2D m_iconTurnSharpLeft, m_iconTurnSharpRight, m_iconTurnUturn, m_iconTurnArrive;
-        private Texture2D m_iconFullscreen, m_iconFullscreenExit;
+        private Texture2D m_iconFullscreen, m_iconFullscreenExit, m_iconClose;
 
         // Extra styles
         private GUIStyle m_boxFrameLine, m_boxMapFrame, m_boxTurnBadge, m_boxTurnBadgeRed;
@@ -346,6 +346,7 @@ namespace CityHorizon
             m_iconTurnArrive = LoadNavIcon("turn_arrive");
             m_iconFullscreen = LoadNavIcon("fullscreen");
             m_iconFullscreenExit = LoadNavIcon("fullscreen_exit");
+            m_iconClose = LoadNavIcon("close");
             m_iconDisc = MakeIcon(64, delegate(float x, float y) { return SdCircle(x, y, 0f, 0f, 31f); });
 
             // ---- styles ----

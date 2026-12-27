@@ -384,7 +384,7 @@ namespace CityHorizon
             m_btnText.padding = new RectOffset(8, 6, 4, 4);
             // All buttons share the same flat plate, border and 4px corner so panels, footers and icons feel like one family.
             m_btnClose = MakeButton(btnN, btnH, btnA, 16, new Color(0.839f, 0.882f, 0.910f, 1f), TextAnchor.MiddleCenter, false);
-            m_btnClose.padding = new RectOffset(0, 0, 0, 1);
+            m_btnClose.padding = new RectOffset(0, 0, 0, 0);
             m_btnKey = MakeButton(keyN, keyH, btnA, 12, textMain, TextAnchor.MiddleCenter, true);
             m_btnKeyCapture = MakeButton(keyCap, keyCap, keyCap, 12, new Color(1f, 0.91f, 0.72f, 1f), TextAnchor.MiddleCenter, true);
             // Text style for icon+label secondary buttons (matches m_btn text colour).
@@ -838,7 +838,13 @@ namespace CityHorizon
             GUI.Box(new Rect(px, py, pw, ph), GUIContent.none, m_boxWindow);
             SpacedText(px + 30f, py + 16f, 14f, "CITY HORIZON", m_brand, 1.55f);
             GUI.Label(new Rect(px + 30f, py + 30f, pw - 110f, 28f), title, m_title);
-            return AnimButton(new Rect(px + pw - 48f, py + 20f, 30f, 30f), "×", m_btnClose);
+            Rect closeR = new Rect(px + pw - 48f, py + 20f, 30f, 30f);
+            bool closeClicked = AnimButton(closeR, null, m_btnClose);
+            if (m_iconClose != null)
+                DrawIcon(m_iconClose, closeR.center, 17f, m_btnClose.normal.textColor);
+            else
+                GUI.Label(closeR, "×", m_btnClose);
+            return closeClicked;
         }
 
         private void SpacedText(float x, float y, float h, string text, GUIStyle style, float spacing)
@@ -1350,7 +1356,11 @@ namespace CityHorizon
             {
                 Texture2D oldBg = style.normal.background;
                 style.normal.background = null;
-                GUI.Label(r, label, style);
+                // Unity's MiddleCenter centres the font's em/line box, while CJK ink in
+                // Microsoft YaHei UI sits lower inside that box. Lift the label rect by a
+                // small optical amount so 12 px and 13 px button text reads dead-centre.
+                float lift = style.fontSize >= 13 ? 2.9f : 1.6f;
+                GUI.Label(new Rect(r.x, r.y - lift, r.width, r.height), label, style);
                 style.normal.background = oldBg;
             }
             return clicked;
