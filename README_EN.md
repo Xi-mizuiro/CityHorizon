@@ -23,7 +23,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 
 - 🚗 **Real first-person driving**: custom multi-wheel physics at ~240 Hz sub-steps — independent suspension, two-wheeler lean and trike stability, tire grip and slip, automatic D/R gearbox, handbrake, ABS/TC/ESC. Drift if you like, leave the lane whenever you want, and leave fading tire marks with a light puff of tire smoke while drifting or handbraking.
 - 🚲 **Two- and three-wheelers**: the vanilla Scooter (2-wheel) and Personal Electric Transport Ride (3-wheel) join the garage with a dedicated rider camera, 2-wheel/trike filters and Chinese names; single-track physics leans into corners and straight braking or lock-up stays composed.
-- 🚆 **Rail vehicles**: a dedicated Rail filter in the `F9` garage brings vanilla trams, metro trains, intercity/cargo/steam trains, monorails and cable cars to life; full consists follow real tracks, pick their way through switches and snap to the matching track centreline with a whole-consist preview.
+- 🚆 **Rail vehicles**: a dedicated Rail filter in the `F9` garage adds the 11 loaded rail vehicles — metro trains (Metro plus 01–04, with long/short variants), the intercity train, cargo trains (including 02) and the classic train; full consists follow real tracks, pick their way through switches and snap to the matching track centreline with a whole-consist preview.
 - 🪑 **Hand-built first-person cockpit**: dual analogue gauges, a frameless centre digital display, a unified black-glass centre panel and rear-view mirror, wrapped around a modern three-spoke wheel. Needles carry critically damped inertia so the tach sweeps smoothly on shifts instead of snapping, and the cabin scales to fit each vehicle. Buses, trucks and rail stock get a separate simplified cab.
 - 🪄 **Summon your ride with the mouse**: pick a vanilla four-wheeler, one of the two/three-wheelers or a rail vehicle in the `F9` garage; a translucent preview and heading arrow follow the cursor. Roads snap to lane centres (rail stock snaps to the centreline of its matching track), terrain drops exactly under the pointer, water and buildings turn red and refuse placement.
 - 🗺️ **City map & navigation**: press `N` for a live dark basemap of your city, click any road to set a destination, and let lane-aware A* routing guide you; auto-reroutes when you leave the route, with a rounded-square minimap along for the ride.
@@ -46,7 +46,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 2. `W`/`S` throttle and brake, `A`/`D` steer; `C` or the numpad switches views; `Esc` gets out.
 3. Press `N` and click any road to set a destination — the turn card and minimap guide you there.
 
-> Not on Steam Workshop yet — install manually. Supports vanilla single-body road vehicles plus rail vehicles (trams, metro trains, trains, monorails, cable cars); articulated road vehicles, ships and planes are not supported yet. Coexists with FPSCamera; if you use IOperateIt or similar mods, turn off their driving feature first.
+> Not on Steam Workshop yet — install manually. Supports vanilla single-body road vehicles plus 11 rail vehicles (metro trains, intercity train, cargo trains and the classic train); articulated road vehicles, ships and planes are not supported yet. Coexists with FPSCamera; if you use IOperateIt or similar mods, turn off their driving feature first.
 
 ## 🎮 Controls
 
@@ -91,7 +91,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 <details>
 <summary><b>🪄 Summon your own ride (mouse-picked spawn)</b></summary>
 
-- The `F9` garage lists vanilla four-wheel road vehicles (sedans, sports cars, SUVs, vans, buses, trolleybuses, trucks, engineering vehicles, ambulances, police cars and more), two/three-wheelers (Scooter and Personal Electric Transport Ride) and rail stock (trams, metro trains, intercity/cargo/steam trains, monorails, cable cars), with Chinese names, class badges and filters.
+- The `F9` garage lists vanilla four-wheel road vehicles (sedans, sports cars, SUVs, vans, buses, trucks, ambulances, police cars and more), two/three-wheelers (Scooter and Personal Electric Transport Ride) and rail stock (metro trains 01–04 with long/short variants, the intercity train, cargo trains including 02, and the classic train — 11 vehicles), with Chinese names, class badges and filters.
 - Click **Place**: a translucent preview plus heading arrow follows the cursor. Pointing at a road snaps to the driving-lane centre and aligns with the lane; pointing at terrain drops exactly on that ground point; water at any depth (shallow water, lakes/rivers above sea level, sampled over the whole footprint) and buildings turn red and refuse confirmation.
 - `Q`/`E` rotate the heading (without rotating the vanilla camera), LMB confirms, `Esc` or right-click cancels; scroll/pan/rotate still work.
 - Your car is never registered in the vanilla `VehicleManager`, takes no AI traffic slot and is never dispatched by the game.
@@ -101,8 +101,8 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 <details>
 <summary><b>🚆 Rail vehicles</b></summary>
 
-- The `F9` garage adds a Rail filter covering the loaded trams, metro trains, intercity/cargo/steam trains, monorails and cable cars; each train's full consist is pulled from the head prefab's vanilla trailer chain, so individual coaches and wagons never show up as separate garage entries.
-- In placement mode the whole consist previews translucently snapped to the centreline of a matching track (trams also accept tram roads); `Q`/`E` turns it around, and a spot with no matching track nearby is refused with a notice.
+- The `F9` garage adds a Rail filter covering the 11 rail vehicles actually loaded by the game: metro trains (01–04, including long and short variants), the intercity train, cargo trains (including 02) and the classic train; each train's full consist is pulled from the head prefab's vanilla trailer chain, so individual coaches and wagons never show up as separate garage entries.
+- In placement mode the whole consist previews translucently snapped to the centreline of a matching track; `Q`/`E` turns it around, and a spot with no matching track nearby is refused with a notice.
 - Rail vehicles follow the game's real track lane graph: at switches, crossings and parallel double tracks they choose the smoothest legal continuation instead of jumping between tracks. Every car in the consist rides one shared trail sampled by true arc length, so coaches hold steady spacing through junctions and curves without hitching or teleporting.
 - `W`/`S` drive and brake, `Space` applies the handbrake, and the automatic gearbox plus `F10` speed/acceleration multipliers still apply. Rail stock stays on its rails, the city map only shows its position (road navigation is not available and the map says so), and the HUD shows a highlighted BRAKE badge while the handbrake is held.
 
