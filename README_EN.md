@@ -22,7 +22,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 ## ✨ The 30-second tour
 
 - 🚗 **Real first-person driving**: custom multi-wheel physics at ~240 Hz sub-steps — independent suspension, two-wheeler lean and trike stability, tire grip and slip, automatic D/R gearbox, handbrake, ABS/TC/ESC. Drift if you like, leave the lane whenever you want, and leave fading tire marks with a light puff of tire smoke while drifting or handbraking.
-- 🚲 **Two- and three-wheelers**: bicycles, cargo bikes, scooters, personal electric transporters and tuk-tuks join the garage with dedicated rider camera, 2-wheel/trike filters and Chinese names; single-track bikes lean into corners and straight braking or lock-up stays composed.
+- 🚲 **Two- and three-wheelers**: the vanilla Scooter (2-wheel) and Personal Electric Transport Ride (3-wheel) join the garage with a dedicated rider camera, 2-wheel/trike filters and Chinese names; single-track physics leans into corners and straight braking or lock-up stays composed.
 - 🪑 **Hand-built first-person cockpit**: dual analogue gauges, a frameless centre digital display, a unified black-glass centre panel and rear-view mirror, wrapped around a modern three-spoke wheel. Needles carry critically damped inertia so the tach sweeps smoothly on shifts instead of snapping, and the cabin scales to fit each vehicle.
 - 🪄 **Summon your ride with the mouse**: pick a vanilla four-wheeler or one of the new two/three-wheelers in the `F9` garage; a translucent preview and heading arrow follow the cursor. Roads snap to lane centres, terrain drops exactly under the pointer, water and buildings turn red and refuse placement.
 - 🗺️ **City map & navigation**: press `N` for a live dark basemap of your city, click any road to set a destination, and let lane-aware A* routing guide you; auto-reroutes when you leave the route, with a rounded-square minimap along for the ride.
@@ -90,7 +90,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 <details>
 <summary><b>🪄 Summon your own ride (mouse-picked spawn)</b></summary>
 
-- The `F9` garage lists vanilla four-wheel road vehicles (sedans, sports cars, SUVs, vans, buses, trucks, ambulances, police cars and more) plus the new two/three-wheelers (bicycles, cargo bikes, scooters, personal electric transporters, tuk-tuks), with Chinese names, class badges and filters.
+- The `F9` garage lists vanilla four-wheel road vehicles (sedans, sports cars, SUVs, vans, buses, trucks, ambulances, police cars and more) plus the new two/three-wheelers (Scooter and Personal Electric Transport Ride), with Chinese names, class badges and filters.
 - Click **Place**: a translucent preview plus heading arrow follows the cursor. Pointing at a road snaps to the driving-lane centre and aligns with the lane; pointing at terrain drops exactly on that ground point; water at any depth (shallow water, lakes/rivers above sea level, sampled over the whole footprint) and buildings turn red and refuse confirmation.
 - `Q`/`E` rotate the heading (without rotating the vanilla camera), LMB confirms, `Esc` or right-click cancels; scroll/pan/rotate still work.
 - Your car is never registered in the vanilla `VehicleManager`, takes no AI traffic slot and is never dispatched by the game.
