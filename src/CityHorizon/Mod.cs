@@ -7,7 +7,7 @@ namespace CityHorizon
     public class CityHorizonMod : IUserMod
     {
         public const string ModName = "City Horizon";
-        public const string Version = "0.12.1";
+        public const string Version = "0.12.2";
 
         public string Name
         {

@@ -193,9 +193,9 @@ namespace CityHorizon
 
                 if (hand)
                 {
-                    // Emergency / holding brake: stops hard and does not reverse.
+                    // Emergency / holding brake: clearly stronger than service braking and does not reverse.
                     // dv is an acceleration (m/s^2); the substep integration below multiplies by h.
-                    dv = -Mathf.Sign(v) * brakeDecel * 1.35f;
+                    dv = -Mathf.Sign(v) * brakeDecel * 2.0f;
                     if (Mathf.Abs(v) < 0.05f) { m_speed = 0f; m_reverseHold = 0f; continue; }
                 }
                 else if (v > 0.12f)

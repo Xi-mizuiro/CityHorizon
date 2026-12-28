@@ -1832,7 +1832,7 @@ namespace CityHorizon
                 if (h.Handbrake)
                 {
                     DrawDot(sx, sy - 3f, 6f, new Color(0.898f, 0.647f, 0.294f, 1f));
-                    GUI.Label(new Rect(sx + 10f, sy - 8f, 110f, 16f), I18n.T("制动", "BRAKE"), m_statusTxt);
+                    GUI.Label(new Rect(sx + 10f, sy - 8f, 140f, 16f), I18n.T("紧急制动", "EMERGENCY BRAKE"), m_statusTxt);
                 }
             }
             else

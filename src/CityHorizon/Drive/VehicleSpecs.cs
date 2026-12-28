@@ -317,12 +317,26 @@ namespace CityHorizon
                     break;
                 case RailKind.Metro:
                     mass = Mathf.Clamp(vol * 105f, 26000f, 90000f);
-                    vmaxKmh = 90f; accel = 1.60f; brake = 4.8f;
+                    vmaxKmh = 130f; accel = 1.75f; brake = 4.5f;
                     idle = 700f; redline = 3000f; peakRpm = 1800f;
                     break;
                 case RailKind.Train:
                     mass = Mathf.Clamp(vol * 115f, 38000f, 160000f);
-                    vmaxKmh = 120f; accel = 0.95f; brake = 3.8f;
+                    // Only four train engines enter the garage: intercity (Train Engine), classic
+                    // (Train01 Engine), and the two cargo engines. Keep their caps distinct so
+                    // freight does not run as fast as the passenger stock.
+                    if (s.DisplayName != null && s.DisplayName.IndexOf("Cargo", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        vmaxKmh = 130f; accel = 1.00f; brake = 3.6f;
+                    }
+                    else if (s.DisplayName != null && s.DisplayName.IndexOf("Train01", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        vmaxKmh = 160f; accel = 1.05f; brake = 3.6f;
+                    }
+                    else
+                    {
+                        vmaxKmh = 200f; accel = 1.15f; brake = 3.6f;
+                    }
                     idle = 420f; redline = 2200f; peakRpm = 1200f;
                     break;
                 case RailKind.Monorail:
