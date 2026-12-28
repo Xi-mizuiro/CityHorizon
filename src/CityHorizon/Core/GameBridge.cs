@@ -69,6 +69,33 @@ namespace CityHorizon
             return new ToolBase.RaycastService(ItemClass.Service.Road, ItemClass.SubService.None, ItemClass.Layer.Default);
         }
 
+        private static Camera s_mainCam;
+
+        /// <summary>
+        /// Cached main camera. Camera.main performs a tag search (and allocates in Unity 5.6) on
+        /// every call, so per-frame code paths must use this instead. The game's CameraController
+        /// already owns the active map camera; Camera.main is only a fallback.
+        /// </summary>
+        public static Camera MainCamera
+        {
+            get
+            {
+                try
+                {
+                    CameraController cc = ToolsModifierControl.cameraController;
+                    if (cc != null && cc.m_camera != null)
+                    {
+                        s_mainCam = cc.m_camera;
+                        return s_mainCam;
+                    }
+                }
+                catch { }
+                if (s_mainCam != null) return s_mainCam;
+                try { s_mainCam = Camera.main; } catch { s_mainCam = null; }
+                return s_mainCam;
+            }
+        }
+
         // ------------------------------------------------------------------------------------
         // Terrain / road surface queries
         // ------------------------------------------------------------------------------------
@@ -658,6 +685,18 @@ namespace CityHorizon
         ///  - the four wheel contact heights are fitted to a slope-limited plane (the center
         ///    sample never biases the plane, which is what used to bury wheels on convex hills).
         /// </summary>
+        // Scratch buffers reused by the once-per-frame ground fit (main thread only). Allocating
+        // these arrays per call produced ~10 short-lived heap objects every driving frame.
+        private static readonly float[] s_gpx = new float[5];
+        private static readonly float[] s_gpz = new float[5];
+        private static readonly float[] s_gpy = new float[5];
+        private static readonly bool[] s_gOnRoad = new bool[5];
+        private static readonly char[] s_gSrc = new char[5];
+        private static readonly bool[] s_gUse = new bool[5];
+        private static readonly float[] s_gMedian = new float[4];
+        private static readonly int[] s_gFitIdx = new int[5];
+        private static readonly float[] s_groundRoadRadii = { 3f, 6f, 10f, 14f, 20f, 27f, 35f, 45f, 56f };
+
         public static void BuildGroundInfo(PlayerVehicle v, GroundInfo info)
         {
             if (v == null || info == null) return;
@@ -665,11 +704,11 @@ namespace CityHorizon
             float cx, cz;
             v.GetCenterXZ(out cx, out cz);
 
-            float[] px = new float[5];
-            float[] pz = new float[5];
-            float[] py = new float[5];
-            bool[] onRoad = new bool[5];
-            char[] src = new char[5];
+            float[] px = s_gpx;
+            float[] pz = s_gpz;
+            float[] py = s_gpy;
+            bool[] onRoad = s_gOnRoad;
+            char[] src = s_gSrc;
             for (int i = 0; i < 4; i++) v.GetWheelXZ(i, out px[i], out pz[i]);
             px[4] = cx;
             pz[4] = cz;
@@ -808,7 +847,7 @@ namespace CityHorizon
             // plane: on a convex hill/bank it sits higher than the wheel average and would lift
             // the fitted plane, letting the wheels sink into the terrain. FitGroundPlane itself is
             // a consensus (RANSAC-style) fit, so one bad sample can neither tilt nor lift the plane.
-            bool[] use = new bool[5];
+            bool[] use = s_gUse;
             use[4] = false;
             int wheelCount = 0;
             for (int i = 0; i < 4; i++)
@@ -891,7 +930,7 @@ namespace CityHorizon
 
         private static float MedianOfValidWheels(float[] py, float fallback)
         {
-            float[] s = new float[4];
+            float[] s = s_gMedian;
             int n = 0;
             for (int i = 0; i < 4; i++)
             {
@@ -928,7 +967,7 @@ namespace CityHorizon
             float cx, float cz, float y0, out float centerY, out float slopeX, out float slopeZ)
         {
             centerY = y0; slopeX = 0f; slopeZ = 0f;
-            int[] idx = new int[5];
+            int[] idx = s_gFitIdx;
             int n = 0;
             for (int i = 0; i < 5; i++)
             {
@@ -1360,7 +1399,7 @@ namespace CityHorizon
                 return exactPos;
             }
 
-            float[] radii = new float[] { 3f, 6f, 10f, 14f, 20f, 27f, 35f, 45f, 56f };
+            float[] radii = s_groundRoadRadii;
             for (int ri = 0; ri < radii.Length; ri++)
             {
                 float r = radii[ri];
@@ -1800,7 +1839,7 @@ namespace CityHorizon
                 if (!Singleton<LoadingManager>.exists || !Singleton<LoadingManager>.instance.m_loadingComplete) return false;
                 if (Singleton<LoadingManager>.instance.m_currentlyLoading) return false;
                 if (ToolsModifierControl.cameraController == null) return false;
-                if (Camera.main == null) return false;
+                if (MainCamera == null) return false;
                 return true;
             }
             catch

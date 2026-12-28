@@ -214,7 +214,7 @@ namespace CityHorizon
                 Camera cam = null;
                 CameraController cc = null;
                 try { if (m_cc != null) cam = m_cc.m_camera; } catch { }
-                if (cam == null) cam = Camera.main;
+                if (cam == null) cam = GameBridge.MainCamera;
                 if (cam == null) return;
                 m_cam = cam;
 
@@ -350,7 +350,7 @@ namespace CityHorizon
             try
             {
                 if (Event.current == null || Event.current.type != EventType.Repaint) return;
-                Camera cam = m_cam != null ? m_cam : Camera.main;
+                Camera cam = m_cam != null ? m_cam : GameBridge.MainCamera;
                 m_outline.Update(m_drawModel, cam, m_drawValid);
                 m_outline.DrawOverlay();
             }

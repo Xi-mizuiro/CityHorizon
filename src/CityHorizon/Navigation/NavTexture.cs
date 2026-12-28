@@ -123,37 +123,47 @@ namespace CityHorizon
             if (m_px == null || m_px.Length != Size * Size) return false;
             if (dst == null || dst.Length < outSize * outSize) return false;
             float ppm = outSize / Mathf.Max(1f, viewMeters);
+            float invPpm = 1f / ppm;
             float half = outSize * 0.5f;
             float a = yawDeg * Mathf.Deg2Rad;
             float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
             float invTexel = 1f / TEXEL;
             float lim = Size - 1.001f;
+            // Per-pixel world coordinates step linearly along each texture row/column; using
+            // incremental steps and factored bilinear lerps cuts the inner-loop math roughly in half.
+            float wxStep = ca * invPpm;
+            float wzStep = -sa * invPpm;
+            float fxStep = wxStep * invTexel;
+            float fyStep = wzStep * invTexel;
             for (int y = 0; y < outSize; y++)
             {
-                float dy = (y + 0.5f - half) / ppm;
+                float dy = (y + 0.5f - half) * invPpm;
                 int row = y * outSize;
-                for (int x = 0; x < outSize; x++)
+                float wxRow = centerX + (0f + 0.5f - half) * invPpm * ca + dy * sa;
+                float wzRow = centerZ - (0f + 0.5f - half) * invPpm * sa + dy * ca;
+                float fx = (wxRow + HALF) * invTexel - 0.5f;
+                float fy = (wzRow + HALF) * invTexel - 0.5f;
+                for (int x = 0; x < outSize; x++, fx += fxStep, fy += fyStep)
                 {
-                    float dx = (x + 0.5f - half) / ppm;
-                    float wx = centerX + dx * ca + dy * sa;
-                    float wz = centerZ - dx * sa + dy * ca;
-                    float fx = (wx + HALF) * invTexel - 0.5f;
-                    float fy = (wz + HALF) * invTexel - 0.5f;
-                    if (fx < 0f) fx = 0f; else if (fx > lim) fx = lim;
-                    if (fy < 0f) fy = 0f; else if (fy > lim) fy = lim;
-                    int x0 = (int)fx, y0 = (int)fy;
+                    float cfx = fx < 0f ? 0f : (fx > lim ? lim : fx);
+                    float cfy = fy < 0f ? 0f : (fy > lim ? lim : fy);
+                    int x0 = (int)cfx, y0 = (int)cfy;
                     int x1 = x0 + 1 < Size ? x0 + 1 : Size - 1;
                     int y1 = y0 + 1 < Size ? y0 + 1 : Size - 1;
-                    float tx = fx - x0, ty = fy - y0;
+                    float tx = cfx - x0, ty = cfy - y0;
                     int i00 = y0 * Size + x0, i10 = y0 * Size + x1;
                     int i01 = y1 * Size + x0, i11 = y1 * Size + x1;
                     Color32 c00 = m_px[i00], c10 = m_px[i10], c01 = m_px[i01], c11 = m_px[i11];
-                    float w00 = (1f - tx) * (1f - ty), w10 = tx * (1f - ty);
-                    float w01 = (1f - tx) * ty, w11 = tx * ty;
+                    float topR = c00.r + (c10.r - c00.r) * tx;
+                    float topG = c00.g + (c10.g - c00.g) * tx;
+                    float topB = c00.b + (c10.b - c00.b) * tx;
+                    float botR = c01.r + (c11.r - c01.r) * tx;
+                    float botG = c01.g + (c11.g - c01.g) * tx;
+                    float botB = c01.b + (c11.b - c01.b) * tx;
                     dst[row + x] = new Color32(
-                        (byte)(c00.r * w00 + c10.r * w10 + c01.r * w01 + c11.r * w11 + 0.5f),
-                        (byte)(c00.g * w00 + c10.g * w10 + c01.g * w01 + c11.g * w11 + 0.5f),
-                        (byte)(c00.b * w00 + c10.b * w10 + c01.b * w01 + c11.b * w11 + 0.5f),
+                        (byte)(topR + (botR - topR) * ty + 0.5f),
+                        (byte)(topG + (botG - topG) * ty + 0.5f),
+                        (byte)(topB + (botB - topB) * ty + 0.5f),
                         255);
                 }
             }

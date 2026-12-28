@@ -167,6 +167,8 @@ namespace CityHorizon
         private float m_liftBudget;
         private float m_steerAngle;
         private int m_gear = 1;
+        private int m_gearTextGear = -1;
+        private string m_gearTextCache = "D1";
         private float m_shiftTimer;
         private float m_rpm;
         private float m_reverseTimer;
@@ -203,7 +205,13 @@ namespace CityHorizon
             get
             {
                 if (DriveDir < 0) return "R";
-                return "D" + Mathf.Clamp(m_gear, 1, Spec.GearRatios.Length);
+                int g = Mathf.Clamp(m_gear, 1, Spec.GearRatios.Length);
+                if (g != m_gearTextGear)
+                {
+                    m_gearTextGear = g;
+                    m_gearTextCache = "D" + g;
+                }
+                return m_gearTextCache;
             }
         }
 

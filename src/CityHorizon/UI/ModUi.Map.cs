@@ -51,6 +51,15 @@ namespace CityHorizon
         private bool m_turnIconError;
         private bool m_turnCacheValid;
         private int m_turnSig = -1;
+        // Turn card data is rebuilt at most once per frame, not on every OnGUI event.
+        private int m_turnCalcFrame = -1;
+        private bool m_turnCalcHidden;
+        private Texture2D m_turnCalcIcon;
+        private string m_turnCalcLine1 = "";
+        private string m_turnCalcLine2 = "";
+        private Color m_turnCalcIconCol = Color.white;
+        private bool m_turnCalcIconError;
+        private float m_turnCalcSlideOff;
 
         // Minimap smoothing
         private float m_miniYaw;
@@ -64,6 +73,10 @@ namespace CityHorizon
         private float m_miniTexYaw, m_miniTexView;
         private int m_miniTexMapVer = -1;
         private int m_miniTexFrame = -1;
+        private NavRoute m_miniTexRoute;
+        private Vector2[] m_miniRoutePts;
+        private int m_scaleTxtKey = int.MinValue;
+        private string m_scaleTxtCache = "";
 
         // Vector road overlay. The 4096 baked map is ~2.8 m per texel, so its roads turn soft
         // when magnified and can be clipped by the building layer drawn above the baked map at
@@ -574,48 +587,35 @@ namespace CityHorizon
         /// also rotates the clip rectangle in Unity 5.6, so 2D overlays inside clips use overlapping
         /// discs instead of rotated quads.
         /// </summary>
+        private static bool ClipEdge(float p, float q, ref float t0, ref float t1)
+        {
+            if (Mathf.Abs(p) < 0.00001f) return q >= 0f;
+            float t = q / p;
+            if (p < 0f)
+            {
+                if (t > t1) return false;
+                if (t > t0) t0 = t;
+            }
+            else
+            {
+                if (t < t0) return false;
+                if (t < t1) t1 = t;
+            }
+            return true;
+        }
+
         private static bool ClipSegmentRect(Vector2 a, Vector2 b, Rect r, out Vector2 ca, out Vector2 cb)
         {
             ca = a; cb = b;
             float t0 = 0f, t1 = 1f;
             float dx = b.x - a.x, dy = b.y - a.y;
-            float[] p = { -dx, dx, -dy, dy };
-            float[] q = { a.x - r.xMin, r.xMax - a.x, a.y - r.yMin, r.yMax - a.y };
-            for (int i = 0; i < 4; i++)
-            {
-                if (Mathf.Abs(p[i]) < 0.00001f)
-                {
-                    if (q[i] < 0f) return false;
-                }
-                else
-                {
-                    float t = q[i] / p[i];
-                    if (p[i] < 0f) { if (t > t1) return false; if (t > t0) t0 = t; }
-                    else { if (t < t0) return false; if (t < t1) t1 = t; }
-                }
-            }
+            if (!ClipEdge(-dx, a.x - r.xMin, ref t0, ref t1)) return false;
+            if (!ClipEdge(dx, r.xMax - a.x, ref t0, ref t1)) return false;
+            if (!ClipEdge(-dy, a.y - r.yMin, ref t0, ref t1)) return false;
+            if (!ClipEdge(dy, r.yMax - a.y, ref t0, ref t1)) return false;
             ca = new Vector2(a.x + dx * t0, a.y + dy * t0);
             cb = new Vector2(a.x + dx * t1, a.y + dy * t1);
             return true;
-        }
-
-        private static void DrawDotLine(Vector2 p0, Vector2 p1, float thickness, Color color, Texture2D disc)
-        {
-            float dx = p1.x - p0.x, dy = p1.y - p0.y;
-            float len = Mathf.Sqrt(dx * dx + dy * dy);
-            if (len < 0.05f) return;
-            float step = Mathf.Max(0.8f, thickness * 0.42f);
-            int n = Mathf.Max(1, Mathf.CeilToInt(len / step));
-            Color old = GUI.color;
-            GUI.color = color;
-            float r = thickness * 0.5f;
-            for (int i = 0; i <= n; i++)
-            {
-                float t = i / (float)n;
-                float x = p0.x + dx * t, y = p0.y + dy * t;
-                GUI.DrawTexture(new Rect(x - r, y - r, thickness, thickness), disc, ScaleMode.StretchToFill, true);
-            }
-            GUI.color = old;
         }
 
         private static void DrawDisc(Vector2 center, float size, Color color, Texture2D disc)
@@ -653,6 +653,150 @@ namespace CityHorizon
             GUI.Box(r, GUIContent.none, error ? m_boxTurnBadgeRed : m_boxTurnBadge);
             GUI.color = old;
             DrawIcon(icon, r.center, r.height * 0.64f, new Color(iconColor.r, iconColor.g, iconColor.b, iconColor.a * alpha));
+        }
+
+        // ---------------- minimap route baked into the minimap texture ----------------
+        // Drawing the route with hundreds of overlapping GUI.DrawTexture dots on every OnGUI event
+        // (Layout + Repaint + input events per frame) was by far the heaviest IMGUI path during
+        // navigation and allocated short-lived arrays for clipping. The route is now composited
+        // directly into the 256px minimap pixel buffer before its single texture upload, so screen
+        // rendering costs one draw call and the rasteriser only touches pixels along the route.
+        private void OverlayMinimapRoute(Color32[] px, int size, Vector2 center, float view, float yawDeg, float inner)
+        {
+            NavRoute route = Nav != null && Nav.HasGuidance ? Nav.Route : null;
+            if (route == null || route.Points == null || route.Points.Length < 2) return;
+            int n = route.Points.Length;
+            if (m_miniRoutePts == null || m_miniRoutePts.Length < n) m_miniRoutePts = new Vector2[n];
+
+            float ppm = size / Mathf.Max(1f, view);
+            float half = size * 0.5f;
+            float ca = Mathf.Cos(yawDeg * Mathf.Deg2Rad);
+            float sa = Mathf.Sin(yawDeg * Mathf.Deg2Rad);
+            Vector2[] src = route.Points;
+            for (int i = 0; i < n; i++)
+            {
+                float rx = src[i].x - center.x;
+                float rz = src[i].y - center.y;
+                m_miniRoutePts[i] = new Vector2(half + (rx * ca - rz * sa) * ppm,
+                                                half + (rx * sa + rz * ca) * ppm);
+            }
+
+            float texPerGui = size / Mathf.Max(1f, inner);
+            // Same two-pass stroke (dark casing, cyan core) as before, scaled with the minimap size.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                float radius = (pass == 0 ? 7.4f : 4.2f) * 0.5f * texPerGui;
+                if (radius < 0.6f) radius = 0.6f;
+                float cr = pass == 0 ? 0.03f : 0.286f;
+                float cg = pass == 0 ? 0.06f : 0.776f;
+                float cb = pass == 0 ? 0.09f : 0.933f;
+                float calpha = pass == 0 ? 0.86f : 1f;
+                Vector2 prev = m_miniRoutePts[0];
+                for (int i = 1; i < n; i++)
+                {
+                    Vector2 cur = m_miniRoutePts[i];
+                    if (!RouteSegPassed(route, i, Nav.Progress))
+                        RasterMinimapCapsule(px, size, prev.x, prev.y, cur.x, cur.y, radius, cr, cg, cb, calpha);
+                    prev = cur;
+                }
+            }
+        }
+
+        private static void RasterMinimapCapsule(Color32[] px, int size,
+            float ax, float ay, float bx, float by, float radius,
+            float cr, float cg, float cb, float calpha)
+        {
+            float outer = radius + 0.5f;
+            float outer2 = outer * outer;
+            float inner = radius - 0.5f;
+            float inner2 = inner > 0f ? inner * inner : -1f;
+            float dx = bx - ax, dy = by - ay;
+            float len2 = dx * dx + dy * dy;
+            float invLen2 = len2 > 0.0001f ? 1f / len2 : 0f;
+
+            if (Mathf.Abs(dx) >= Mathf.Abs(dy))
+            {
+                if (Mathf.Abs(dx) < 0.0001f)
+                {
+                    // Degenerate segment: single round cap.
+                    int cx0 = Mathf.Max(0, Mathf.FloorToInt(ax - outer));
+                    int cx1 = Mathf.Min(size - 1, Mathf.CeilToInt(ax + outer));
+                    int cy0 = Mathf.Max(0, Mathf.FloorToInt(ay - outer));
+                    int cy1 = Mathf.Min(size - 1, Mathf.CeilToInt(ay + outer));
+                    for (int y = cy0; y <= cy1; y++)
+                        for (int x = cx0; x <= cx1; x++)
+                            BlendMinimapPixel(px, size, x, y, ax, ay, dx, dy, invLen2, outer, outer2, inner2, cr, cg, cb, calpha);
+                    return;
+                }
+                int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(ax, bx) - outer));
+                int x1 = Mathf.Min(size - 1, Mathf.CeilToInt(Mathf.Max(ax, bx) + outer));
+                if (x0 > x1) return;
+                float invDx = 1f / dx;
+                for (int x = x0; x <= x1; x++)
+                {
+                    float tc = (x + 0.5f - ax) * invDx;
+                    if (tc < 0f) tc = 0f; else if (tc > 1f) tc = 1f;
+                    float cy = ay + dy * tc;
+                    int y0 = Mathf.Max(0, Mathf.FloorToInt(cy - outer));
+                    int y1 = Mathf.Min(size - 1, Mathf.CeilToInt(cy + outer));
+                    for (int y = y0; y <= y1; y++)
+                        BlendMinimapPixel(px, size, x, y, ax, ay, dx, dy, invLen2, outer, outer2, inner2, cr, cg, cb, calpha);
+                }
+            }
+            else
+            {
+                int y0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(ay, by) - outer));
+                int y1 = Mathf.Min(size - 1, Mathf.CeilToInt(Mathf.Max(ay, by) + outer));
+                if (y0 > y1) return;
+                float invDy = 1f / dy;
+                for (int y = y0; y <= y1; y++)
+                {
+                    float tc = (y + 0.5f - ay) * invDy;
+                    if (tc < 0f) tc = 0f; else if (tc > 1f) tc = 1f;
+                    float cx = ax + dx * tc;
+                    int x0 = Mathf.Max(0, Mathf.FloorToInt(cx - outer));
+                    int x1 = Mathf.Min(size - 1, Mathf.CeilToInt(cx + outer));
+                    for (int x = x0; x <= x1; x++)
+                        BlendMinimapPixel(px, size, x, y, ax, ay, dx, dy, invLen2, outer, outer2, inner2, cr, cg, cb, calpha);
+                }
+            }
+        }
+
+        private static void BlendMinimapPixel(Color32[] px, int size, int x, int y,
+            float ax, float ay, float dx, float dy, float invLen2,
+            float outer, float outer2, float inner2,
+            float cr, float cg, float cb, float calpha)
+        {
+            float vx = x + 0.5f - ax;
+            float vy = y + 0.5f - ay;
+            float t = len2Guard(vx * dx + vy * dy, invLen2);
+            float qx = vx - dx * t;
+            float qy = vy - dy * t;
+            float d2 = qx * qx + qy * qy;
+            if (d2 >= outer2) return;
+            float cov;
+            if (d2 <= inner2) cov = 1f;
+            else
+            {
+                cov = outer - Mathf.Sqrt(d2);
+                if (cov <= 0f) return;
+                if (cov > 1f) cov = 1f;
+            }
+            float a = calpha * cov;
+            float ia = 1f - a;
+            int idx = y * size + x;
+            Color32 dst = px[idx];
+            px[idx] = new Color32(
+                (byte)(cr * a * 255f + dst.r * ia + 0.5f),
+                (byte)(cg * a * 255f + dst.g * ia + 0.5f),
+                (byte)(cb * a * 255f + dst.b * ia + 0.5f),
+                255);
+        }
+
+        private static float len2Guard(float dot, float invLen2)
+        {
+            float t = dot * invLen2;
+            return t < 0f ? 0f : (t > 1f ? 1f : t);
         }
 
         /// <summary>Draws the driving minimap (bottom-left) and the turn-by-turn card above it.</summary>
@@ -726,21 +870,26 @@ namespace CityHorizon
                     m_miniTex.filterMode = FilterMode.Bilinear;
                     m_miniPx = new Color32[MiniTexSize * MiniTexSize];
                 }
+                NavRoute routeNow = Nav.HasGuidance ? Nav.Route : null;
+                bool routeChanged = !ReferenceEquals(m_miniTexRoute, routeNow);
                 bool miniDirty = m_miniTexMapVer != Nav.MapVersion
-                                 || (vpos - m_miniTexCenter).sqrMagnitude > 0.02f
-                                 || Mathf.Abs(Mathf.DeltaAngle(m_miniTexYaw, shownYaw)) > 0.25f
-                                 || Mathf.Abs(m_miniTexView - m_miniView) > 0.8f;
+                                 || routeChanged
+                                 || (vpos - m_miniTexCenter).sqrMagnitude > 0.12f
+                                 || Mathf.Abs(Mathf.DeltaAngle(m_miniTexYaw, shownYaw)) > 0.3f
+                                 || Mathf.Abs(m_miniTexView - m_miniView) > 1.5f;
                 if (miniDirty && m_miniTexFrame != Time.frameCount)
                 {
                     m_miniTexFrame = Time.frameCount;
                     if (Nav.SampleMinimap(m_miniPx, MiniTexSize, vpos, m_miniView, shownYaw))
                     {
+                        OverlayMinimapRoute(m_miniPx, MiniTexSize, vpos, m_miniView, shownYaw, inner);
                         m_miniTex.SetPixels32(m_miniPx);
                         m_miniTex.Apply(false, false);
                         m_miniTexCenter = vpos;
                         m_miniTexYaw = shownYaw;
                         m_miniTexView = m_miniView;
                         m_miniTexMapVer = Nav.MapVersion;
+                        m_miniTexRoute = routeNow;
                     }
                 }
 
@@ -757,36 +906,6 @@ namespace CityHorizon
 
                     // world -> minimap local coordinates (heading-up aware)
                     float cosR = Mathf.Cos(rot * Mathf.Deg2Rad), sinR = Mathf.Sin(rot * Mathf.Deg2Rad);
-
-                    // ---- route polyline (two passes so casings never notch the previous segment) ----
-                    if (Nav.HasGuidance && Nav.Route != null && Nav.Route.Points != null && Nav.Route.Points.Length >= 2)
-                    {
-                        Vector2[] pts = Nav.Route.Points;
-                        for (int pass = 0; pass < 2; pass++)
-                        {
-                            float th = pass == 0 ? 7.4f : 4.2f;
-                            Color col = pass == 0 ? new Color(0.03f, 0.06f, 0.09f, 0.86f) : new Color(0.286f, 0.776f, 0.933f, 1f);
-                            Vector2 prevL = Vector2.zero;
-                            bool hasPrev = false;
-                            for (int i = 0; i < pts.Length; i++)
-                            {
-                                float dx = (pts[i].x - vpos.x) * ppm;
-                                float dy = -(pts[i].y - vpos.y) * ppm;
-                                Vector2 cur = new Vector2(half.x + dx * cosR - dy * sinR, half.y + dx * sinR + dy * cosR);
-                                if (hasPrev)
-                                {
-                                    if (!RouteSegPassed(Nav.Route, i, Nav.Progress)
-                                        && !((prevL.x < -10f || prevL.x > inner + 10f || prevL.y < -10f || prevL.y > inner + 10f)
-                                             && (cur.x < -10f || cur.x > inner + 10f || cur.y < -10f || cur.y > inner + 10f)))
-                                    {
-                                        DrawDotLine(prevL, cur, th, col, m_iconDisc);
-                                    }
-                                }
-                                prevL = cur;
-                                hasPrev = true;
-                            }
-                        }
-                    }
 
                     // ---- destination marker (edge arrow when off-view, pin when visible) ----
                     if (Nav.HasDestination)
@@ -832,11 +951,17 @@ namespace CityHorizon
 
                     // ---- scale text (bottom-left, follows live zoom) ----
                     float scaleDist = 80f / Mathf.Max(0.0001f, ppm);
-                    string scaleTxt;
-                    if (scaleDist >= 950f)
-                        scaleTxt = (Mathf.Round(scaleDist / 100f) / 10f).ToString("0.0", CultureInfo.InvariantCulture) + " km";
-                    else
-                        scaleTxt = Mathf.Max(50, Mathf.RoundToInt(scaleDist / 50f) * 50) + " m";
+                    int scaleKey = scaleDist >= 950f
+                        ? 100000 + Mathf.RoundToInt(scaleDist / 100f)
+                        : Mathf.Max(50, Mathf.RoundToInt(scaleDist / 50f));
+                    if (scaleKey != m_scaleTxtKey)
+                    {
+                        m_scaleTxtKey = scaleKey;
+                        m_scaleTxtCache = scaleDist >= 950f
+                            ? (Mathf.Round(scaleDist / 100f) / 10f).ToString("0.0", CultureInfo.InvariantCulture) + " km"
+                            : Mathf.Max(50, Mathf.RoundToInt(scaleDist / 50f) * 50) + " m";
+                    }
+                    string scaleTxt = m_scaleTxtCache;
                     Rect sr = new Rect(9f, inner - 22f, 92f, 14f);
                     Color oldContent = GUI.contentColor;
                     GUI.contentColor = new Color(0f, 0f, 0f, 0.55f);
@@ -881,94 +1006,117 @@ namespace CityHorizon
             const float hcard = 62f;
             float y = bottom - hcard;
             Color oldCol = GUI.color;
-            Texture2D icon;
-            string line1, line2;
-            Color iconCol = m_cAmberLight;
-            bool iconError = false;
-            if (Nav.HasDestination)
+
+            // OnGUI fires Layout, Repaint and input events every frame; build strings/animation
+            // state once per frame and reuse it for the remaining events.
+            int frame = Time.frameCount;
+            if (m_turnCalcFrame != frame)
             {
-                int sigState = 0;
-                TurnKind sigKind = TurnKind.Continue;
-                float sigCum = 0f;
-                if (Nav.HasGuidance && Nav.Route != null)
+                m_turnCalcFrame = frame;
+                m_turnCalcHidden = false;
+                Texture2D icon = null;
+                string line1 = "", line2 = "";
+                Color iconCol = m_cAmberLight;
+                bool iconError = false;
+                float slideOff = 0f;
+                if (Nav.HasDestination)
                 {
-                    TurnKind kind = Nav.NextTurn.Kind;
-                    sigKind = kind;
-                    sigCum = Nav.NextTurn.Cum;
-                    bool straightToDest = kind == TurnKind.Arrive && Nav.RemainingDistance > 40f;
-                    icon = straightToDest ? m_iconTurnStraight : TurnTex(kind);
-                    if (kind == TurnKind.Arrive)
+                    int sigState = 0;
+                    TurnKind sigKind = TurnKind.Continue;
+                    float sigCum = 0f;
+                    if (Nav.HasGuidance && Nav.Route != null)
                     {
-                        line1 = NavSystem.FormatDist(Nav.RemainingDistance);
-                        line2 = straightToDest
-                            ? TurnText(TurnKind.Continue) + " · " + EtaText(Nav.EtaSeconds)
-                            : TurnText(kind);
+                        TurnKind kind = Nav.NextTurn.Kind;
+                        sigKind = kind;
+                        sigCum = Nav.NextTurn.Cum;
+                        bool straightToDest = kind == TurnKind.Arrive && Nav.RemainingDistance > 40f;
+                        icon = straightToDest ? m_iconTurnStraight : TurnTex(kind);
+                        if (kind == TurnKind.Arrive)
+                        {
+                            line1 = NavSystem.FormatDist(Nav.RemainingDistance);
+                            line2 = straightToDest
+                                ? TurnText(TurnKind.Continue) + " · " + EtaText(Nav.EtaSeconds)
+                                : TurnText(kind);
+                        }
+                        else
+                        {
+                            line1 = TurnDistText(Nav.NextTurnDistance);
+                            line2 = TurnText(kind) + " · " + EtaText(Nav.EtaSeconds);
+                        }
+                        iconCol = m_cAmberLight;
+                    }
+                    else if (Nav.RouteFailed)
+                    {
+                        sigState = 1;
+                        icon = m_iconTurnArrive;
+                        line1 = I18n.T("路线中断", "Route lost");
+                        line2 = I18n.T("无法到达该目的地", "Destination unreachable");
+                        iconCol = new Color(0.902f, 0.435f, 0.384f, 1f);
+                        iconError = true;
                     }
                     else
                     {
-                        line1 = TurnDistText(Nav.NextTurnDistance);
-                        line2 = TurnText(kind) + " · " + EtaText(Nav.EtaSeconds);
+                        sigState = 2;
+                        icon = m_iconPin;
+                        line1 = I18n.T("正在规划路线…", "Planning route…");
+                        line2 = I18n.T("请稍候", "One moment");
+                        iconCol = m_cAmberLight;
                     }
-                    iconCol = m_cAmberLight;
-                }
-                else if (Nav.RouteFailed)
-                {
-                    sigState = 1;
-                    icon = m_iconTurnArrive;
-                    line1 = I18n.T("路线中断", "Route lost");
-                    line2 = I18n.T("无法到达该目的地", "Destination unreachable");
-                    iconCol = new Color(0.902f, 0.435f, 0.384f, 1f);
-                    iconError = true;
+                    m_turnIcon = icon;
+                    m_turnLine1 = line1;
+                    m_turnLine2 = line2;
+                    m_turnIconCol = iconCol;
+                    m_turnIconError = iconError;
+                    m_turnCacheValid = true;
+                    int sig = sigState * 73856093;
+                    sig = sig * 31 + (int)sigKind;
+                    sig = sig * 31 + Mathf.RoundToInt(sigCum * 4f);
+                    sig = sig * 31 + (icon != null ? icon.GetHashCode() : 0);
+                    if (sig != m_turnSig)
+                    {
+                        m_turnSig = sig;
+                        m_turnCardSlide.V = m_animEnabled ? 0f : 1f;
+                        m_turnCardSlide.Frame = -1;
+                    }
+                    StepSmooth(ref m_turnCardSlide, 1f, 0.055f);
+                    slideOff = (1f - Mathf.Clamp01(m_turnCardSlide.V)) * 7f;
                 }
                 else
                 {
-                    sigState = 2;
-                    icon = m_iconPin;
-                    line1 = I18n.T("正在规划路线…", "Planning route…");
-                    line2 = I18n.T("请稍候", "One moment");
-                    iconCol = m_cAmberLight;
+                    m_turnSig = -1;
+                    if (!m_turnCacheValid)
+                    {
+                        m_turnCalcHidden = true;
+                        return;
+                    }
+                    icon = m_turnIcon;
+                    line1 = m_turnLine1;
+                    line2 = m_turnLine2;
+                    iconCol = m_turnIconCol;
+                    iconError = m_turnIconError;
                 }
-                m_turnIcon = icon;
-                m_turnLine1 = line1;
-                m_turnLine2 = line2;
-                m_turnIconCol = iconCol;
-                m_turnIconError = iconError;
-                m_turnCacheValid = true;
-                int sig = sigState * 73856093;
-                sig = sig * 31 + (int)sigKind;
-                sig = sig * 31 + Mathf.RoundToInt(sigCum * 4f);
-                sig = sig * 31 + (icon != null ? icon.GetHashCode() : 0);
-                if (sig != m_turnSig)
-                {
-                    m_turnSig = sig;
-                    m_turnCardSlide.V = m_animEnabled ? 0f : 1f;
-                    m_turnCardSlide.Frame = -1;
-                }
-                StepSmooth(ref m_turnCardSlide, 1f, 0.055f);
-                y += (1f - Mathf.Clamp01(m_turnCardSlide.V)) * 7f;
+                m_turnCalcIcon = icon;
+                m_turnCalcLine1 = line1;
+                m_turnCalcLine2 = line2;
+                m_turnCalcIconCol = iconCol;
+                m_turnCalcIconError = iconError;
+                m_turnCalcSlideOff = slideOff;
             }
-            else
-            {
-                m_turnSig = -1;
-                if (!m_turnCacheValid)
-                {
-                    GUI.color = oldCol;
-                    return;
-                }
-                icon = m_turnIcon;
-                line1 = m_turnLine1;
-                line2 = m_turnLine2;
-                iconCol = m_turnIconCol;
-                iconError = m_turnIconError;
-            }
+            if (m_turnCalcHidden) return;
+            Texture2D drawIcon = m_turnCalcIcon;
+            string drawLine1 = m_turnCalcLine1;
+            string drawLine2 = m_turnCalcLine2;
+            Color drawIconCol = m_turnCalcIconCol;
+            bool drawIconError = m_turnCalcIconError;
+            y += m_turnCalcSlideOff;
 
             GUI.color = new Color(1f, 1f, 1f, alpha);
             GUI.Box(new Rect(x - 8f, y - 5f, width + 16f, hcard + 14f), GUIContent.none, m_boxShadow);
             GUI.Box(new Rect(x, y, width, hcard), GUIContent.none, m_boxHud);
-            DrawTurnBadge(new Rect(x + 13f, y + 13f, 36f, 36f), icon, iconCol, iconError, alpha);
+            DrawTurnBadge(new Rect(x + 13f, y + 13f, 36f, 36f), drawIcon, drawIconCol, drawIconError, alpha);
 
-            GUI.Label(new Rect(x + 58f, y + 6f, width - 68f, 25f), line1, m_navDist);
-            GUI.Label(new Rect(x + 58f, y + 30f, width - 68f, 18f), line2, m_navTurn);
+            GUI.Label(new Rect(x + 58f, y + 6f, width - 68f, 25f), drawLine1, m_navDist);
+            GUI.Label(new Rect(x + 58f, y + 30f, width - 68f, 18f), drawLine2, m_navTurn);
 
             // subtle route progress line
             float pw = width - 28f;

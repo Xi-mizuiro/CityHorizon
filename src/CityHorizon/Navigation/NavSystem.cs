@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Globalization;
 using ColossalFramework;
 using UnityEngine;
@@ -56,6 +55,7 @@ namespace CityHorizon
         public Action OnMapRebuilt;
 
         private NavTextureBuilder m_builder;
+        private NavMap.Builder m_mapBuilder;
         private bool m_dirty = true;
         private long m_sig;
         private int m_mask;
@@ -106,7 +106,7 @@ namespace CityHorizon
         // =================================================================== city data & texture
         private void UpdateCityData(float dt, ModSettings s, bool mapVisible)
         {
-            if (Map == null) m_dirty = true;
+            if (Map == null && m_mapBuilder == null) m_dirty = true;
 
             m_sigTimer -= dt;
             if (m_sigTimer <= 0f)
@@ -123,15 +123,35 @@ namespace CityHorizon
                 }
             }
 
-            bool canStart = Map == null || !m_hasBuiltOnce || (Time.unscaledTime - m_lastChangeTime) >= 0.5f;
-            bool startRoad = m_dirty && canStart;
-            bool builderBusy = m_builder != null && !m_builder.IsDone;
-            if (!builderBusy && startRoad)
+            if (m_mapBuilder != null)
             {
-                StartRebuild();
-                builderBusy = true;
+                // Time-slice the road-graph scan so city/road edits never block a frame for ~100 ms.
+                m_mapBuilder.Step(mapVisible ? 3.5f : (HasVehicle ? 1.8f : 2.8f));
+                if (m_mapBuilder.IsDone)
+                {
+                    NavMap.Builder done = m_mapBuilder;
+                    m_mapBuilder = null;
+                    CompleteRebuild(done.Map, done.CpuMs);
+                }
             }
-            if (builderBusy)
+            else
+            {
+                bool canStart = Map == null || !m_hasBuiltOnce || (Time.unscaledTime - m_lastChangeTime) >= 0.5f;
+                bool startRoad = m_dirty && canStart;
+                bool builderBusy = m_builder != null && !m_builder.IsDone;
+                if (!builderBusy && startRoad)
+                {
+                    StartRebuild();
+                    if (m_mapBuilder.IsDone)
+                    {
+                        NavMap.Builder done = m_mapBuilder;
+                        m_mapBuilder = null;
+                        CompleteRebuild(done.Map, done.CpuMs);
+                    }
+                }
+            }
+
+            if (m_builder != null && !m_builder.IsDone)
             {
                 // Defer the final GPU upload while driving without the map open (only when a previous texture
                 // is already on screen), so a background rebuild never hitches the drive.
@@ -208,15 +228,18 @@ namespace CityHorizon
 
         private void StartRebuild()
         {
-            Stopwatch sw = Stopwatch.StartNew();
-            NavMap built = NavMap.Build();
-            sw.Stop();
-            LastBuildMs = (float)sw.Elapsed.TotalMilliseconds;
+            m_dirty = false;
+            MapProgress = 0f;
+            m_mapBuilder = new NavMap.Builder();
+        }
+
+        private void CompleteRebuild(NavMap built, float cpuMs)
+        {
+            LastBuildMs = cpuMs;
             Map = built;
             MapVersion++;
             MapProgress = 0f;
             m_hasBuiltOnce = true;
-            m_dirty = false;
             if (m_builder == null) m_builder = new NavTextureBuilder();
             m_builder.Begin(Map);
             if (HasDestination) m_routeDirty = true;
@@ -485,6 +508,7 @@ namespace CityHorizon
                 m_builder.Dispose();
                 m_builder = null;
             }
+            m_mapBuilder = null;
             Map = null;
             MapReady = false;
             MapProgress = 0f;

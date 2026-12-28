@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using ColossalFramework;
 using ColossalFramework.Math;
 using UnityEngine;
@@ -117,35 +118,101 @@ namespace CityHorizon
 
         public static NavMap Build()
         {
-            NavMap map = new NavMap();
-            List<NavEdge> edges = new List<NavEdge>(4096);
-            try
-            {
-                NetManager nm = Singleton<NetManager>.instance;
-                if (nm == null)
-                {
-                    map.Edges = new NavEdge[0];
-                    map.Arcs = new NavArc[0];
-                    map.Nodes = new NavNode[0];
-                    map.Ready = true;
-                    return map;
-                }
-                NetSegment[] segs = nm.m_segments.m_buffer;
-                NetNode[] netNodes = nm.m_nodes.m_buffer;
-                NetLane[] lanesBuf = nm.m_lanes.m_buffer;
+            Builder b = new Builder();
+            while (!b.IsDone) b.Step(float.MaxValue);
+            return b.Map;
+        }
 
-                for (int id = 1; id < segs.Length; id++)
+        /// <summary>
+        /// Incremental main-thread builder: the full graph scan took ~100 ms on a medium city,
+        /// which froze the frame whenever the road network changed. It now processes a small
+        /// slice per frame and finalises the graph once all segments have been visited.
+        /// </summary>
+        public sealed class Builder
+        {
+            private readonly NavMap m_map = new NavMap();
+            private readonly List<NavEdge> m_edges = new List<NavEdge>(4096);
+            private readonly NetSegment[] m_segs;
+            private readonly NetNode[] m_nodes;
+            private readonly NetLane[] m_lanes;
+            private readonly Stopwatch m_sw = new Stopwatch();
+            private int m_cursor = 1;
+            private bool m_done;
+
+            public bool IsDone { get { return m_done; } }
+            public NavMap Map { get { return m_map; } }
+            public float CpuMs { get { return (float)m_sw.Elapsed.TotalMilliseconds; } }
+
+            public Builder()
+            {
+                try
                 {
-                    NetSegment seg = segs[id];
-                    if ((seg.m_flags & NetSegment.Flags.Created) == 0) continue;
-                    if ((seg.m_flags & (NetSegment.Flags.Deleted | NetSegment.Flags.Collapsed)) != 0) continue;
+                    NetManager nm = Singleton<NetManager>.instance;
+                    if (nm != null)
+                    {
+                        m_segs = nm.m_segments.m_buffer;
+                        m_nodes = nm.m_nodes.m_buffer;
+                        m_lanes = nm.m_lanes.m_buffer;
+                    }
+                }
+                catch { }
+                if (m_segs == null || m_nodes == null || m_lanes == null)
+                {
+                    FinishEmpty();
+                }
+            }
+
+            private void FinishEmpty()
+            {
+                m_map.Edges = new NavEdge[0];
+                m_map.Arcs = new NavArc[0];
+                m_map.Nodes = new NavNode[0];
+                m_map.Ready = true;
+                m_done = true;
+            }
+
+            /// <summary>Processes segments for at most <paramref name="budgetMs"/> of CPU time.</summary>
+            public void Step(float budgetMs)
+            {
+                if (m_done) return;
+                double sliceStart = m_sw.Elapsed.TotalMilliseconds;
+                m_sw.Start();
+                try
+                {
+                    while (m_cursor < m_segs.Length)
+                    {
+                        ProcessSegment(m_cursor);
+                        m_cursor++;
+                        if (m_sw.Elapsed.TotalMilliseconds - sliceStart >= budgetMs) break;
+                    }
+                    if (m_cursor >= m_segs.Length) Finish();
+                }
+                catch (Exception e)
+                {
+                    CHLog.Warn("NavMap build: " + e.Message);
+                    Finish();
+                }
+                finally
+                {
+                    m_sw.Stop();
+                }
+            }
+
+            private void ProcessSegment(int id)
+            {
+                try
+                {
+                    NetSegment seg = m_segs[id];
+                    if ((seg.m_flags & NetSegment.Flags.Created) == 0) return;
+                    if ((seg.m_flags & (NetSegment.Flags.Deleted | NetSegment.Flags.Collapsed)) != 0) return;
                     NetInfo info = seg.Info;
-                    if (info == null) continue;
-                    if (info.m_class == null || info.m_class.m_service != ItemClass.Service.Road) continue;
-                    if (!info.m_requireSegmentRenderers) continue;
-                    if (seg.m_startNode == 0 || seg.m_endNode == 0) continue;
-                    if ((netNodes[seg.m_startNode].m_flags & NetNode.Flags.Created) == 0) continue;
-                    if ((netNodes[seg.m_endNode].m_flags & NetNode.Flags.Created) == 0) continue;
+                    if (info == null) return;
+                    if (info.m_class == null || info.m_class.m_service != ItemClass.Service.Road) return;
+                    if (!info.m_requireSegmentRenderers) return;
+                    if (seg.m_startNode == 0 || seg.m_endNode == 0) return;
+                    if (seg.m_startNode >= m_nodes.Length || seg.m_endNode >= m_nodes.Length) return;
+                    if ((m_nodes[seg.m_startNode].m_flags & NetNode.Flags.Created) == 0) return;
+                    if ((m_nodes[seg.m_endNode].m_flags & NetNode.Flags.Created) == 0) return;
 
                     // ---- centreline (3D: the Bezier carries the road deck height, including elevated roads) ----
                     Vector2[] pts;
@@ -169,8 +236,8 @@ namespace CityHorizon
                     }
                     catch
                     {
-                        Vector3 a = netNodes[seg.m_startNode].m_position;
-                        Vector3 b = netNodes[seg.m_endNode].m_position;
+                        Vector3 a = m_nodes[seg.m_startNode].m_position;
+                        Vector3 b = m_nodes[seg.m_endNode].m_position;
                         n = 1;
                         pts = new Vector2[] { new Vector2(a.x, a.z), new Vector2(b.x, b.z) };
                         pts3 = new Vector3[] { a, b };
@@ -197,9 +264,9 @@ namespace CityHorizon
 
                         uint laneId = seg.m_lanes;
                         int li = 0;
-                        while (laneId != 0 && laneId < lanesBuf.Length && li < laneInfos.Length)
+                        while (laneId != 0 && laneId < m_lanes.Length && li < laneInfos.Length)
                         {
-                            uint nextLane = lanesBuf[laneId].m_nextLane;
+                            uint nextLane = m_lanes[laneId].m_nextLane;
                             NetInfo.Lane lane = laneInfos[li];
                             if (lane != null
                                 && (lane.m_laneType & (NetInfo.LaneType.Vehicle | NetInfo.LaneType.TransportVehicle)) != 0
@@ -218,7 +285,7 @@ namespace CityHorizon
                                 if (lane.m_speedLimit > maxSpeed) maxSpeed = lane.m_speedLimit;
 
                                 // Lane bezier = real 3D driving-lane centreline (start node -> end node).
-                                Bezier3 lz = lanesBuf[laneId].m_bezier;
+                                Bezier3 lz = m_lanes[laneId].m_bezier;
                                 Vector3 lm = lz.Position(0.5f);
                                 if (!float.IsNaN(lm.x) && !float.IsNaN(lm.y) && !float.IsNaN(lm.z)
                                     && Mathf.Abs(lm.y - midC.y) < 6f)
@@ -257,12 +324,12 @@ namespace CityHorizon
                     }
 
                     NavEdge edge = new NavEdge();
-                    edge.Index = edges.Count;
+                    edge.Index = m_edges.Count;
                     edge.SegId = (ushort)id;
                     edge.StartNode = seg.m_startNode;
                     edge.EndNode = seg.m_endNode;
-                    Vector3 sn = netNodes[seg.m_startNode].m_position;
-                    Vector3 en = netNodes[seg.m_endNode].m_position;
+                    Vector3 sn = m_nodes[seg.m_startNode].m_position;
+                    Vector3 en = m_nodes[seg.m_endNode].m_position;
                     edge.StartPos = new Vector2(sn.x, sn.z);
                     edge.EndPos = new Vector2(en.x, en.z);
                     // Keep the Bezier samples clipped to the node boundary. On bend nodes the
@@ -298,21 +365,25 @@ namespace CityHorizon
                     }
                     edge.Tier = tier;
                     edge.Speed = SampleSpeed(info, carLanes, maxSpeed);
-                    edges.Add(edge);
+                    m_edges.Add(edge);
+                }
+                catch (Exception e)
+                {
+                    CHLog.Warn("NavMap build: " + e.Message);
                 }
             }
-            catch (Exception e)
-            {
-                CHLog.Warn("NavMap build: " + e.Message);
-            }
 
-            map.Edges = edges.ToArray();
-            int drivable = 0;
-            for (int i = 0; i < edges.Count; i++) if (edges[i].Drivable) drivable++;
-            map.DrivableEdges = drivable;
-            map.BuildGraph();
-            map.Ready = true;
-            return map;
+            private void Finish()
+            {
+                if (m_done) return;
+                m_map.Edges = m_edges.ToArray();
+                int drivable = 0;
+                for (int i = 0; i < m_map.Edges.Length; i++) if (m_map.Edges[i].Drivable) drivable++;
+                m_map.DrivableEdges = drivable;
+                m_map.BuildGraph();
+                m_map.Ready = true;
+                m_done = true;
+            }
         }
 
         /// <summary>

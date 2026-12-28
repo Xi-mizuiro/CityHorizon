@@ -40,6 +40,20 @@ namespace CityHorizon
             LookKeyX = 0f;
             LookKeyY = 0f;
         }
+
+        public void ResetAll()
+        {
+            ClearDriving();
+            UsingGamepad = false;
+            ToggleGarage = false;
+            ToggleSettings = false;
+            ToggleMap = false;
+            ToggleCamera = false;
+            DirectView = -1;
+            ExitVehicle = false;
+            ResetVehicle = false;
+            ToggleCollision = false;
+        }
     }
 
     public class InputState
@@ -70,6 +84,7 @@ namespace CityHorizon
         private ushort m_buttons;
         private XInputGamepad m_pad;
         private bool m_padConnected;
+        private readonly DriveInput m_output = new DriveInput();
 
         public void ResetDriving()
         {
@@ -100,7 +115,8 @@ namespace CityHorizon
         /// </summary>
         public DriveInput Sample(float dt, bool driving, bool inputEnabled, bool uiCapturing, ModSettings s)
         {
-            DriveInput inp = new DriveInput();
+            DriveInput inp = m_output;
+            inp.ResetAll();
             if (dt < 0f) dt = 0f;
             if (dt > 0.1f) dt = 0.1f;
             if (s == null) s = ModSettings.Current;

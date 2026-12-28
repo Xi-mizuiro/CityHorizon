@@ -252,7 +252,7 @@ namespace CityHorizon
             {
                 m_gameCam = ToolsModifierControl.cameraController;
                 if (m_gameCam == null) { CHLog.Warn("DriveCamera.Enter: no CameraController"); return; }
-                m_cam = m_gameCam.m_camera != null ? m_gameCam.m_camera : Camera.main;
+                m_cam = m_gameCam.m_camera != null ? m_gameCam.m_camera : GameBridge.MainCamera;
                 if (m_cam == null) { CHLog.Warn("DriveCamera.Enter: no camera"); return; }
 
                 m_savedPos = m_cam.transform.position;
@@ -260,7 +260,8 @@ namespace CityHorizon
                 m_savedFov = m_cam.fieldOfView;
                 m_savedNear = m_cam.nearClipPlane;
                 m_savedFar = m_cam.farClipPlane;
-                m_savedRect = Camera.main != null ? Camera.main.rect : m_cam.rect;
+                Camera initialMain = GameBridge.MainCamera;
+                m_savedRect = initialMain != null ? initialMain.rect : m_cam.rect;
                 m_savedShadow = QualitySettings.shadowDistance;
 
                 try
@@ -287,7 +288,8 @@ namespace CityHorizon
                 // Switch the camera to a full-screen viewport and hide the game UI
                 try
                 {
-                    if (Camera.main != null) Camera.main.rect = CameraController.kFullScreenRect;
+                    Camera enterMain = GameBridge.MainCamera;
+                    if (enterMain != null) enterMain.rect = CameraController.kFullScreenRect;
                     m_cam.rect = CameraController.kFullScreenRect;
                 }
                 catch { }
@@ -485,7 +487,8 @@ namespace CityHorizon
             try { if (m_tilt != null) m_tilt.enabled = m_savedTiltEnabled; } catch { }
             try { if (m_dof != null) m_dof.enabled = m_savedDofEnabled; } catch { }
             try { if (m_cam != null) m_cam.rect = m_savedRect; } catch { }
-            try { if (Camera.main != null) Camera.main.rect = m_savedRect; } catch { }
+            Camera mainNow = GameBridge.MainCamera;
+            try { if (mainNow != null) mainNow.rect = m_savedRect; } catch { }
             try { QualitySettings.shadowDistance = m_savedShadow; } catch { }
             // Driving always starts/ends on DefaultTool (Enter already switches to it). Re-assert it
             // before re-enabling the camera: if the vanilla Free Camera tool somehow became active
@@ -645,8 +648,10 @@ namespace CityHorizon
         {
             try
             {
-                Cursor.visible = !locked;
-                Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
+                bool wantVisible = !locked;
+                if (Cursor.visible != wantVisible) Cursor.visible = wantVisible;
+                CursorLockMode wantLock = locked ? CursorLockMode.Locked : CursorLockMode.None;
+                if (Cursor.lockState != wantLock) Cursor.lockState = wantLock;
             }
             catch { }
         }
@@ -1054,8 +1059,12 @@ namespace CityHorizon
                 m_cam.nearClipPlane = DriveNearClip;
                 try
                 {
-                    m_cam.rect = CameraController.kFullScreenRect;
-                    if (Camera.main != null && Camera.main != m_cam) Camera.main.rect = CameraController.kFullScreenRect;
+                    // Only touch the viewport when it actually differs; assigning Camera.rect every
+                    // frame forces redundant native viewport/matrix work.
+                    Rect fullRect = CameraController.kFullScreenRect;
+                    if (m_cam.rect != fullRect) m_cam.rect = fullRect;
+                    Camera mainCam = GameBridge.MainCamera;
+                    if (mainCam != null && mainCam != m_cam && mainCam.rect != fullRect) mainCam.rect = fullRect;
                 }
                 catch { }
             }

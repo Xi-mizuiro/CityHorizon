@@ -171,6 +171,16 @@ namespace CityHorizon
         private float m_speedDigitAdv = -1f;
         private float m_gearDigitAdv = -1f;
         private float m_gearPrefixW = -1f;
+        // Per-frame HUD cache: key hints and text measurements only change when bindings,
+        // language or the active text change, not on every OnGUI/Layout pass.
+        private long m_hudHintsKey = -1;
+        private string m_hudHintsCache = "";
+        private int m_hudRpmCache = -1;
+        private string m_hudRpmText = "0 RPM";
+        private string m_hudViewTextCache;
+        private float m_hudViewWidth;
+        private string m_hudColTextCache;
+        private float m_hudColWidth;
         private static readonly string[] DigitGlyphs = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" };
 
         private Font m_font;
@@ -234,6 +244,7 @@ namespace CityHorizon
             m_turnCardSlide.V = 1f;
             m_turnCardSlide.Frame = -1;
             m_turnCacheValid = false;
+            m_turnCalcFrame = -1;
             m_turnSig = -1;
             m_turnIcon = null;
             m_turnLine1 = "";
@@ -1724,7 +1735,14 @@ namespace CityHorizon
             // RPM line
             float rx0 = px + 20f, rx1 = px + pw - 20f;
             float ry = py + 84f;
-            string rpmTxt = Mathf.RoundToInt(h.Rpm) + " RPM";
+            string rpmTxt;
+            int rpmInt = Mathf.RoundToInt(h.Rpm);
+            if (rpmInt != m_hudRpmCache)
+            {
+                m_hudRpmCache = rpmInt;
+                m_hudRpmText = rpmInt + " RPM";
+            }
+            rpmTxt = m_hudRpmText;
             GUI.Label(new Rect(rx1 - 110f, ry - 21f, 110f, 14f), rpmTxt, m_rpmText);
             float rpmMax = Mathf.Max(1f, h.RedlineRpm);
             float rt = Mathf.Clamp01((h.Rpm - h.IdleRpm * 0.5f) / Mathf.Max(1f, rpmMax - h.IdleRpm * 0.5f));
@@ -1743,12 +1761,22 @@ namespace CityHorizon
             string viewTxt = string.IsNullOrEmpty(h.ViewName) ? I18n.T("视角", "View") : h.ViewName;
             float sx = px + 20f;
             GUI.Label(new Rect(sx, sy - 8f, 150f, 16f), viewTxt, m_statusTxt);
-            sx += Mathf.Min(150f, m_statusTxt.CalcSize(new GUIContent(viewTxt)).x) + 10f;
+            if (viewTxt != m_hudViewTextCache)
+            {
+                m_hudViewTextCache = viewTxt;
+                m_hudViewWidth = m_statusTxt.CalcSize(new GUIContent(viewTxt)).x;
+            }
+            sx += Mathf.Min(150f, m_hudViewWidth) + 10f;
 
             DrawDot(sx, sy - 3f, 6f, h.CollisionEnabled ? new Color(108f / 255f, 184f / 255f, 112f / 255f, 1f) : new Color(0.42f, 0.48f, 0.52f, 1f));
             string colText = h.CollisionEnabled ? I18n.T("碰撞 开", "Collision ON") : I18n.T("碰撞 关", "Collision OFF");
             GUI.Label(new Rect(sx + 10f, sy - 8f, 110f, 16f), colText, m_statusTxt);
-            sx += 10f + m_statusTxt.CalcSize(new GUIContent(colText)).x + 10f;
+            if (colText != m_hudColTextCache)
+            {
+                m_hudColTextCache = colText;
+                m_hudColWidth = m_statusTxt.CalcSize(new GUIContent(colText)).x;
+            }
+            sx += 10f + m_hudColWidth + 10f;
 
             if (h.Handbrake || !h.OnRoad)
             {
@@ -1770,24 +1798,49 @@ namespace CityHorizon
             GUI.color = old;
             SpacedText(16f, sy0, stripH, "CITY HORIZON", m_stripBrand, 1.45f);
 
+            long hintKey = HudHintKey(s, h.UsingGamepad);
+            if (hintKey != m_hudHintsKey)
+            {
+                m_hudHintsKey = hintKey;
+                m_hudHintsCache = BuildHudHints(s, h.UsingGamepad);
+            }
+            GUI.Label(new Rect(170f, sy0, Mathf.Max(100f, m_vw - 340f), stripH), m_hudHintsCache, m_stripHint);
+        }
+
+        private static long HudHintKey(ModSettings s, bool gamepad)
+        {
+            long h = gamepad ? 1L : 0L;
+            h = h * 2L + (I18n.IsChinese ? 1L : 0L);
+            h = h * 31L + (int)GameKeys.Get(s, GameAction.Throttle);
+            h = h * 31L + (int)GameKeys.Get(s, GameAction.SteerLeft);
+            h = h * 31L + (int)GameKeys.Get(s, GameAction.Brake);
+            h = h * 31L + (int)GameKeys.Get(s, GameAction.SteerRight);
+            h = h * 31L + (int)GameKeys.Get(s, GameAction.Handbrake);
+            h = h * 31L + (int)GameKeys.Get(s, GameAction.CycleCamera);
+            h = h * 31L + (int)GameKeys.Get(s, GameAction.ExitVehicle);
+            h = h * 31L + (int)GameKeys.Get(s, GameAction.Map);
+            return h;
+        }
+
+        private static string BuildHudHints(ModSettings s, bool gamepad)
+        {
+            if (gamepad)
+                return I18n.T("左摇杆 转向 · RT 油门 · LT 刹车 · A 手刹 · B 视角 · Y 下车",
+                              "LS Steer · RT Throttle · LT Brake · A Handbrake · B View · Y Exit");
             string kDrive = string.Format("{0}/{1}/{2}/{3}",
                 GameKeys.Display(GameKeys.Get(s, GameAction.Throttle)),
                 GameKeys.Display(GameKeys.Get(s, GameAction.SteerLeft)),
                 GameKeys.Display(GameKeys.Get(s, GameAction.Brake)),
                 GameKeys.Display(GameKeys.Get(s, GameAction.SteerRight)));
-            string hints = h.UsingGamepad
-                ? I18n.T("左摇杆 转向 · RT 油门 · LT 刹车 · A 手刹 · B 视角 · Y 下车",
-                         "LS Steer · RT Throttle · LT Brake · A Handbrake · B View · Y Exit")
-                : string.Format(I18n.T("{0} 驾驶 · {1} 手刹 · 右键环视 · {2} 视角 · {5} 退出 · {6} 地图",
-                                       "{0} Drive · {1} Handbrake · RMB Look · {2} View · {5} Exit · {6} Map"),
-                    kDrive,
-                    GameKeys.Display(GameKeys.Get(s, GameAction.Handbrake)),
-                    GameKeys.Display(GameKeys.Get(s, GameAction.CycleCamera)),
-                    GameKeys.Display(GameKeys.Get(s, GameAction.ResetVehicle)),
-                    GameKeys.Display(GameKeys.Get(s, GameAction.ToggleCollision)),
-                    GameKeys.Display(GameKeys.Get(s, GameAction.ExitVehicle)),
-                    GameKeys.Display(GameKeys.Get(s, GameAction.Map)));
-            GUI.Label(new Rect(170f, sy0, Mathf.Max(100f, m_vw - 340f), stripH), hints, m_stripHint);
+            return string.Format(I18n.T("{0} 驾驶 · {1} 手刹 · 右键环视 · {2} 视角 · {5} 退出 · {6} 地图",
+                                        "{0} Drive · {1} Handbrake · RMB Look · {2} View · {5} Exit · {6} Map"),
+                kDrive,
+                GameKeys.Display(GameKeys.Get(s, GameAction.Handbrake)),
+                GameKeys.Display(GameKeys.Get(s, GameAction.CycleCamera)),
+                GameKeys.Display(GameKeys.Get(s, GameAction.ResetVehicle)),
+                GameKeys.Display(GameKeys.Get(s, GameAction.ToggleCollision)),
+                GameKeys.Display(GameKeys.Get(s, GameAction.ExitVehicle)),
+                GameKeys.Display(GameKeys.Get(s, GameAction.Map)));
         }
 
         /// <summary>

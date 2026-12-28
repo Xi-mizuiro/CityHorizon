@@ -27,6 +27,8 @@ FEATURES / 功能
   F10 六页调参面板（驾驶手感 / 物理与抓地 / 视角相机 / 键位 / 通用与碰撞 / 导航与地图），实时生效并自动保存，支持中英双语；面板打开时滚轮只滚面板列表，不再穿透缩放背后镜头。
 • Redesigned vanilla-style interface across the whole mod: charcoal-blue translucent panels with vanilla steel-blue accents, a vertical icon navigation rail plus content cards in F10, colour-coded vehicle-class badges and icon filters in the F9 garage, and custom rounded sliders, toggles, keycaps and HUD gauges. Garage/settings swaps keep the shell while the old page fades down and the new page enters from above; slider value fields use a 1px cyan outline and light chip. Speed and gear readouts roll per digit with a smooth vertical slide/fade transition (down when increasing/upshifting, up when decreasing/downshifting; carries roll the whole number), toggleable separately in F10 → Camera → HUD Motion.
   全部界面按原版风格重做：炭灰蓝半透明面板搭配原版钢蓝强调色，F10 为左侧竖向图标导航 + 右侧内容卡片，F9 车库增加车型分类图标徽章与图标筛选，滑块、开关、键帽与驾驶 HUD 均为统一自绘圆角控件。车库与设置切换时旧页向下淡出、新页从上方滑入；滑块数值框为 1px 青框浅底。速度和挡位数字逐位上下滑动淡入淡出（增大/升挡向下，减小/降挡向上；9→10 等进位时整串滚动），可在 F10「视角相机」→「HUD 动画」分别开关。
+• Smooth performance: road-network and map rebuilds are sliced across frames so loading or editing a city no longer freezes the game, the minimap route is baked straight into its texture, and driving HUD/camera hot paths avoid per-frame allocations and redundant engine calls.
+  性能更顺：路网与地图重建按帧分片执行，加载城市或改路不再冻结画面；小地图路线直接烘焙进纹理，驾驶 HUD 与相机的热路径避免每帧内存分配与多余的引擎调用。
 • Native-style idle entry button in the right-hand Esc column: draggable with saved position, pointer hover turns it white with a dark glyph, optional fold into the Unified UI panel, and quick shortcut buttons between the F9 garage and F10 settings.
   待机时右上角提供原版 Mod 圆形按钮同款的入口按钮：可拖动并记住位置，悬停变为白底深色图标，可在设置中选择折叠进 Unified UI 面板；车库与设置面板之间提供快捷跳转按钮。
 

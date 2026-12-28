@@ -199,7 +199,13 @@ namespace CityHorizon
             }
         }
 
-        public static string Display(KeyCode k)
+        // Key names are queried from HUD/OnGUI/layout and tooltip code every frame; enum ToString
+        // and string concatenation here used to allocate on every query. Cache per KeyCode and
+        // language so the hot paths are allocation-free.
+        private static readonly string[] s_displayZh = new string[600];
+        private static readonly string[] s_displayEn = new string[600];
+
+        private static string DisplayUncached(KeyCode k)
         {
             switch (k)
             {
@@ -247,6 +253,21 @@ namespace CityHorizon
             if (k >= KeyCode.Alpha0 && k <= KeyCode.Alpha9)
                 return ((int)(k - KeyCode.Alpha0)).ToString();
             return k.ToString();
+        }
+
+        public static string Display(KeyCode k)
+        {
+            int idx = (int)k;
+            if (idx >= 0 && idx < 600)
+            {
+                string[] cache = I18n.IsChinese ? s_displayZh : s_displayEn;
+                string s = cache[idx];
+                if (s != null) return s;
+                s = DisplayUncached(k);
+                cache[idx] = s;
+                return s;
+            }
+            return DisplayUncached(k);
         }
 
         /// <summary>Non-empty when this key also triggers a base-game function that gets suppressed while driving.</summary>

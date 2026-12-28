@@ -55,6 +55,7 @@ namespace CityHorizon
         private Vector3 m_dragStart;
         private int m_lastScreenW, m_lastScreenH;
         private string m_lastTooltipKey;
+        private bool m_lastTooltipZh;
 
         public void Tick(ModSettings s, ModUi ui, bool ready, bool showStandalone)
         {
@@ -363,7 +364,8 @@ namespace CityHorizon
                     return false;
                 }
 
-                string tip = BuildTooltip(CurrentGarageKey());
+                string launchKey = CurrentGarageKey();
+                string tip = BuildTooltip(launchKey);
                 object result = null;
                 m_uuiIcons.Add(icon);
                 try
@@ -388,6 +390,8 @@ namespace CityHorizon
                 m_uuiPressedProp = wrapperType.GetProperty("IsPressed", BindingFlags.Public | BindingFlags.Instance);
                 m_uuiButtonProp = wrapperType.GetProperty("Button", BindingFlags.Public | BindingFlags.Instance);
                 m_lastTooltip = tip;
+                m_lastTooltipKey = launchKey;
+                m_lastTooltipZh = I18n.IsChinese;
                 m_uuiPressedVisual = false;
                 SetUuiPressed(false);
                 CHLog.Info("Unified UI library detected — registered City Horizon launcher button in the UUI panel.");
@@ -442,6 +446,10 @@ namespace CityHorizon
                 m_uuiPressedVisual = want;
             }
             string key = CurrentGarageKey();
+            bool zh = I18n.IsChinese;
+            if (key == m_lastTooltipKey && zh == m_lastTooltipZh) return;
+            m_lastTooltipKey = key;
+            m_lastTooltipZh = zh;
             string tip = BuildTooltip(key);
             if (tip != m_lastTooltip)
             {
@@ -559,8 +567,10 @@ namespace CityHorizon
                     return false;
                 }
 
-                string tip = BuildTooltip(CurrentGarageKey());
-                m_lastTooltipKey = CurrentGarageKey();
+                string tipKey = CurrentGarageKey();
+                string tip = BuildTooltip(tipKey);
+                m_lastTooltipKey = tipKey;
+                m_lastTooltipZh = I18n.IsChinese;
                 b.name = "CH_LauncherButton";
                 b.atlas = m_atlas;
                 b.size = new Vector2(ButtonSize, ButtonSize);
@@ -723,9 +733,11 @@ namespace CityHorizon
             KeepTooltipOnTop();
 
             string key = CurrentGarageKey();
-            if (key != m_lastTooltipKey)
+            bool zh = I18n.IsChinese;
+            if (key != m_lastTooltipKey || zh != m_lastTooltipZh)
             {
                 m_lastTooltipKey = key;
+                m_lastTooltipZh = zh;
                 string tip = BuildTooltip(key);
                 m_button.tooltip = tip;
                 if (m_drag != null) m_drag.tooltip = tip;

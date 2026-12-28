@@ -97,6 +97,7 @@ namespace CityHorizon
         private float m_flipTimer;
         private float m_lastDt;
         private DriveInput m_lastInput = new DriveInput();
+        private readonly DriveInput m_holdInput = new DriveInput { Brake = 1f, Handbrake = true };
         private bool m_uiHooked;
         private bool m_shieldHeld;
 
@@ -162,11 +163,14 @@ namespace CityHorizon
                         camPos = cc.m_currentPosition;
                         if (cc.m_camera != null) { cam = cc.m_camera; camFwd = cam.transform.forward; }
                     }
-                    if (cam == null && Camera.main != null)
+                    if (cam == null)
                     {
-                        cam = Camera.main;
-                        camPos = cam.transform.position;
-                        camFwd = cam.transform.forward;
+                        cam = GameBridge.MainCamera;
+                        if (cam != null)
+                        {
+                            camPos = cam.transform.position;
+                            camFwd = cam.transform.forward;
+                        }
                     }
                     if (cam != null)
                     {
@@ -427,9 +431,7 @@ namespace CityHorizon
                     if (panelNow)
                     {
                         // Hold the brake while a panel is open; simulation still runs so the car rolls to a stop.
-                        DriveInput hold = new DriveInput();
-                        hold.Brake = 1f;
-                        hold.Handbrake = true;
+                        DriveInput hold = m_holdInput;
                         GameBridge.BuildGroundInfo(m_vehicle, m_ground);
                         GameBridge.ScanObstacles(m_vehicle, S, m_scan, simDt);
                         m_vehicle.BeginFrame(m_ground, m_scan, simDt);
@@ -497,7 +499,7 @@ namespace CityHorizon
                 try
                 {
                     Camera fxCam = m_camera.Cam;
-                    if (fxCam == null) fxCam = Camera.main;
+                    if (fxCam == null) fxCam = GameBridge.MainCamera;
                     m_tireFx.UpdateAndDraw(S, m_vehicle, fxCam, dt, m_driving && !PanelOpen && m_vehicle != null);
                 }
                 catch (Exception fxEx)
@@ -752,11 +754,14 @@ namespace CityHorizon
                             camFwd = viewCam.transform.forward;
                         }
                     }
-                    if (viewCam == null && Camera.main != null)
+                    if (viewCam == null)
                     {
-                        viewCam = Camera.main;
-                        camPos = viewCam.transform.position;
-                        camFwd = viewCam.transform.forward;
+                        viewCam = GameBridge.MainCamera;
+                        if (viewCam != null)
+                        {
+                            camPos = viewCam.transform.position;
+                            camFwd = viewCam.transform.forward;
+                        }
                     }
                 }
                 catch { }
