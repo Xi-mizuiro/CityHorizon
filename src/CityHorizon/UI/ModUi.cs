@@ -12,6 +12,7 @@ namespace CityHorizon
         public bool Driving;
         public bool CollisionEnabled;
         public bool Handbrake;
+        public bool Rail;
         public bool OnRoad;
         public bool UsingGamepad;
         public float SpeedKmh;
@@ -26,6 +27,7 @@ namespace CityHorizon
         public bool PlaceHasSpot;
         public bool PlaceValid;
         public bool PlaceOnRoad;
+        public bool PlaceRail;
         public int PlaceReason;
         public float PlaceYawOffset;
     }
@@ -195,7 +197,7 @@ namespace CityHorizon
 
         // Procedural textures -------------------------------------------------------------
         private Texture2D m_texDim, m_texWhite, m_texHairline, m_texSoftHairline, m_texAccent, m_texDot;
-        private Texture2D m_iconAll, m_iconCar, m_iconVan, m_iconBus, m_iconTruck, m_iconTwoWheeler, m_iconTrike, m_iconOther;
+        private Texture2D m_iconAll, m_iconCar, m_iconVan, m_iconBus, m_iconTruck, m_iconTwoWheeler, m_iconTrike, m_iconOther, m_iconRail;
         private Texture2D m_iconSearch, m_iconCheck;
         private Texture2D m_iconBtnSettings, m_iconBtnGarage, m_iconReset;
 
@@ -678,6 +680,16 @@ namespace CityHorizon
                 float nose = SdSeg(x, y, 3.3f, 1.6f, 5.0f, 0.6f, 0.78f);
                 float cabinAll = Mathf.Min(cabin, Mathf.Min(sill, nose));
                 return Mathf.Min(Mathf.Min(rearW, frontW), cabinAll);
+            });
+            m_iconRail = MakeIcon(18, delegate(float x, float y)
+            {
+                // Front-view train cab above a pair of rails.
+                float body = SdRoundBox(x, y, 0f, -1.4f, 6.2f, 4.6f, 1.4f);
+                float win = SdRoundBox(x, y, 0f, -2.3f, 4.0f, 1.5f, 0.5f);
+                float cab = Mathf.Max(body, -win);
+                float rails = Mathf.Min(SdSeg(x, y, -2.4f, 2.4f, -3.4f, 6.4f, 0.75f),
+                                         SdSeg(x, y, 2.4f, 2.4f, 3.4f, 6.4f, 0.75f));
+                return Mathf.Min(cab, rails);
             });
             m_iconOther = MakeIcon(18, delegate(float x, float y)
             {
@@ -1681,8 +1693,11 @@ namespace CityHorizon
         // ------------------------------------------------------------ Spawn placement overlay
         private void DrawPlacementHint(ModSettings s, HudData h)
         {
-            string title = I18n.T("选点召唤 · 左键确认 · Esc / 右键取消 · Q / E 旋转车头",
-                                  "Place vehicle · LMB confirm · Esc / RMB cancel · Q / E rotate");
+            string title = h.PlaceRail
+                ? I18n.T("选点召唤（轨道）· 左键确认 · Esc / 右键取消 · Q / E 掉头",
+                         "Place rail vehicle · LMB confirm · Esc / RMB cancel · Q / E flip")
+                : I18n.T("选点召唤 · 左键确认 · Esc / 右键取消 · Q / E 旋转车头",
+                         "Place vehicle · LMB confirm · Esc / RMB cancel · Q / E rotate");
             string status;
             Color statusCol;
             if (h.PlaceReason == 4)
@@ -1692,15 +1707,23 @@ namespace CityHorizon
             }
             else if (!h.PlaceHasSpot)
             {
-                status = I18n.T("把鼠标移到道路或地面上选择位置", "Move the mouse onto a road or the ground");
+                status = h.PlaceRail
+                    ? I18n.T("把鼠标移到轨道或轨道道路附近选择位置", "Move the mouse near a rail line or tram road")
+                    : I18n.T("把鼠标移到道路或地面上选择位置", "Move the mouse onto a road or the ground");
                 statusCol = new Color(0.722f, 0.788f, 0.824f, 1f); // textSoft
             }
             else if (!h.PlaceValid)
             {
-                if (h.PlaceReason == 1) status = I18n.T("此处无法召唤：水面", "Cannot spawn here: water");
+                if (h.PlaceReason == 5) status = I18n.T("此处附近没有可用的轨道", "No matching track nearby");
+                else if (h.PlaceReason == 1) status = I18n.T("此处无法召唤：水面", "Cannot spawn here: water");
                 else if (h.PlaceReason == 2) status = I18n.T("此处无法召唤：建筑物", "Cannot spawn here: building");
                 else status = I18n.T("此处无法召唤", "Cannot spawn here");
                 statusCol = new Color(0.816f, 0.396f, 0.345f, 1f); // HUD red #D06558
+            }
+            else if (h.PlaceRail)
+            {
+                status = I18n.T("轨道 · 自动吸附轨道中心线（整列编组）", "Track · snapping to rail centreline (full consist)");
+                statusCol = new Color(0.286f, 0.776f, 0.933f, 1f); // HUD accent #49C6EE
             }
             else if (h.PlaceOnRoad)
             {
@@ -1712,7 +1735,9 @@ namespace CityHorizon
                 status = I18n.T("地面", "Ground");
                 statusCol = new Color(108f / 255f, 184f / 255f, 112f / 255f, 1f); // HUD status green
             }
-            string yaw = string.Format(I18n.T("车头 {0:+0;-0;0}°", "Heading {0:+0;-0;0}°"), h.PlaceYawOffset);
+            string yaw = h.PlaceRail
+                ? (Mathf.Abs(Mathf.DeltaAngle(h.PlaceYawOffset, 0f)) > 90f ? I18n.T("方向 反向", "Direction reversed") : I18n.T("方向 正向", "Direction forward"))
+                : string.Format(I18n.T("车头 {0:+0;-0;0}°", "Heading {0:+0;-0;0}°"), h.PlaceYawOffset);
             float alpha = Mathf.Clamp01(m_placeAnimNow);
             if (alpha <= 0.002f) return;
 
@@ -1801,23 +1826,34 @@ namespace CityHorizon
             }
             sx += Mathf.Min(150f, m_hudViewWidth) + 10f;
 
-            DrawDot(sx, sy - 3f, 6f, h.CollisionEnabled ? new Color(108f / 255f, 184f / 255f, 112f / 255f, 1f) : new Color(0.42f, 0.48f, 0.52f, 1f));
-            string colText = h.CollisionEnabled ? I18n.T("碰撞 开", "Collision ON") : I18n.T("碰撞 关", "Collision OFF");
-            GUI.Label(new Rect(sx + 10f, sy - 8f, 110f, 16f), colText, m_statusTxt);
-            if (colText != m_hudColTextCache)
+            if (h.Rail)
             {
-                m_hudColTextCache = colText;
-                m_hudColWidth = m_statusTxt.CalcSize(new GUIContent(colText)).x;
-            }
-            sx += 10f + m_hudColWidth + 10f;
-
-            if (h.Handbrake || !h.OnRoad)
-            {
-                string tag = h.Handbrake ? I18n.T("手刹", "HANDBRAKE") : I18n.T("越野", "Off-road");
-                if (sx + 30f < px + pw - 12f)
+                if (h.Handbrake)
                 {
                     DrawDot(sx, sy - 3f, 6f, new Color(0.898f, 0.647f, 0.294f, 1f));
-                    GUI.Label(new Rect(sx + 10f, sy - 8f, 90f, 16f), tag, m_statusTxt);
+                    GUI.Label(new Rect(sx + 10f, sy - 8f, 110f, 16f), I18n.T("制动", "BRAKE"), m_statusTxt);
+                }
+            }
+            else
+            {
+                DrawDot(sx, sy - 3f, 6f, h.CollisionEnabled ? new Color(108f / 255f, 184f / 255f, 112f / 255f, 1f) : new Color(0.42f, 0.48f, 0.52f, 1f));
+                string colText = h.CollisionEnabled ? I18n.T("碰撞 开", "Collision ON") : I18n.T("碰撞 关", "Collision OFF");
+                GUI.Label(new Rect(sx + 10f, sy - 8f, 110f, 16f), colText, m_statusTxt);
+                if (colText != m_hudColTextCache)
+                {
+                    m_hudColTextCache = colText;
+                    m_hudColWidth = m_statusTxt.CalcSize(new GUIContent(colText)).x;
+                }
+                sx += 10f + m_hudColWidth + 10f;
+
+                if (h.Handbrake || !h.OnRoad)
+                {
+                    string tag = h.Handbrake ? I18n.T("手刹", "HANDBRAKE") : I18n.T("越野", "Off-road");
+                    if (sx + 30f < px + pw - 12f)
+                    {
+                        DrawDot(sx, sy - 3f, 6f, new Color(0.898f, 0.647f, 0.294f, 1f));
+                        GUI.Label(new Rect(sx + 10f, sy - 8f, 90f, 16f), tag, m_statusTxt);
+                    }
                 }
             }
 
@@ -2157,6 +2193,7 @@ namespace CityHorizon
                 case VehicleClass.Truck: return new Color(0.776f, 0.502f, 0.408f, 1f);   // #C68068
                 case VehicleClass.TwoWheeler: return new Color(0.353f, 0.776f, 0.820f, 1f); // #5AC6D1
                 case VehicleClass.Trike: return new Color(0.616f, 0.757f, 0.420f, 1f);   // #9DC16B
+                case VehicleClass.Rail: return new Color(0.482f, 0.631f, 0.784f, 1f);    // #7BA1C8
                 default: return new Color(0.608f, 0.667f, 0.714f, 1f);
             }
         }
@@ -2171,6 +2208,7 @@ namespace CityHorizon
                 case VehicleClass.Truck: return m_iconTruck;
                 case VehicleClass.TwoWheeler: return m_iconTwoWheeler;
                 case VehicleClass.Trike: return m_iconTrike;
+                case VehicleClass.Rail: return m_iconRail;
                 default: return m_iconOther;
             }
         }
@@ -2208,9 +2246,10 @@ namespace CityHorizon
             string[] names = {
                 I18n.T("全部", "All"), I18n.T("轿车", "Car"), I18n.T("厢式", "Van"),
                 I18n.T("公交", "Bus"), I18n.T("货车", "Truck"),
-                I18n.T("两轮", "2-Wheel"), I18n.T("三轮", "Trike"), I18n.T("其他", "Other")
+                I18n.T("两轮", "2-Wheel"), I18n.T("三轮", "Trike"), I18n.T("轨道", "Rail"),
+                I18n.T("其他", "Other")
             };
-            int[] classes = { -1, 0, 1, 2, 3, 5, 6, 4 };
+            int[] classes = { -1, 0, 1, 2, 3, 5, 6, 7, 4 };
             int activeTab = 0;
             for (int i = 0; i < classes.Length; i++) if (m_classFilter == classes[i]) { activeTab = i; break; }
             int chosenTab = TextTabs(ix0, tabsY, iw, names, activeTab, m_garageTabAnim);
@@ -2257,16 +2296,18 @@ namespace CityHorizon
             {
                 RefreshCatalog();
                 RefreshFiltered();
-                SetToast(I18n.T("已重新扫描道路载具", "Vehicle catalog rescanned"), 1.6f);
+                SetToast(I18n.T("已重新扫描载具", "Vehicle catalog rescanned"), 1.6f);
             }
 
             float tabsBottom = tabsY + 36f;
             float metaY = tabsBottom + 14f;
             string countText = m_entries == null
                 ? I18n.T("正在扫描…", "Scanning…")
-                : string.Format(I18n.T("{0} 辆可用道路载具  ·  显示 {1}", "{0} road vehicles available  ·  {1} shown"), m_entries.Count, m_filteredCount);
+                : string.Format(I18n.T("{0} 辆可用载具  ·  显示 {1}", "{0} vehicles available  ·  {1} shown"), m_entries.Count, m_filteredCount);
             GUI.Label(new Rect(ix0, metaY, 360f, 16f), countText, m_lblTiny);
-            string help = I18n.T("左键确认 · Esc / 右键取消 · Q / E 转车头 · 道路自动吸附", "LMB confirm · Esc / RMB cancel · Q / E rotate · roads snap to lanes");
+            string help = m_classFilter == 7
+                ? I18n.T("左键确认 · Esc / 右键取消 · Q / E 转车头 · 轨道自动吸附", "LMB confirm · Esc / RMB cancel · Q / E rotate · snaps to rail centreline")
+                : I18n.T("左键确认 · Esc / 右键取消 · Q / E 转车头 · 道路自动吸附", "LMB confirm · Esc / RMB cancel · Q / E rotate · roads snap to lanes");
             float helpW = m_lblTiny.CalcSize(new GUIContent(help)).x;
             GUI.Label(new Rect(ix1 - helpW, metaY, helpW + 2f, 16f), help, m_lblTiny);
 
@@ -2279,7 +2320,7 @@ namespace CityHorizon
             if (m_entries == null || m_entries.Count == 0)
             {
                 GUI.Label(new Rect(ix0, ly0 + listArea.height * 0.5f - 12f, iw, 24f),
-                    I18n.T("没有找到可召唤的道路载具（需先载入一个城市）", "No road vehicles found (load a city first)"), m_center);
+                    I18n.T("没有找到可召唤的载具（需先载入一个城市）", "No vehicles found (load a city first)"), m_center);
             }
             else
             {

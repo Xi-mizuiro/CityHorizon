@@ -1251,7 +1251,8 @@ namespace CityHorizon
             float pw = Mathf.Min(1020f, m_vw - 48f);
             float ph = Mathf.Min(760f, m_vh - 40f);
             float px = (m_vw - pw) * 0.5f, py = (m_vh - ph) * 0.5f + PanelSlideOffset();
-            if (WindowChrome(px, py, pw, ph, I18n.T("城市地图 · 导航", "City Map · Navigation")))
+            bool railOnly = Nav != null && Nav.RailMapOnly;
+            if (WindowChrome(px, py, pw, ph, railOnly ? I18n.T("城市地图", "City Map") : I18n.T("城市地图 · 导航", "City Map · Navigation")))
             {
                 CloseMap();
                 return;
@@ -1295,7 +1296,9 @@ namespace CityHorizon
             float closeW = Mathf.Max(104f, m_btn.CalcSize(new GUIContent(closeLabel)).x + 26f);
             float closeX = ix1 - closeW;
             GUI.Label(new Rect(ix0, fy, Mathf.Max(80f, closeX - 16f - ix0), 54f),
-                I18n.T("提示：左键点击道路设目的地 · 中键拖拽平移 · 右键清除 · " + keyMap + " / Esc 关闭地图", "Tip: left-click a road for destination · middle-drag to pan · right-click to clear · " + keyMap + " / Esc closes the map"), m_lblTiny);
+                railOnly
+                    ? I18n.T("提示：中键拖拽平移 · 滚轮缩放 · " + keyMap + " / Esc 关闭地图", "Tip: middle-drag to pan · scroll to zoom · " + keyMap + " / Esc closes the map")
+                    : I18n.T("提示：左键点击道路设目的地 · 中键拖拽平移 · 右键清除 · " + keyMap + " / Esc 关闭地图", "Tip: left-click a road for destination · middle-drag to pan · right-click to clear · " + keyMap + " / Esc closes the map"), m_lblTiny);
             if (AnimButton(new Rect(closeX, by, closeW, 32f), closeLabel, m_btn))
             {
                 CloseMap();
@@ -1437,6 +1440,12 @@ namespace CityHorizon
                         e.Use();
                         if (Nav != null)
                         {
+                            if (Nav.RailMapOnly)
+                            {
+                                SetToast(I18n.T("轨道载具不支持道路导航", "Rail vehicles do not support road navigation"), 1.8f);
+                                UpdateMapHover(mp, inside, canvas);
+                                break;
+                            }
                             Vector2 w = MapScreenToWorld(mp, canvas);
                             NavRoadHit hit;
                             if (Nav.TryPickRoad(w, Mathf.Max(16f / m_mapZoom, 9f), out hit) && hit.Valid)
@@ -2533,7 +2542,14 @@ namespace CityHorizon
 
             y = MapSideSection(x, y, w, I18n.T("导航", "NAVIGATION"));
 
-            if (Nav != null && Nav.HasDestination)
+            if (Nav != null && Nav.RailMapOnly)
+            {
+                GUI.Label(new Rect(x, y, w, 44f), I18n.T("轨道载具不支持道路导航。", "Rail vehicles do not support road navigation."), m_mapBody);
+                y += 46f;
+                GUI.Label(new Rect(x, y, w, 40f), I18n.T("仍可查看地图与小地图、定位车辆与浏览道路。", "You can still view the map and minimap, locate the vehicle and browse roads."), m_mapBodyDim);
+                y += 46f;
+            }
+            else if (Nav != null && Nav.HasDestination)
             {
                 if (Nav.HasGuidance && Nav.Route != null)
                 {
@@ -2638,8 +2654,11 @@ namespace CityHorizon
             LegendRow(x, ref y, new Color(0.64f, 0.73f, 0.79f, 1f), I18n.T("主干道", "Arterial road"), 0);
             LegendRow(x, ref y, new Color(0.44f, 0.52f, 0.58f, 1f), I18n.T("次干道与支路", "Local street"), 0);
             LegendRow(x, ref y, new Color(0.27f, 0.34f, 0.40f, 1f), I18n.T("步行路径", "Pedestrian path"), 0);
-            LegendRow(x, ref y, new Color(0.286f, 0.776f, 0.933f, 1f), I18n.T("导航路线", "Route"), 3);
-            LegendRow(x, ref y, m_cAmber, I18n.T("目的地", "Destination"), 1);
+            if (!(Nav != null && Nav.RailMapOnly))
+            {
+                LegendRow(x, ref y, new Color(0.286f, 0.776f, 0.933f, 1f), I18n.T("导航路线", "Route"), 3);
+                LegendRow(x, ref y, m_cAmber, I18n.T("目的地", "Destination"), 1);
+            }
             LegendRow(x, ref y, new Color(0.964f, 0.988f, 1.0f, 1f), I18n.T("你的车辆", "Your vehicle"), 2);
             y += 4f;
 
@@ -2649,6 +2668,8 @@ namespace CityHorizon
             {
                 if (Nav.MapTexture == null)
                     stat = I18n.T("地图生成中 ", "Building map ") + Mathf.RoundToInt(Mathf.Clamp01(Nav.MapProgress) * 100f) + "%";
+                else if (Nav.RailMapOnly)
+                    stat = string.Format(I18n.T("路网 {0} 段 · 仅浏览", "{0} road segments · browse only"), Nav.Map.Edges.Length);
                 else
                     stat = string.Format(I18n.T("路网 {0} 段 · 可驾驶 {1} 段", "{0} segments · {1} drivable"), Nav.Map.Edges.Length, Nav.Map.DrivableEdges);
             }

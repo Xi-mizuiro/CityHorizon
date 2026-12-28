@@ -12,7 +12,18 @@ namespace CityHorizon
         Truck = 3,
         Other = 4,
         TwoWheeler = 5,
-        Trike = 6
+        Trike = 6,
+        Rail = 7
+    }
+
+    public enum RailKind
+    {
+        None = 0,
+        Tram = 1,
+        Metro = 2,
+        Train = 3,
+        Monorail = 4,
+        CableCar = 5
     }
 
     public class VehicleEntry
@@ -62,7 +73,13 @@ namespace CityHorizon
         public float WheelBase;
         public float Track;
         public float AvgRadius;
-        public bool IsRiderVehicle { get { return WheelCount <= 3; } }
+        public bool IsTrolleybus;
+        public RailKind Rail = RailKind.None;
+        public bool IsRail { get { return Rail != RailKind.None; } }
+        public bool IsRiderVehicle { get { return WheelCount <= 3 && !IsRail; } }
+        /// <summary>Large road vehicles (bus/truck) and rail stock use the simplified cab overlay
+        /// (windshield, dashboard, speed screen) instead of the passenger-car cockpit.</summary>
+        public bool IsHeavyVehicle { get { return IsRail || Class == VehicleClass.Bus || Class == VehicleClass.Truck; } }
 
         // Inertia / mass
         public float Mass;
@@ -125,11 +142,15 @@ namespace CityHorizon
             Bounds b = info.m_mesh.bounds;
             Vector3 size = b.size;
             bool bicycleFlag = VehicleIsBicycle(info);
+            RailKind railKind = RailKindOf(info);
+            bool isRail = railKind != RailKind.None;
             List<Vector4> validTyres = CollectValidTyres(info);
-            bool micro = bicycleFlag || validTyres.Count == 2 || validTyres.Count == 3
-                || (size.x >= 0.40f && size.x < 0.90f && size.z >= 1.00f && size.z < 2.30f && size.y >= 0.55f && size.y < 2.20f);
+            bool micro = !isRail && (bicycleFlag || validTyres.Count == 2 || validTyres.Count == 3
+                || (size.x >= 0.40f && size.x < 0.90f && size.z >= 1.00f && size.z < 2.30f && size.y >= 0.55f && size.y < 2.20f));
             bool badBounds;
-            if (micro)
+            if (isRail)
+                badBounds = size.x < 0.8f || size.y < 0.8f || size.z < 1.5f || size.x > 7f || size.y > 8f || size.z > 45f;
+            else if (micro)
                 badBounds = size.x < 0.40f || size.y < 0.55f || size.z < 1.00f || size.x > 6f || size.y > 7f || size.z > 30f;
             else
                 badBounds = size.x < 0.8f || size.y < 0.6f || size.z < 1.5f || size.x > 6f || size.y > 7f || size.z > 30f;
@@ -142,6 +163,31 @@ namespace CityHorizon
             VehicleSpec s = new VehicleSpec();
             s.Info = info;
             s.IsBicycle = bicycleFlag;
+            s.Rail = railKind;
+            s.IsTrolleybus = VehicleIsTrolleybus(info);
+            if (isRail)
+            {
+                // Rail stock is posed directly on the track centreline with its mesh bottom-centre
+                // as origin, so every camera anchor is expressed in that clean local frame.
+                s.BoundsMin = new Vector3(-size.x * 0.5f, 0f, -size.z * 0.5f);
+                s.BoundsMax = new Vector3(size.x * 0.5f, size.y, size.z * 0.5f);
+                s.BoundsCenter = new Vector3(0f, size.y * 0.5f, 0f);
+                s.Length = size.z;
+                s.Width = size.x;
+                s.Height = size.y;
+                s.HalfLength = size.z * 0.5f;
+                s.HalfWidth = size.x * 0.5f;
+                BuildRailWheels(s);
+                s.Class = VehicleClass.Rail;
+                s.DisplayName = PrettyName(info);
+                s.DisplayNameZh = VehicleNames.ToZh(s.DisplayName);
+                ApplyRailPreset(s);
+                s.EyeLocal = new Vector3(0f, s.Height * 0.72f, s.Length * 0.34f);
+                s.HoodLocal = new Vector3(0f, s.Height * 0.88f, s.HalfLength - s.Length * 0.12f);
+                s.BumperLocal = new Vector3(0f, s.Height * 0.32f, s.HalfLength + 0.05f);
+                return s;
+            }
+
             s.BoundsMin = b.min;
             s.BoundsMax = b.max;
             s.BoundsCenter = b.center;
@@ -212,6 +258,121 @@ namespace CityHorizon
         {
             try { return (info.m_vehicleType & VehicleInfo.VehicleType.Bicycle) != 0; }
             catch { return false; }
+        }
+
+        private static bool VehicleIsTrolleybus(VehicleInfo info)
+        {
+            try { return (info.m_vehicleType & VehicleInfo.VehicleType.Trolleybus) != 0; }
+            catch { return false; }
+        }
+
+        internal static RailKind RailKindOf(VehicleInfo info)
+        {
+            try
+            {
+                VehicleInfo.VehicleType t = info.m_vehicleType;
+                // Trolley poles are separate auxiliary VehicleInfo prefabs carrying both pole flags;
+                // they must never be mistaken for rail stock or driven on their own.
+                if ((t & (VehicleInfo.VehicleType.TrolleybusLeftPole | VehicleInfo.VehicleType.TrolleybusRightPole)) != 0)
+                    return RailKind.None;
+                if ((t & VehicleInfo.VehicleType.Tram) != 0) return RailKind.Tram;
+                if ((t & VehicleInfo.VehicleType.Metro) != 0) return RailKind.Metro;
+                if ((t & VehicleInfo.VehicleType.Train) != 0) return RailKind.Train;
+                if ((t & VehicleInfo.VehicleType.Monorail) != 0) return RailKind.Monorail;
+                if ((t & VehicleInfo.VehicleType.CableCar) != 0) return RailKind.CableCar;
+            }
+            catch { }
+            return RailKind.None;
+        }
+
+        private static void BuildRailWheels(VehicleSpec s)
+        {
+            // Bogie anchors in the bottom-centre local frame; only used by camera helpers (the
+            // rail model itself never runs tyre physics or wheel rig rendering).
+            float y = Mathf.Max(0.25f, s.Height * 0.14f);
+            float halfBase = Mathf.Max(0.55f, s.Length * 0.30f);
+            float halfTrack = Mathf.Max(0.30f, s.Width * 0.32f);
+            float r = 0.42f;
+            SetWheel(s, 0, new Vector4(-halfTrack, y, halfBase, r), true);
+            SetWheel(s, 1, new Vector4(halfTrack, y, halfBase, r), true);
+            SetWheel(s, 2, new Vector4(-halfTrack, y, -halfBase, r), false);
+            SetWheel(s, 3, new Vector4(halfTrack, y, -halfBase, r), false);
+            s.WheelCount = 4;
+            s.WheelBase = halfBase * 2f;
+            s.Track = halfTrack * 2f;
+            s.AvgRadius = r;
+        }
+
+        private static void ApplyRailPreset(VehicleSpec s)
+        {
+            float vol = Mathf.Max(1f, s.Length * s.Width * s.Height);
+            float mass;
+            float vmaxKmh, accel, brake, idle, redline, peakRpm;
+            switch (s.Rail)
+            {
+                case RailKind.Tram:
+                    mass = Mathf.Clamp(vol * 100f, 14000f, 48000f);
+                    vmaxKmh = 70f; accel = 1.55f; brake = 4.4f;
+                    idle = 650f; redline = 2600f; peakRpm = 1500f;
+                    break;
+                case RailKind.Metro:
+                    mass = Mathf.Clamp(vol * 105f, 26000f, 90000f);
+                    vmaxKmh = 90f; accel = 1.60f; brake = 4.8f;
+                    idle = 700f; redline = 3000f; peakRpm = 1800f;
+                    break;
+                case RailKind.Train:
+                    mass = Mathf.Clamp(vol * 115f, 38000f, 160000f);
+                    vmaxKmh = 120f; accel = 0.95f; brake = 3.8f;
+                    idle = 420f; redline = 2200f; peakRpm = 1200f;
+                    break;
+                case RailKind.Monorail:
+                    mass = Mathf.Clamp(vol * 90f, 14000f, 48000f);
+                    vmaxKmh = 80f; accel = 1.75f; brake = 4.8f;
+                    idle = 650f; redline = 2800f; peakRpm = 1600f;
+                    break;
+                default: // CableCar: slow scenic rope-hauled car
+                    mass = Mathf.Clamp(vol * 120f, 2800f, 9000f);
+                    vmaxKmh = 24f; accel = 0.85f; brake = 2.0f;
+                    idle = 450f; redline = 1800f; peakRpm = 900f;
+                    break;
+            }
+
+            s.Mass = mass;
+            s.InvMass = 1f / mass;
+            s.ComLocal = new Vector3(0f, s.Height * 0.42f, 0f);
+            s.BaseMaxSpeed = vmaxKmh / 3.6f;
+            s.BaseAccel = accel;
+            s.BaseBrakeDecel = brake;
+            s.BaseMaxSteerRad = 0f;
+            s.GripFront = 1f;
+            s.GripRear = 1f;
+            s.DriveBiasFront = 0.5f;
+            s.BrakeBiasFront = 0.5f;
+            s.SlipPeakFront = 0.14f;
+            s.SlipPeakRear = 0.14f;
+            s.DragCoeff = 0.16f * s.Width * s.Height * 0.5f * 1.2f;
+            s.DownforceCoeff = 0f;
+            s.RollingCoeff = 0.0022f;
+            s.IdleRpm = idle;
+            s.RedlineRpm = redline;
+            s.ShiftUpRpm = redline * 0.9f;
+            s.ShiftDownRpm = idle * 1.4f;
+            s.PeakTorqueRpm = peakRpm;
+            s.GearRatios = new float[] { 1f };
+            s.FinalDrive = 1f;
+            s.ReverseRatio = 1f;
+            s.PeakTorque = accel * mass * Mathf.Max(0.35f, s.Width * 0.25f);
+
+            s.InertiaX = Mathf.Max(1f, mass / 12f * (s.Height * s.Height + s.Length * s.Length) * 0.9f);
+            s.InertiaY = Mathf.Max(1f, mass / 12f * (s.Width * s.Width + s.Length * s.Length) * 0.95f);
+            s.InertiaZ = Mathf.Max(1f, mass / 12f * (s.Width * s.Width + s.Height * s.Height) * 0.95f);
+            s.InvInertiaX = 1f / s.InertiaX;
+            s.InvInertiaY = 1f / s.InertiaY;
+            s.InvInertiaZ = 1f / s.InertiaZ;
+            s.SpringK = mass * 4f;
+            s.SpringC = mass * 0.5f;
+            s.Travel = 0.05f;
+            s.AnchorHeight = s.Height * 0.14f + 0.05f;
         }
 
         private static List<Vector4> CollectValidTyres(VehicleInfo info)
@@ -649,12 +810,30 @@ namespace CityHorizon
             try
             {
                 int count = PrefabCollection<VehicleInfo>.LoadedCount();
+                List<VehicleInfo> candidates = new List<VehicleInfo>();
+                HashSet<VehicleInfo> trailerRefs = new HashSet<VehicleInfo>();
                 for (uint i = 0; i < count; i++)
                 {
                     VehicleInfo info = PrefabCollection<VehicleInfo>.GetLoaded(i);
-                    if (info == null) continue;
-                    if (!IsRoadCandidate(info)) continue;
+                    if (info == null || !IsRoadCandidate(info)) continue;
+                    candidates.Add(info);
+                    try
+                    {
+                        VehicleInfo.VehicleTrailer[] trailers = info.m_trailers;
+                        if (trailers == null) continue;
+                        for (int t = 0; t < trailers.Length; t++)
+                        {
+                            VehicleInfo ti = trailers[t].m_info;
+                            if (ti != null && ti != info && trailers[t].m_probability > 0)
+                                trailerRefs.Add(ti);
+                        }
+                    }
+                    catch { }
+                }
 
+                for (int ci = 0; ci < candidates.Count; ci++)
+                {
+                    VehicleInfo info = candidates[ci];
                     string err;
                     VehicleSpec spec = VehicleSpec.FromInfo(info, out err);
                     if (spec == null)
@@ -662,11 +841,17 @@ namespace CityHorizon
                         CHLog.Warn("Skipped vehicle '" + info.name + "': " + err);
                         continue;
                     }
-
-                    if (spec.DisplayName.IndexOf("trailer", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    if (spec.DisplayName.IndexOf("trailer", StringComparison.OrdinalIgnoreCase) >= 0)
+                        continue;
+                    // Rail passenger/cargo cars are attached automatically through the head car's
+                    // m_trailers chain and must not appear as standalone garage entries.
+                    if (spec.IsRail && trailerRefs.Contains(info))
+                        continue;
 
                     VehicleEntry e = new VehicleEntry();
-                    e.Index = (int)i;
+                    int prefabIndex = 0;
+                    try { prefabIndex = (int)info.m_prefabDataIndex; } catch { }
+                    e.Index = prefabIndex;
                     e.Info = info;
                     e.DisplayName = spec.DisplayName;
                     e.DisplayNameZh = spec.DisplayNameZh;
@@ -695,11 +880,24 @@ namespace CityHorizon
             {
                 if (info == null) return false;
                 if (info.m_mesh == null || info.m_material == null) return false;
-                if (info.m_generatedInfo == null) return false;
                 VehicleInfo.VehicleType t = info.m_vehicleType;
-                // Road cars plus bicycles (the game flags pedal bikes with Bicycle instead of
-                // Car). Trains/ships/planes/trams never carry either flag and stay excluded.
-                if ((t & (VehicleInfo.VehicleType.Car | VehicleInfo.VehicleType.Bicycle)) == 0) return false;
+                // Trolley poles are auxiliary prefabs, never drivable vehicles.
+                if ((t & (VehicleInfo.VehicleType.TrolleybusLeftPole | VehicleInfo.VehicleType.TrolleybusRightPole)) != 0)
+                    return false;
+                VehicleInfo.VehicleType land =
+                    VehicleInfo.VehicleType.Car
+                    | VehicleInfo.VehicleType.Bicycle
+                    | VehicleInfo.VehicleType.Trolleybus
+                    | VehicleInfo.VehicleType.Tram
+                    | VehicleInfo.VehicleType.Metro
+                    | VehicleInfo.VehicleType.Train
+                    | VehicleInfo.VehicleType.Monorail
+                    | VehicleInfo.VehicleType.CableCar;
+                if ((t & land) == 0) return false;
+                bool rail = (t & (VehicleInfo.VehicleType.Tram | VehicleInfo.VehicleType.Metro
+                    | VehicleInfo.VehicleType.Train | VehicleInfo.VehicleType.Monorail
+                    | VehicleInfo.VehicleType.CableCar)) != 0;
+                if (!rail && info.m_generatedInfo == null) return false;
                 return true;
             }
             catch
@@ -718,6 +916,7 @@ namespace CityHorizon
                 case VehicleClass.Truck: return I18n.T("货车/卡车", "Truck");
                 case VehicleClass.TwoWheeler: return I18n.T("两轮车", "Two-wheeler");
                 case VehicleClass.Trike: return I18n.T("三轮车", "Trike");
+                case VehicleClass.Rail: return I18n.T("轨道", "Rail");
                 default: return I18n.T("其他", "Other");
             }
         }

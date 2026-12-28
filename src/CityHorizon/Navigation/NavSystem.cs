@@ -43,6 +43,9 @@ namespace CityHorizon
 
         // ---- live guidance ----
         public bool HasGuidance { get; private set; }
+        /// <summary>True while driving a track-constrained vehicle: the map and live position stay
+        /// available, but road navigation, turn cards and the 3D route guide are disabled.</summary>
+        public bool RailMapOnly { get; private set; }
         public float Progress { get; private set; }
         public float OffRoute { get; private set; }
         public NavTurnEvent NextTurn { get; private set; }
@@ -86,11 +89,14 @@ namespace CityHorizon
         }
 
         // =================================================================== per-frame tick
-        public void Tick(float dt, bool hasVehicle, Vector3 vehiclePos, float yawDeg, float speedKmh, ModSettings s, bool mapVisible)
+        public void Tick(float dt, bool hasVehicle, bool railVehicle, Vector3 vehiclePos, float yawDeg, float speedKmh, ModSettings s, bool mapVisible)
         {
             if (dt < 0f) dt = 0f;
             if (dt > 0.1f) dt = 0.1f;
             HasVehicle = hasVehicle;
+            // Derived from the vehicle actually being driven every frame: rail mode must never go stale
+            // because of a transient hasVehicle=false tick around placement/spawn hand-off.
+            RailMapOnly = hasVehicle && railVehicle;
             if (hasVehicle)
             {
                 VehiclePos = new Vector2(vehiclePos.x, vehiclePos.z);
@@ -257,6 +263,15 @@ namespace CityHorizon
         // =================================================================== navigation logic
         private void UpdateNavigation(float dt)
         {
+            if (RailMapOnly)
+            {
+                HasGuidance = false;
+                Route = null;
+                RouteFailed = false;
+                m_progressValid = false;
+                m_offTimer = 0f;
+                return;
+            }
             if (!HasDestination)
             {
                 HasGuidance = false;
@@ -429,6 +444,11 @@ namespace CityHorizon
 
         public void SetDestination(NavRoadHit hit)
         {
+            if (RailMapOnly)
+            {
+                Notify(I18n.T("轨道载具不支持道路导航", "Rail vehicles do not support road navigation"), 2.2f);
+                return;
+            }
             Destination = hit.Point;
             HasDestination = true;
             m_routeDirty = false;
@@ -479,8 +499,24 @@ namespace CityHorizon
             if (notify) Notify(I18n.T("已清除目的地", "Destination cleared"), 1.8f);
         }
 
-        public void OnVehicleEntered()
+        public void OnVehicleEntered(bool railMapOnly = false)
         {
+            RailMapOnly = railMapOnly;
+            if (railMapOnly)
+            {
+                HasDestination = false;
+                Route = null;
+                RouteFailed = false;
+                HasGuidance = false;
+                m_routeDirty = false;
+                m_retryTimer = 0f;
+                m_offTimer = 0f;
+                m_offFailNotified = false;
+                m_progressValid = false;
+                m_announceRoute = false;
+                m_failToast = false;
+                return;
+            }
             m_routeDirty = true;
             m_retryTimer = 0f;
             m_offTimer = 0f;
@@ -527,6 +563,7 @@ namespace CityHorizon
             m_failToast = false;
             m_offFailNotified = false;
             m_lastChangeTime = -10f;
+            RailMapOnly = false;
             HasVehicle = false;
             ClearDestination(false);
         }

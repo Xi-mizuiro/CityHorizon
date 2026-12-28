@@ -97,6 +97,8 @@ namespace CityHorizon
 
         private CockpitVisual m_cockpit;
         private bool m_rider;
+        private bool m_cab;
+        private bool m_rail;
 
         // Look-around
         private float m_lookYaw;
@@ -131,6 +133,7 @@ namespace CityHorizon
         public void SetView(int view)
         {
             int nv = ((view % ViewCount) + ViewCount) % ViewCount;
+            if (m_rail && nv == ViewWheel) nv = (nv + 1) % ViewCount;
             if (nv == ViewMode) return;
             ViewMode = nv;
             m_smoothInit = false;
@@ -250,7 +253,7 @@ namespace CityHorizon
         // Lifecycle
         // ------------------------------------------------------------------------------------
 
-        public void Enter(PlayerVehicle v, ModSettings s)
+        public void Enter(IDriveVehicle v, ModSettings s)
         {
             if (m_transitioning)
             {
@@ -324,11 +327,14 @@ namespace CityHorizon
                 m_cockpit = CockpitBuilder.Build(v.Root, v.Spec);
                 m_cockpit.SetVisible(false);
                 m_rider = v.Spec != null && v.Spec.IsRiderVehicle;
+                m_cab = v.Spec != null && v.Spec.IsHeavyVehicle;
+                m_rail = v.IsRailVehicle;
 
                 // Two- and three-wheelers enter in their rider first-person view. Other camera
                 // views stay available when cycling, but the saved car default does not hide
                 // the handlebar cockpit by surprise.
                 ViewMode = m_rider ? ViewCockpit : Mathf.Clamp(s.DefaultView, 0, ViewCount - 1);
+                if (m_rail && ViewMode == ViewWheel) ViewMode = ViewChase;
                 m_lookYaw = 0f;
                 m_lookPitch = 0f;
                 m_fovSmoothed = s.CockpitFov;
@@ -743,7 +749,7 @@ namespace CityHorizon
         // ------------------------------------------------------------------------------------
 
         /// <summary>Called from LateUpdate while driving. dt is unscaled frame delta.</summary>
-        public void Apply(PlayerVehicle v, DriveInput input, ModSettings s, float dt, bool uiPanelOpen)
+        public void Apply(IDriveVehicle v, DriveInput input, ModSettings s, float dt, bool uiPanelOpen)
         {
             if (!m_active || v == null || m_cam == null) return;
             try
@@ -829,7 +835,7 @@ namespace CityHorizon
                     case ViewCockpit:
                     {
                         Vector3 eye = spec.EyeLocal;
-                        float cockpitLift = m_rider ? 0f : CockpitVisual.CockpitLiftFor(eye, s.CockpitScale);
+                        float cockpitLift = (m_rider || m_cab) ? 0f : CockpitVisual.CockpitLiftFor(eye, s.CockpitScale);
                         Vector3 local = new Vector3(
                             eye.x + s.SeatOffsetX,
                             eye.y + v.BodyOffsetY + s.SeatOffsetY + cockpitLift,

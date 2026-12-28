@@ -16,7 +16,7 @@ namespace CityHorizon
     /// +Y up) and keeps every vertex beyond the 0.5 m driving near plane. Geometry and
     /// materials are cached statically and shared across spawns; only transforms are animated.
     /// </summary>
-    internal static class RiderCockpitBuilder
+    internal static partial class RiderCockpitBuilder
     {
         private const int SegmentsPerCorner = 6;
 

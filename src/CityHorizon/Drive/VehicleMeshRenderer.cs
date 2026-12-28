@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -9,18 +10,29 @@ namespace CityHorizon
     /// Cities: Skylines' stock vehicle shader relies on heavy per-vehicle GPU state that is
     /// unavailable to a free-roaming (non-simulated) vehicle; a plain Standard/Diffuse material
     /// using the original prefab albedo texture + paint colour renders reliably in every camera.
-    /// The prefab mesh is split once (WheelRigBuilder) into a chassis mesh and up to four wheel
-    /// meshes so the wheels can spin, steer and move with the suspension while the body rides on
-    /// the averaged spring compression.
+    /// Road vehicles split the prefab mesh once (WheelRigBuilder) into a chassis mesh and up to
+    /// four wheel meshes. Rail vehicles draw the whole consist: the driven head plus every
+    /// passenger/cargo car positioned along the track, each with its own prefab mesh and paint.
     /// </summary>
     public class VehicleMeshRenderer : MonoBehaviour
     {
         private VehicleInfo m_info;
-        private PlayerVehicle m_vehicle;
+        private IDriveVehicle m_vehicle;
+        private RailVehicle m_railVehicle;
         private Material m_material;
         private Mesh m_mesh;
         private bool m_ready;
         private Color m_baseColor = Color.white;
+
+        // Rail consist rendering
+        private VehicleInfo[] m_carInfos;
+        private Mesh[] m_carMeshes;
+        private Material[] m_carMats;
+        private Color[] m_carColors;
+        private Vector3[] m_carOffsets;
+        private Mesh[] m_fadeCarMeshes;
+        private Material[] m_fadeCarMats;
+        private Shader m_fadeShader;
 
         // Exit fade-out
         private bool m_fading;
@@ -34,35 +46,33 @@ namespace CityHorizon
         private WheelMeshRig m_rig;
         private readonly float[] m_wheelRestDy = new float[4];
 
-        public void Setup(VehicleInfo info, PlayerVehicle vehicle)
+        public void Setup(VehicleInfo info, IDriveVehicle vehicle)
         {
             m_info = info;
             m_vehicle = vehicle;
+            m_railVehicle = vehicle as RailVehicle;
             try
             {
                 if (info == null || info.m_mesh == null) return;
                 m_mesh = info.m_mesh;
-                Shader sh = Shader.Find("Standard");
-                if (sh == null) sh = Shader.Find("Diffuse");
-                if (sh == null) sh = Shader.Find("Sprites/Default");
-                m_material = new Material(sh);
-                m_material.name = "CityHorizonVehiclePaint";
-                Color c = Color.white;
-                try
+                m_material = CreatePaintMaterial(info, "CityHorizonVehiclePaint", out m_baseColor);
+                if (m_material == null)
                 {
-                    c = info.m_color0;
-                    c.a = 1f;
+                    Shader fallback = Shader.Find("Sprites/Default");
+                    if (fallback == null) fallback = Shader.Find("Diffuse");
+                    m_material = new Material(fallback);
+                    m_material.name = "CityHorizonVehiclePaint";
+                    m_baseColor = Color.white;
                 }
-                catch { }
-                Texture tex = null;
-                try { if (info.m_material != null) tex = info.m_material.mainTexture; } catch { }
-                if (m_material.HasProperty("_Color")) m_material.SetColor("_Color", c);
-                try { m_material.color = c; } catch { }
-                m_baseColor = c;
-                if (tex != null && m_material.HasProperty("_MainTex")) m_material.mainTexture = tex;
-                if (m_material.HasProperty("_Glossiness")) m_material.SetFloat("_Glossiness", 0.42f);
-                if (m_material.HasProperty("_Metallic")) m_material.SetFloat("_Metallic", 0.05f);
                 m_ready = true;
+
+                if (m_railVehicle != null)
+                {
+                    SetupRailConsist(info);
+                    CHLog.Info(string.Format("Rail renderer ready: cars={0}, sub={1}, readable={2}",
+                        m_carMeshes != null ? m_carMeshes.Length : 0, m_mesh.subMeshCount, m_mesh.isReadable));
+                    return;
+                }
 
                 // Wheel rig: chassis + wheels split from the single prefab mesh.
                 m_rig = null;
@@ -102,9 +112,9 @@ namespace CityHorizon
                     }
                 }
                 catch { }
-                CHLog.Info(string.Format("Vehicle renderer ready: shader={0}, verts={1}, tris={2}, sub={3}, readable={4}, tex={5}, color={6}, tyres={7}, rig={8}",
-                    sh != null ? sh.name : "null", m_mesh.vertexCount, m_mesh.triangles.Length / 3, m_mesh.subMeshCount, m_mesh.isReadable,
-                    tex != null ? tex.name : "null", c, tyres, m_rig != null ? "yes" : "no"));
+                CHLog.Info(string.Format("Vehicle renderer ready: verts={0}, tris={1}, sub={2}, readable={3}, color={4}, tyres={5}, rig={6}",
+                    m_mesh.vertexCount, m_mesh.triangles.Length / 3, m_mesh.subMeshCount, m_mesh.isReadable,
+                    m_baseColor, tyres, m_rig != null ? "yes" : "no"));
             }
             catch (Exception e)
             {
@@ -113,12 +123,67 @@ namespace CityHorizon
             }
         }
 
+        private static Material CreatePaintMaterial(VehicleInfo info, string name, out Color paintColor)
+        {
+            Shader sh = Shader.Find("Standard");
+            if (sh == null) sh = Shader.Find("Diffuse");
+            if (sh == null) sh = Shader.Find("Sprites/Default");
+            Material mat = new Material(sh);
+            mat.name = name;
+            Color c = Color.white;
+            try
+            {
+                if (info != null) c = info.m_color0;
+                c.a = 1f;
+            }
+            catch { }
+            Texture tex = null;
+            try { if (info != null && info.m_material != null) tex = info.m_material.mainTexture; } catch { }
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
+            try { mat.color = c; } catch { }
+            if (tex != null && mat.HasProperty("_MainTex")) mat.mainTexture = tex;
+            if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.42f);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.05f);
+            paintColor = c;
+            return mat;
+        }
+
+        private void SetupRailConsist(VehicleInfo head)
+        {
+            List<VehicleInfo> infos = new List<VehicleInfo>();
+            int n = m_railVehicle != null ? m_railVehicle.CarCount : 0;
+            for (int i = 0; i < n; i++)
+            {
+                VehicleInfo ci = m_railVehicle.CarInfo(i);
+                if (ci != null) infos.Add(ci);
+            }
+            if (infos.Count == 0) infos.Add(head);
+            m_carInfos = infos.ToArray();
+            m_carMeshes = new Mesh[m_carInfos.Length];
+            m_carMats = new Material[m_carInfos.Length];
+            m_carColors = new Color[m_carInfos.Length];
+            m_carOffsets = new Vector3[m_carInfos.Length];
+            for (int i = 0; i < m_carInfos.Length; i++)
+            {
+                VehicleInfo ci = m_carInfos[i];
+                m_carMeshes[i] = (ci != null && ci.m_mesh != null) ? ci.m_mesh : m_mesh;
+                m_carOffsets[i] = RailConsist.MeshOffset(ci);
+                if (i == 0)
+                {
+                    m_carMats[i] = m_material;
+                    m_carColors[i] = m_baseColor;
+                }
+                else
+                {
+                    Color cc;
+                    m_carMats[i] = CreatePaintMaterial(ci, "CityHorizonRailCar" + i, out cc);
+                    m_carColors[i] = cc;
+                }
+            }
+        }
+
         /// <summary>
         /// Switches the vehicle to a dedicated alpha-blended material and starts a smooth fade-out.
-        /// The regular paint material is the built-in opaque Legacy Diffuse shader (no alpha
-        /// blending), so fade needs its own transparent-shader material sharing the same texture
-        /// and paint colour.
-        /// While fading the owner must keep calling AdvanceFade + Draw every frame.
         /// </summary>
         public void BeginFadeOut(float duration)
         {
@@ -127,7 +192,6 @@ namespace CityHorizon
             {
                 if (m_fadeMaterial == null)
                 {
-                    Shader sh = null;
                     string[] candidates = new string[]
                     {
                         "Legacy Shaders/Transparent/Diffuse",
@@ -137,14 +201,14 @@ namespace CityHorizon
                         "Sprites/Default",
                         "UI/Default"
                     };
-                    for (int i = 0; i < candidates.Length && sh == null; i++)
-                        sh = Shader.Find(candidates[i]);
-                    if (sh == null)
+                    for (int i = 0; i < candidates.Length && m_fadeShader == null; i++)
+                        m_fadeShader = Shader.Find(candidates[i]);
+                    if (m_fadeShader == null)
                     {
                         CHLog.Warn("Vehicle fade skipped: no transparent shader available.");
                         return;
                     }
-                    m_fadeMaterial = new Material(sh);
+                    m_fadeMaterial = new Material(m_fadeShader);
                     m_fadeMaterial.name = "CityHorizonVehicleFade";
                     Texture tex = null;
                     try { if (m_material.HasProperty("_MainTex")) tex = m_material.mainTexture; } catch { }
@@ -153,7 +217,30 @@ namespace CityHorizon
                     if (m_fadeMaterial.HasProperty("_Color")) m_fadeMaterial.SetColor("_Color", c);
                     try { m_fadeMaterial.color = c; } catch { }
                     m_fadeMaterial.renderQueue = 3000;
-                    CHLog.Info("Vehicle fade material: " + sh.name);
+                    CHLog.Info("Vehicle fade material: " + m_fadeShader.name);
+                    if (m_railVehicle != null && m_carMats != null)
+                    {
+                        m_fadeCarMats = new Material[m_carMats.Length];
+                        for (int i = 0; i < m_carMats.Length; i++)
+                        {
+                            if (i == 0 || m_carMats[i] == m_material)
+                            {
+                                m_fadeCarMats[i] = m_fadeMaterial;
+                                continue;
+                            }
+                            Material fm = new Material(m_fadeShader);
+                            fm.name = "CityHorizonRailFade" + i;
+                            Texture ct = null;
+                            try { if (m_carMats[i] != null && m_carMats[i].HasProperty("_MainTex")) ct = m_carMats[i].mainTexture; } catch { }
+                            if (ct != null && fm.HasProperty("_MainTex")) fm.mainTexture = ct;
+                            Color cc = m_carColors != null && i < m_carColors.Length ? m_carColors[i] : Color.white;
+                            cc.a = 1f;
+                            if (fm.HasProperty("_Color")) fm.SetColor("_Color", cc);
+                            try { fm.color = cc; } catch { }
+                            fm.renderQueue = 3000;
+                            m_fadeCarMats[i] = fm;
+                        }
+                    }
                 }
                 EnsureFadeMeshes();
                 m_fading = true;
@@ -170,6 +257,13 @@ namespace CityHorizon
         /// </summary>
         private void EnsureFadeMeshes()
         {
+            if (m_railVehicle != null)
+            {
+                if (m_fadeCarMeshes == null) m_fadeCarMeshes = new Mesh[m_carMeshes.Length];
+                for (int i = 0; i < m_carMeshes.Length; i++)
+                    if (m_fadeCarMeshes[i] == null) m_fadeCarMeshes[i] = MakeFadeMesh(m_carMeshes[i]);
+                return;
+            }
             if (m_rig != null)
             {
                 if (m_fadeBody == null && m_rig.Body != null) m_fadeBody = MakeFadeMesh(m_rig.Body);
@@ -212,12 +306,27 @@ namespace CityHorizon
             float alpha = 1f - (t * t * (3f - 2f * t));
             try
             {
-                Material mat = m_fadeMaterial != null ? m_fadeMaterial : m_material;
-                if (mat != null)
+                if (m_fadeCarMats != null)
                 {
-                    Color c = m_baseColor; c.a = alpha;
-                    if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
-                    try { mat.color = c; } catch { }
+                    for (int i = 0; i < m_fadeCarMats.Length; i++)
+                    {
+                        Material fm = m_fadeCarMats[i];
+                        if (fm == null) continue;
+                        Color cc = m_carColors != null && i < m_carColors.Length ? m_carColors[i] : m_baseColor;
+                        cc.a = alpha;
+                        if (fm.HasProperty("_Color")) fm.SetColor("_Color", cc);
+                        try { fm.color = cc; } catch { }
+                    }
+                }
+                else
+                {
+                    Material mat = m_fadeMaterial != null ? m_fadeMaterial : m_material;
+                    if (mat != null)
+                    {
+                        Color c = m_baseColor; c.a = alpha;
+                        if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
+                        try { mat.color = c; } catch { }
+                    }
                 }
             }
             catch { }
@@ -229,6 +338,11 @@ namespace CityHorizon
             if (!m_ready || m_mesh == null || m_material == null) return;
             try
             {
+                if (m_railVehicle != null)
+                {
+                    DrawRail();
+                    return;
+                }
                 Vector3 pos = transform.position;
                 Quaternion rot = transform.rotation;
                 float bodyY = m_vehicle != null ? m_vehicle.BodyOffsetY : 0f;
@@ -276,6 +390,31 @@ namespace CityHorizon
             }
         }
 
+        private void DrawRail()
+        {
+            if (m_carMeshes == null) return;
+            int n = m_carMeshes.Length;
+            bool fade = m_fading && m_fadeMaterial != null;
+            for (int i = 0; i < n; i++)
+            {
+                Mesh mesh = fade && m_fadeCarMeshes != null && i < m_fadeCarMeshes.Length && m_fadeCarMeshes[i] != null
+                    ? m_fadeCarMeshes[i] : m_carMeshes[i];
+                if (mesh == null) continue;
+                Vector3 pos;
+                Quaternion rot;
+                if (!m_railVehicle.GetCarPose(i, out pos, out rot)) continue;
+                Material mat = fade
+                    ? ((m_fadeCarMats != null && i < m_fadeCarMats.Length && m_fadeCarMats[i] != null)
+                        ? m_fadeCarMats[i] : m_fadeMaterial)
+                    : (m_carMats != null && i < m_carMats.Length ? m_carMats[i] : m_material);
+                if (mat == null) mat = m_material;
+                Matrix4x4 m = Matrix4x4.TRS(pos, rot, Vector3.one);
+                if (m_carOffsets != null && i < m_carOffsets.Length)
+                    m = m * Matrix4x4.Translate(m_carOffsets[i]);
+                Graphics.DrawMesh(mesh, m, mat, 0);
+            }
+        }
+
         private void OnDestroy()
         {
             try
@@ -291,7 +430,25 @@ namespace CityHorizon
                 if (m_fadeBody != null && (m_rig == null || m_fadeBody != m_mesh)) Destroy(m_fadeBody);
                 for (int i = 0; i < 4; i++)
                     if (m_fadeWheels[i] != null) Destroy(m_fadeWheels[i]);
+                if (m_carMats != null)
+                {
+                    for (int i = 0; i < m_carMats.Length; i++)
+                        if (m_carMats[i] != null && m_carMats[i] != m_material) Destroy(m_carMats[i]);
+                }
+                if (m_fadeCarMeshes != null)
+                {
+                    for (int i = 0; i < m_fadeCarMeshes.Length; i++)
+                        if (m_fadeCarMeshes[i] != null && (m_carMeshes == null || i >= m_carMeshes.Length || m_fadeCarMeshes[i] != m_carMeshes[i]))
+                            Destroy(m_fadeCarMeshes[i]);
+                }
                 if (m_material != null) Destroy(m_material);
+                if (m_fadeCarMats != null)
+                {
+                    for (int i = 0; i < m_fadeCarMats.Length; i++)
+                        if (m_fadeCarMats[i] != null && m_fadeCarMats[i] != m_fadeMaterial)
+                            Destroy(m_fadeCarMats[i]);
+                    m_fadeCarMats = null;
+                }
                 if (m_fadeMaterial != null) Destroy(m_fadeMaterial);
             }
             catch { }

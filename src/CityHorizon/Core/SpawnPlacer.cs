@@ -20,10 +20,13 @@ namespace CityHorizon
         public bool Valid { get; private set; }
         public bool OnRoad { get; private set; }
         public bool TooFar { get; private set; }
-        public int Reason { get; private set; }   // 0 ok, 1 water, 2 building, 3 no hit, 4 view too far
+        public int Reason { get; private set; }   // 0 ok, 1 water, 2 building, 3 no hit, 4 view too far, 5 no track
         public Vector3 Pos { get; private set; }
         public Quaternion Rot { get; private set; }
         public float YawOffsetDeg { get; private set; }
+        public bool IsRail { get; private set; }
+        public bool HasRailPose { get; private set; }
+        public RailTrack.PoseState RailPose { get; private set; }
 
         private Mesh m_mesh;
         private Mesh m_ghostMesh;
@@ -33,6 +36,15 @@ namespace CityHorizon
         private Texture2D m_blueTex;
         private Texture2D m_redTex;
         private Vector3 m_lastPref = Vector3.forward;
+
+        // Rail consist preview
+        private System.Collections.Generic.List<VehicleInfo> m_railCars;
+        private System.Collections.Generic.List<bool> m_railInverted;
+        private Mesh[] m_railGhosts;
+        private Vector3[] m_railOffsets;
+        private Vector3[] m_railCarPos;
+        private Quaternion[] m_railCarRot;
+        private bool[] m_railCarValid;
 
         // Beyond this camera-to-target distance the ghost preview shrinks to a few pixels and
         // placement becomes a guessing game, so the placer refuses with a clear "zoom in" hint
@@ -76,11 +88,31 @@ namespace CityHorizon
             Dispose();
             Entry = entry;
             Spec = spec;
+            IsRail = spec.IsRail;
+            HasRailPose = false;
             m_mesh = entry.Info.m_mesh;
 
             try
             {
                 m_ghostMesh = MakeGhostMesh(m_mesh);
+                if (IsRail)
+                {
+                    m_railCars = new System.Collections.Generic.List<VehicleInfo>();
+                    m_railInverted = new System.Collections.Generic.List<bool>();
+                    RailConsist.Build(entry.Info, m_railCars, m_railInverted);
+                    m_railGhosts = new Mesh[m_railCars.Count];
+                    m_railOffsets = new Vector3[m_railCars.Count];
+                    m_railCarPos = new Vector3[m_railCars.Count];
+                    m_railCarRot = new Quaternion[m_railCars.Count];
+                    m_railCarValid = new bool[m_railCars.Count];
+                    for (int i = 0; i < m_railCars.Count; i++)
+                    {
+                        VehicleInfo ci = m_railCars[i];
+                        m_railOffsets[i] = RailConsist.MeshOffset(ci);
+                        if (i == 0) m_railGhosts[i] = m_ghostMesh;
+                        else m_railGhosts[i] = ci != null && ci.m_mesh != null ? MakeGhostMesh(ci.m_mesh) : m_ghostMesh;
+                    }
+                }
                 Texture tex = null;
                 try { if (entry.Info.m_material != null) tex = entry.Info.m_material.mainTexture; } catch { }
                 m_blueTex = MakeBlueprintTexture(tex, BlueShadow, BlueMid, BlueHi);
@@ -136,6 +168,25 @@ namespace CityHorizon
                 if (m_ghostMesh != null && m_ghostMesh != m_mesh) UnityEngine.Object.Destroy(m_ghostMesh);
             }
             catch { }
+            if (m_railGhosts != null)
+            {
+                for (int i = 0; i < m_railGhosts.Length; i++)
+                {
+                    Mesh gm = m_railGhosts[i];
+                    if (gm == null || gm == m_ghostMesh || gm == m_mesh) continue;
+                    try { UnityEngine.Object.Destroy(gm); } catch { }
+                }
+                m_railGhosts = null;
+            }
+            m_railOffsets = null;
+            m_railInverted = null;
+            m_railCars = null;
+            m_railCarPos = null;
+            m_railCarRot = null;
+            m_railCarValid = null;
+            IsRail = false;
+            HasRailPose = false;
+            RailPose = new RailTrack.PoseState();
             m_mat = null;
             m_arrowMat = null;
             m_arrow = null;
@@ -201,13 +252,24 @@ namespace CityHorizon
             {
                 if (dt > 0f)
                 {
-                    float turn = 0f;
-                    if (Input.GetKey(KeyCode.E)) turn += 1f;
-                    if (Input.GetKey(KeyCode.Q)) turn -= 1f;
-                    if (Mathf.Abs(turn) > 0.01f)
+                    if (IsRail)
                     {
-                        YawOffsetDeg += turn * 95f * dt;
-                        YawOffsetDeg = Mathf.Repeat(YawOffsetDeg + 180f, 360f) - 180f;
+                        // Rail consists only flip 180 degrees to change travel direction.
+                        if (Input.GetKeyDown(KeyCode.Q) || Input.GetKeyDown(KeyCode.E))
+                        {
+                            YawOffsetDeg = Mathf.Abs(Mathf.DeltaAngle(YawOffsetDeg, 0f)) < 90f ? 180f : 0f;
+                        }
+                    }
+                    else
+                    {
+                        float turn = 0f;
+                        if (Input.GetKey(KeyCode.E)) turn += 1f;
+                        if (Input.GetKey(KeyCode.Q)) turn -= 1f;
+                        if (Mathf.Abs(turn) > 0.01f)
+                        {
+                            YawOffsetDeg += turn * 95f * dt;
+                            YawOffsetDeg = Mathf.Repeat(YawOffsetDeg + 180f, 360f) - 180f;
+                        }
                     }
                 }
 
@@ -256,6 +318,54 @@ namespace CityHorizon
                 Vector3 mp = Input.mousePosition;
                 Ray ray = cam.ScreenPointToRay(new Vector3(mp.x, mp.y, 0f));
                 float rayLen = Mathf.Clamp(camDist * RayLengthGroundFactor + RayLengthPadding, RayLengthMin, RayLengthMax);
+
+                if (IsRail && Spec != null)
+                {
+                    HasRailPose = false;
+                    GameBridge.SpawnSpot raw = GameBridge.QuerySpawnSpot(ray, pref, 0f, 0f, 0f, rayLen);
+                    if (!raw.hasRaw)
+                    {
+                        HasSpot = false;
+                        Valid = false;
+                        OnRoad = false;
+                        Reason = 3;
+                        return;
+                    }
+                    RailTrack.PoseState st;
+                    Vector3 wp, wd;
+                    if (!RailTrack.TryFindBestLane(ray, raw.rawPos, pref, Spec.Rail, out st, out wp, out wd))
+                    {
+                        HasSpot = true;
+                        Valid = false;
+                        OnRoad = false;
+                        Reason = 5;
+                        Pos = raw.rawPos;
+                        Rot = Quaternion.LookRotation(pref, Vector3.up);
+                        return;
+                    }
+                    bool flip = Mathf.Abs(Mathf.DeltaAngle(YawOffsetDeg, 0f)) > 90f;
+                    if (flip)
+                    {
+                        st.ForwardSign = -st.ForwardSign;
+                        wd = -wd;
+                    }
+                    RailPose = st;
+                    HasRailPose = true;
+                    HasSpot = true;
+                    Valid = true;
+                    OnRoad = true;
+                    Reason = 0;
+                    Pos = wp;
+                    wd.y = 0f;
+                    if (wd.sqrMagnitude < 0.0001f) wd = pref;
+                    wd.Normalize();
+                    Rot = Quaternion.LookRotation(wd, Vector3.up);
+                    if (m_railCars != null && m_railCarPos != null)
+                        RailConsistLayout.Compute(RailPose, Spec.Rail, m_railCars, m_railInverted, m_railCarPos, m_railCarRot, m_railCarValid);
+                    return;
+                }
+                HasRailPose = false;
+
                 GameBridge.SpawnSpot spot = GameBridge.QuerySpawnSpot(ray, pref,
                     Spec != null ? Spec.HalfLength : 0f,
                     Spec != null ? Spec.HalfWidth : 0f,
@@ -313,7 +423,25 @@ namespace CityHorizon
                 float lift = valid ? 0.12f : 0.25f;
                 Matrix4x4 mat = Matrix4x4.TRS(Pos + Vector3.up * lift, Rot, Vector3.one);
                 Mesh mesh = m_ghostMesh != null ? m_ghostMesh : m_mesh;
-                Graphics.DrawMesh(mesh, mat, m_mat, 0);
+                if (IsRail && m_railGhosts != null && m_railCarPos != null)
+                {
+                    for (int i = 0; i < m_railGhosts.Length; i++)
+                    {
+                        Mesh cm = m_railGhosts[i];
+                        if (cm == null) continue;
+                        Vector3 cp = m_railCarPos[i] + Vector3.up * lift;
+                        Quaternion cr = m_railCarRot[i];
+                        Matrix4x4 cmM = Matrix4x4.TRS(cp, cr, Vector3.one);
+                        if (m_railOffsets != null && i < m_railOffsets.Length)
+                            cmM = cmM * Matrix4x4.Translate(m_railOffsets[i]);
+                        if (i == 0) mat = cmM;
+                        Graphics.DrawMesh(cm, cmM, m_mat, 0);
+                    }
+                }
+                else
+                {
+                    Graphics.DrawMesh(mesh, mat, m_mat, 0);
+                }
 
                 m_drawModel = mat;
                 m_drawValid = valid;

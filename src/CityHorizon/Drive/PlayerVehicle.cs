@@ -64,7 +64,7 @@ namespace CityHorizon
         public int Generation;
     }
 
-    public class PlayerVehicle
+    public class PlayerVehicle : IDriveVehicle
     {
         public VehicleSpec Spec;
         public ModSettings Settings;
@@ -99,6 +99,19 @@ namespace CityHorizon
         public float BodyOffsetY; // visual body rise from static sag (for camera/cockpit alignment)
 
         public int WheelCount { get { return Spec != null ? Mathf.Clamp(Spec.WheelCount, 2, 4) : 4; } }
+        public bool IsRailVehicle { get { return false; } }
+
+        // Explicit IDriveVehicle property implementations (the road model keeps its public fields).
+        VehicleSpec IDriveVehicle.Spec { get { return Spec; } }
+        Transform IDriveVehicle.Root { get { return Root; } }
+        Quaternion IDriveVehicle.Rotation { get { return Rotation; } }
+        float IDriveVehicle.SpeedKmh { get { return SpeedKmh; } }
+        float IDriveVehicle.ForwardSpeed { get { return ForwardSpeed; } }
+        float IDriveVehicle.LateralAccelSmoothed { get { return LateralAccelSmoothed; } }
+        bool IDriveVehicle.OnRoad { get { return OnRoad; } }
+        float IDriveVehicle.BodyOffsetY { get { return BodyOffsetY; } }
+        float IDriveVehicle.SteerAngle { get { return SteerAngle; } }
+        float IDriveVehicle.Rpm { get { return Rpm; } }
 
         /// <summary>Smoothed suspension travel of wheel i (metres, + = compressed / wheel up).</summary>
         public float WheelCompression(int i) { return (i >= 0 && i < WheelCount) ? m_visComp[i] : 0f; }

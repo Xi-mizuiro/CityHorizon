@@ -86,7 +86,7 @@ namespace CityHorizon
         private readonly GuideRenderer m_guide = new GuideRenderer();
         private readonly TireEffects m_tireFx = new TireEffects();
 
-        private PlayerVehicle m_vehicle;
+        private IDriveVehicle m_vehicle;
         private VehicleMeshRenderer m_vehicleRenderer;
         private VehicleMeshRenderer m_fadeRenderer;
         private GameObject m_fadeRoot;
@@ -132,11 +132,11 @@ namespace CityHorizon
 
         private bool PanelOpen { get { return m_ui.GarageOpen || m_ui.SettingsOpen || m_ui.MapOpen; } }
 
-        private void TickNav(float dt, bool hasVehicle, Vector3 pos, float yawDeg, float speedKmh, bool mapVisible)
+        private void TickNav(float dt, bool hasVehicle, Vector3 pos, float yawDeg, float speedKmh, bool mapVisible, bool railVehicle = false)
         {
             try
             {
-                m_nav.Tick(dt, hasVehicle, pos, yawDeg, speedKmh, S, mapVisible);
+                m_nav.Tick(dt, hasVehicle, railVehicle, pos, yawDeg, speedKmh, S, mapVisible);
             }
             catch (Exception e)
             {
@@ -276,7 +276,7 @@ namespace CityHorizon
                 }
 
                 bool capturing = m_ui.CapturingKey;
-                bool panelBefore = PanelOpen;
+                                bool panelBefore = PanelOpen;
 
                 bool inputEnabled = m_driving && !panelBefore;
                 bool inputBlocked = capturing || m_ui.SwallowingKey;
@@ -343,7 +343,9 @@ namespace CityHorizon
                 if (m_placer.Active)
                 {
                     UpdatePlacement(rawDt);
-                    TickNav(rawDt, false, Vector3.zero, 0f, 0f, false);
+                    // Confirming the spot enters drive inside UpdatePlacement; don't feed a stale
+                    // hasVehicle=false tick afterwards or it would immediately wipe rail map mode.
+                    if (!m_driving) TickNav(rawDt, false, Vector3.zero, 0f, 0f, false);
                     return;
                 }
 
@@ -428,40 +430,52 @@ namespace CityHorizon
 
                 if (simDt > 0.0001f)
                 {
-                    if (panelNow)
+                    RailVehicle rail = m_vehicle as RailVehicle;
+                    if (rail != null)
                     {
-                        // Hold the brake while a panel is open; simulation still runs so the car rolls to a stop.
-                        DriveInput hold = m_holdInput;
-                        GameBridge.BuildGroundInfo(m_vehicle, m_ground);
-                        GameBridge.ScanObstacles(m_vehicle, S, m_scan, simDt);
-                        m_vehicle.BeginFrame(m_ground, m_scan, simDt);
-                        m_vehicle.Step(simDt, hold);
+                        rail.Step(simDt, panelNow ? m_holdInput : inp);
                     }
                     else
                     {
-                        DriveInput stepIn = inp;
-                        GameBridge.BuildGroundInfo(m_vehicle, m_ground);
-                        GameBridge.ScanObstacles(m_vehicle, S, m_scan, simDt);
-                        m_vehicle.BeginFrame(m_ground, m_scan, simDt);
-                        m_vehicle.Step(simDt, stepIn);
-
-                        // Auto-recover from rollover / extreme fall
-                        Vector3 up = m_vehicle.Rotation * Vector3.up;
-                        if (up.y < 0.12f || m_vehicle.Position.y < -50f)
-                            m_flipTimer += simDt;
-                        else
-                            m_flipTimer = 0f;
-                        if (m_flipTimer > 1.35f)
+                        PlayerVehicle road = m_vehicle as PlayerVehicle;
+                        if (road != null)
                         {
-                            m_flipTimer = 0f;
-                            ResetVehicle(I18n.T("翻车检测：已自动复位", "Flipped: auto-reset"));
+                            if (panelNow)
+                            {
+                                // Hold the brake while a panel is open; simulation still runs so the car rolls to a stop.
+                                DriveInput hold = m_holdInput;
+                                GameBridge.BuildGroundInfo(road, m_ground);
+                                GameBridge.ScanObstacles(road, S, m_scan, simDt);
+                                road.BeginFrame(m_ground, m_scan, simDt);
+                                road.Step(simDt, hold);
+                            }
+                            else
+                            {
+                                DriveInput stepIn = inp;
+                                GameBridge.BuildGroundInfo(road, m_ground);
+                                GameBridge.ScanObstacles(road, S, m_scan, simDt);
+                                road.BeginFrame(m_ground, m_scan, simDt);
+                                road.Step(simDt, stepIn);
+
+                                // Auto-recover from rollover / extreme fall
+                                Vector3 up = road.Rotation * Vector3.up;
+                                if (up.y < 0.12f || road.Position.y < -50f)
+                                    m_flipTimer += simDt;
+                                else
+                                    m_flipTimer = 0f;
+                                if (m_flipTimer > 1.35f)
+                                {
+                                    m_flipTimer = 0f;
+                                    ResetVehicle(I18n.T("翻车检测：已自动复位", "Flipped: auto-reset"));
+                                }
+                            }
                         }
                     }
                 }
 
                 Vector3 vfwd = m_vehicle.Rotation * Vector3.forward;
                 float vYaw = Mathf.Atan2(vfwd.x, vfwd.z) * Mathf.Rad2Deg;
-                TickNav(rawDt, true, m_vehicle.Position, vYaw, m_vehicle.SpeedKmh, m_ui.MapOpen);
+                TickNav(rawDt, true, m_vehicle.Position, vYaw, m_vehicle.SpeedKmh, m_ui.MapOpen, m_vehicle is RailVehicle);
                 ApplyCursorState();
             }
             catch (Exception e)
@@ -500,7 +514,9 @@ namespace CityHorizon
                 {
                     Camera fxCam = m_camera.Cam;
                     if (fxCam == null) fxCam = GameBridge.MainCamera;
-                    m_tireFx.UpdateAndDraw(S, m_vehicle, fxCam, dt, m_driving && !PanelOpen && m_vehicle != null);
+                    PlayerVehicle roadFx = m_vehicle as PlayerVehicle;
+                    bool emitFx = m_driving && !PanelOpen && roadFx != null;
+                    m_tireFx.UpdateAndDraw(S, roadFx, fxCam, dt, emitFx);
                 }
                 catch (Exception fxEx)
                 {
@@ -546,20 +562,23 @@ namespace CityHorizon
                     m_hud.PlaceHasSpot = m_placer.HasSpot;
                     m_hud.PlaceValid = m_placer.Valid;
                     m_hud.PlaceOnRoad = m_placer.OnRoad;
+                    m_hud.PlaceRail = m_placer.IsRail;
                     m_hud.PlaceReason = m_placer.Reason;
                     m_hud.PlaceYawOffset = m_placer.YawOffsetDeg;
                 }
                 if (m_hud.Driving)
                 {
-                    PlayerVehicle v = m_vehicle;
+                    IDriveVehicle v = m_vehicle;
+                    RailVehicle rail = v as RailVehicle;
                     m_hud.SpeedKmh = v.SpeedKmh;
                     m_hud.Rpm = v.Rpm;
                     m_hud.IdleRpm = v.Spec.IdleRpm;
                     m_hud.RedlineRpm = v.Spec.RedlineRpm;
                     m_hud.GearText = v.GearText;
-                    m_hud.Handbrake = v.HandbrakeInput;
+                    m_hud.Handbrake = m_lastInput != null && m_lastInput.Handbrake;
+                    m_hud.Rail = rail != null;
                     m_hud.OnRoad = v.OnRoad;
-                    m_hud.CollisionEnabled = S.CollisionEnabled
+                    m_hud.CollisionEnabled = rail == null && S.CollisionEnabled
                                              && (S.CollideBuildings || S.CollideVehicles || S.CollidePedestrians);
                     m_hud.ViewName = m_camera.ViewName();
                     m_hud.UsingGamepad = m_lastInput != null && m_lastInput.UsingGamepad;
@@ -679,9 +698,10 @@ namespace CityHorizon
                 else
                 {
                     string msg = m_placer.Reason == 4 ? I18n.T("视角太远，请拉近视角后再放置", "View too far — zoom in to place")
+                        : m_placer.Reason == 5 ? I18n.T("此处附近没有可用的轨道，请把鼠标移到轨道/轨道道路附近", "No matching track nearby — point at a rail line or tram road")
                         : m_placer.Reason == 1 ? I18n.T("此处无法召唤：水面", "Cannot spawn here: water")
                         : m_placer.Reason == 2 ? I18n.T("此处无法召唤：建筑物", "Cannot spawn here: building")
-                        : I18n.T("请把鼠标移到道路或地面上", "Point at a road or the ground");
+                        : I18n.T("请把鼠标移到道路或轨道上", "Point at a road or rail line");
                     m_ui.SetToast(msg, 1.4f);
                 }
                 return;
@@ -696,9 +716,11 @@ namespace CityHorizon
             Vector3 ground = m_placer.Pos;
             Quaternion rot = m_placer.Rot;
             bool spotOnRoad = m_placer.OnRoad;
+            RailTrack.PoseState railPose = m_placer.RailPose;
+            bool hasRailPose = m_placer.HasRailPose;
             m_placer.Dispose();
             m_placeRmbDown = false;
-            bool ok = EnterDrive(entry, true, ground, rot, spotOnRoad);
+            bool ok = EnterDrive(entry, true, ground, rot, spotOnRoad, hasRailPose, railPose);
             if (!ok) m_ui.OpenGarage();
             ApplyCursorState();
         }
@@ -715,10 +737,11 @@ namespace CityHorizon
 
         private bool EnterDrive(VehicleEntry entry)
         {
-            return EnterDrive(entry, false, Vector3.zero, Quaternion.identity, false);
+            return EnterDrive(entry, false, Vector3.zero, Quaternion.identity, false, false, new RailTrack.PoseState());
         }
 
-        private bool EnterDrive(VehicleEntry entry, bool hasSpot, Vector3 spotGround, Quaternion spotRot, bool spotOnRoad)
+        private bool EnterDrive(VehicleEntry entry, bool hasSpot, Vector3 spotGround, Quaternion spotRot, bool spotOnRoad,
+            bool hasRailPose, RailTrack.PoseState railPose)
         {
             string err;
             VehicleSpec spec = VehicleSpec.FromInfo(entry.Info, out err);
@@ -732,10 +755,10 @@ namespace CityHorizon
             Quaternion spawnRot;
             if (hasSpot)
             {
-                spawnPos = new Vector3(spotGround.x, spotGround.y + 0.12f, spotGround.z);
+                spawnPos = new Vector3(spotGround.x, spotGround.y + (spec.IsRail ? 0f : 0.12f), spotGround.z);
                 spawnRot = spotRot;
-                CHLog.Info(string.Format("Spawn(place): pos={0} onRoad={1} heading={2}",
-                    spawnPos, spotOnRoad, spotRot * Vector3.forward));
+                CHLog.Info(string.Format("Spawn(place): pos={0} onRoad={1} heading={2} rail={3}",
+                    spawnPos, spotOnRoad, spotRot * Vector3.forward, spec.IsRail));
             }
             else
             {
@@ -789,6 +812,30 @@ namespace CityHorizon
                 spawnRot = Quaternion.LookRotation(roadForward, Vector3.up);
             }
 
+            if (spec.IsRail)
+            {
+                Vector3 lanePos, laneDir;
+                Quaternion laneRot;
+                RailTrack.PoseState foundPose;
+                if (hasRailPose && railPose.LaneId != 0 && RailTrack.TryGetPose(ref railPose, out lanePos, out laneRot))
+                {
+                    spawnPos = lanePos;
+                    spawnRot = laneRot;
+                }
+                else if (RailTrack.TryFindLaneAt(spawnPos, spawnRot * Vector3.forward, spec.Rail, out foundPose, out lanePos, out laneDir))
+                {
+                    railPose = foundPose;
+                    spawnPos = lanePos;
+                    spawnRot = Quaternion.LookRotation(laneDir, Vector3.up);
+                }
+                else
+                {
+                    m_ui.SetToast(I18n.T("此处附近没有可用的轨道", "No matching track nearby"), 2.4f);
+                    return false;
+                }
+                hasRailPose = true;
+            }
+
             GameObject root = null;
             try
             {
@@ -803,11 +850,20 @@ namespace CityHorizon
                     return false;
                 }
 
-                PlayerVehicle pv = new PlayerVehicle();
-                pv.Init(spec, S, spawnPos, spawnRot, root.transform, body);
-                m_vehicle = pv;
+                if (spec.IsRail)
+                {
+                    RailVehicle rv = new RailVehicle();
+                    rv.Init(spec, S, spawnPos, spawnRot, root.transform, body, railPose);
+                    m_vehicle = rv;
+                }
+                else
+                {
+                    PlayerVehicle pv = new PlayerVehicle();
+                    pv.Init(spec, S, spawnPos, spawnRot, root.transform, body);
+                    m_vehicle = pv;
+                }
                 m_vehicleRenderer = root.AddComponent<VehicleMeshRenderer>();
-                m_vehicleRenderer.Setup(entry.Info, pv);
+                m_vehicleRenderer.Setup(entry.Info, m_vehicle);
                 m_driving = true;
                 m_flipTimer = 0f;
                 m_lastInput = new DriveInput();
@@ -827,7 +883,7 @@ namespace CityHorizon
                 }
 
                 m_ui.CloseAll();
-                m_nav.OnVehicleEntered();
+                m_nav.OnVehicleEntered(spec.IsRail);
                 m_ui.SetToast(string.Format(
                     I18n.T("已召唤 {0} · {1} 退出 · {2} 切视角 · {3} 设置", "Driving {0} · {1} exit · {2} view · {3} settings"),
                     spec.LocalName,
@@ -854,15 +910,29 @@ namespace CityHorizon
             if (m_vehicle == null) return;
             try
             {
-                Vector3 pos = m_vehicle.Position;
-                Vector3 f = m_vehicle.Rotation * Vector3.forward;
+                RailVehicle rail = m_vehicle as RailVehicle;
+                if (rail != null)
+                {
+                    if (!rail.ResetOnTrack(rail.Position, rail.Rotation))
+                    {
+                        m_ui.SetToast(I18n.T("附近没有可用轨道，无法复位", "No track nearby to reset onto"), 1.8f);
+                        return;
+                    }
+                    m_camera.ResetLook();
+                    if (!string.IsNullOrEmpty(toast)) m_ui.SetToast(toast, 1.5f);
+                    return;
+                }
+                PlayerVehicle road = m_vehicle as PlayerVehicle;
+                if (road == null) return;
+                Vector3 pos = road.Position;
+                Vector3 f = road.Rotation * Vector3.forward;
                 f.y = 0f;
                 if (f.sqrMagnitude < 0.0001f) f = Vector3.forward;
                 f.Normalize();
-                bool road;
-                float gy = GameBridge.SampleGroundY(pos.x, pos.z, pos.y, out road);
+                bool roadOnSurface;
+                float gy = GameBridge.SampleGroundY(pos.x, pos.z, pos.y, out roadOnSurface);
                 Quaternion rot = Quaternion.LookRotation(f, Vector3.up);
-                m_vehicle.ResetOnGround(new Vector3(pos.x, gy + 0.12f, pos.z), rot);
+                road.ResetOnGround(new Vector3(pos.x, gy + 0.12f, pos.z), rot);
                 m_camera.ResetLook();
                 if (!string.IsNullOrEmpty(toast)) m_ui.SetToast(toast, 1.5f);
             }

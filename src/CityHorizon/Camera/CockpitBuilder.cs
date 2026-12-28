@@ -48,6 +48,8 @@ namespace CityHorizon
         public float SpeedBarTrackWidth;
         /// <summary>True when this visual is a rider handlebar overlay instead of the car cabin.</summary>
         public bool IsRider;
+        /// <summary>True when this visual is the simplified heavy-vehicle / rail cab overlay.</summary>
+        public bool IsCab;
         public Transform SpeedNeedle;
         public Transform RpmNeedle;
         public float MaxSpeedKmh = 160f;
@@ -95,6 +97,18 @@ namespace CityHorizon
         {
             BodyOffsetY = bodyOffsetY;
             if (Root == null) return;
+            if (IsCab)
+            {
+                // Heavy-vehicle / rail cab overlay is authored around the driver eye and follows
+                // the seat offsets directly (no near-plane scaling/lift).
+                Root.transform.localPosition = new Vector3(
+                    eyeLocal.x + seatOffsetX,
+                    eyeLocal.y + bodyOffsetY + seatOffsetY,
+                    eyeLocal.z + seatOffsetZ);
+                Root.transform.localRotation = Quaternion.identity;
+                Root.transform.localScale = Vector3.one;
+                return;
+            }
             if (IsRider)
             {
                 // Rider cockpits stick to the handlebar physical position: never scaled toward the
@@ -146,6 +160,11 @@ namespace CityHorizon
 
         public void UpdateGauges(float steerAngleRad, float speedKmh, float rpm, string gearText, float dt)
         {
+            if (IsCab)
+            {
+                if (m_lcd != null) m_lcd.Update(speedKmh, rpm, gearText);
+                return;
+            }
             if (IsRider)
             {
                 if (SteerPivot != null)
@@ -301,6 +320,8 @@ namespace CityHorizon
 
         public static CockpitVisual Build(Transform vehicleRoot, VehicleSpec spec)
         {
+            if (spec != null && spec.IsHeavyVehicle)
+                return RiderCockpitBuilder.BuildHeavy(vehicleRoot, spec);
             if (spec != null && spec.IsRiderVehicle)
                 return RiderCockpitBuilder.Build(vehicleRoot, spec);
             CockpitVisual vis = new CockpitVisual();
