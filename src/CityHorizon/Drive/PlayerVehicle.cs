@@ -708,11 +708,16 @@ namespace CityHorizon
             force += -up * downforceN;
             float extraDownPerWheel = downforceN * 0.25f;
 
-            if (speed > 0.05f)
+            if (speed > 1e-5f)
             {
                 float dragF = Spec.DragCoeff * aeroScale * v2;
                 float rollF = Spec.RollingCoeff * mass * g * (m_centerOnRoad ? 1f : 2.2f);
-                force += -Velocity * ((dragF + rollF) / speed);
+                // Rolling resistance is constant while rolling, but fade it out smoothly near rest:
+                // a hard cutoff at a fixed speed left the car creeping forever at ~0.05 m/s when
+                // coasting. Below the transition speed it acts as viscous drag instead, so the force
+                // goes to zero at rest and can never overshoot or push the car backwards.
+                float rollK = rollF / Mathf.Max(speed, 0.25f);
+                force += -Velocity * (dragF / speed + rollK);
             }
 
             // ---------------- Suspension geometry (coherent ground plane) ----------------

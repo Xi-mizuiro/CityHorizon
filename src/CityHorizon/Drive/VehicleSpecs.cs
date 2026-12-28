@@ -352,9 +352,16 @@ namespace CityHorizon
             s.Mass = mass;
             s.InvMass = 1f / mass;
 
-            // Center of mass: above ground, slightly forward of origin.
+            // Center of mass: above the ground, laterally centered between the actual wheel contact
+            // patches. Model origins are not guaranteed to sit on the wheel centerline (e.g. the
+            // Sports-car prefab has its wheels at x = -0.85 / +0.81, so a hardcoded x = 0 leaves the
+            // COM 2 cm to the right, creating a steady right-hand pull under drive torque and an
+            // unstable right-hand spin once the rear wheels lock). Using the wheel midpoint keeps
+            // the static left/right loads and drive-force moments balanced for every vehicle model.
+            float wheelCenterX = (s.WheelLocal[0].x + s.WheelLocal[1].x + s.WheelLocal[2].x + s.WheelLocal[3].x) * 0.25f;
+            if (float.IsNaN(wheelCenterX) || float.IsInfinity(wheelCenterX)) wheelCenterX = 0f;
             float minY = s.BoundsMin.y;
-            s.ComLocal = new Vector3(0f, minY + height * comFrac, 0f);
+            s.ComLocal = new Vector3(wheelCenterX, minY + height * comFrac, 0f);
 
             float ix = mass / 12f * (height * height + length * length) * 0.90f;
             float iy = mass / 12f * (width * width + length * length) * 0.95f;
