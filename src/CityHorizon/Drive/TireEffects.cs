@@ -424,7 +424,7 @@ namespace CityHorizon
             if (vehicle != null && vehicle.Spec != null)
             {
                 float width = Mathf.Min(vehicle.Spec.Width * 0.115f, vehicle.Spec.WheelRadius[i] * 0.85f);
-                hw = Mathf.Clamp(width, 0.16f, 0.44f) * 0.5f;
+                hw = Mathf.Clamp(width, 0.06f, 0.44f) * 0.5f;
             }
             m_wheelHalfWidth[i] = hw;
         }

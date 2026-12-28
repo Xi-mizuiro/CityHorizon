@@ -195,7 +195,7 @@ namespace CityHorizon
 
         // Procedural textures -------------------------------------------------------------
         private Texture2D m_texDim, m_texWhite, m_texHairline, m_texSoftHairline, m_texAccent, m_texDot;
-        private Texture2D m_iconAll, m_iconCar, m_iconVan, m_iconBus, m_iconTruck, m_iconOther;
+        private Texture2D m_iconAll, m_iconCar, m_iconVan, m_iconBus, m_iconTruck, m_iconTwoWheeler, m_iconTrike, m_iconOther;
         private Texture2D m_iconSearch, m_iconCheck;
         private Texture2D m_iconBtnSettings, m_iconBtnGarage, m_iconReset;
 
@@ -651,6 +651,33 @@ namespace CityHorizon
                 float wheels = Mathf.Min(SdCircle(x, y, -3.8f, 4.6f, 2.0f), SdCircle(x, y, 4.4f, 4.6f, 2.0f));
                 float win = SdRoundBox(x, y, 4.5f, 0.25f, 1.2f, 1.05f, 0.3f);
                 return Mathf.Max(Mathf.Min(Mathf.Min(cargo, cab), wheels), -win);
+            });
+            m_iconTwoWheeler = MakeIcon(18, delegate(float x, float y)
+            {
+                // Side-view moped/scooter: two wheels, low deck, saddle and raised handlebar.
+                float rearW = Mathf.Max(SdCircle(x, y, -4.9f, 4.0f, 2.35f), -SdCircle(x, y, -4.9f, 4.0f, 1.15f));
+                float frontW = Mathf.Max(SdCircle(x, y, 4.9f, 4.0f, 2.35f), -SdCircle(x, y, 4.9f, 4.0f, 1.15f));
+                float tail = SdRoundBox(x, y, -2.7f, 1.0f, 3.6f, 1.45f, 0.75f);
+                float deck = SdSeg(x, y, -1.6f, 1.8f, 3.0f, 1.8f, 0.85f);
+                float seat = SdRoundBox(x, y, -3.5f, -1.35f, 2.9f, 1.0f, 0.62f);
+                float shield = SdRoundBox(x, y, 3.2f, 0.5f, 1.0f, 2.1f, 0.65f);
+                float column = SdSeg(x, y, 3.5f, 1.6f, 4.2f, -2.35f, 0.75f);
+                float bar = SdRoundBox(x, y, 4.3f, -2.9f, 3.1f, 0.72f, 0.58f);
+                float bodyAll = Mathf.Min(tail, Mathf.Min(deck, Mathf.Min(seat, Mathf.Min(shield, Mathf.Min(column, bar)))));
+                return Mathf.Min(Mathf.Min(rearW, frontW), bodyAll);
+            });
+            m_iconTrike = MakeIcon(18, delegate(float x, float y)
+            {
+                // Side-view auto-rickshaw: wrapped cabin silhouette with a cut-out window.
+                float rearW = Mathf.Max(SdCircle(x, y, -4.6f, 4.0f, 2.25f), -SdCircle(x, y, -4.6f, 4.0f, 1.1f));
+                float frontW = Mathf.Max(SdCircle(x, y, 4.9f, 4.0f, 2.05f), -SdCircle(x, y, 4.9f, 4.0f, 1.0f));
+                float cabin = SdRoundBox(x, y, -0.7f, -0.7f, 4.5f, 2.85f, 1.65f);
+                float win = SdRoundBox(x, y, -0.3f, -1.35f, 2.7f, 1.05f, 0.45f);
+                cabin = Mathf.Max(cabin, -win);
+                float sill = SdRoundBox(x, y, -0.5f, 2.05f, 4.35f, 0.62f, 0.38f);
+                float nose = SdSeg(x, y, 3.3f, 1.6f, 5.0f, 0.6f, 0.78f);
+                float cabinAll = Mathf.Min(cabin, Mathf.Min(sill, nose));
+                return Mathf.Min(Mathf.Min(rearW, frontW), cabinAll);
             });
             m_iconOther = MakeIcon(18, delegate(float x, float y)
             {
@@ -2128,6 +2155,8 @@ namespace CityHorizon
                 case VehicleClass.Van: return new Color(0.439f, 0.682f, 0.533f, 1f);     // #70AE88
                 case VehicleClass.Bus: return new Color(0.827f, 0.651f, 0.353f, 1f);     // #D3A65A
                 case VehicleClass.Truck: return new Color(0.776f, 0.502f, 0.408f, 1f);   // #C68068
+                case VehicleClass.TwoWheeler: return new Color(0.353f, 0.776f, 0.820f, 1f); // #5AC6D1
+                case VehicleClass.Trike: return new Color(0.616f, 0.757f, 0.420f, 1f);   // #9DC16B
                 default: return new Color(0.608f, 0.667f, 0.714f, 1f);
             }
         }
@@ -2140,6 +2169,8 @@ namespace CityHorizon
                 case VehicleClass.Van: return m_iconVan;
                 case VehicleClass.Bus: return m_iconBus;
                 case VehicleClass.Truck: return m_iconTruck;
+                case VehicleClass.TwoWheeler: return m_iconTwoWheeler;
+                case VehicleClass.Trike: return m_iconTrike;
                 default: return m_iconOther;
             }
         }
@@ -2176,9 +2207,10 @@ namespace CityHorizon
             // Text tabs (also class filter) ------------------------------------------------
             string[] names = {
                 I18n.T("全部", "All"), I18n.T("轿车", "Car"), I18n.T("厢式", "Van"),
-                I18n.T("公交", "Bus"), I18n.T("货车", "Truck"), I18n.T("其他", "Other")
+                I18n.T("公交", "Bus"), I18n.T("货车", "Truck"),
+                I18n.T("两轮", "2-Wheel"), I18n.T("三轮", "Trike"), I18n.T("其他", "Other")
             };
-            int[] classes = { -1, 0, 1, 2, 3, 4 };
+            int[] classes = { -1, 0, 1, 2, 3, 5, 6, 4 };
             int activeTab = 0;
             for (int i = 0; i < classes.Length; i++) if (m_classFilter == classes[i]) { activeTab = i; break; }
             int chosenTab = TextTabs(ix0, tabsY, iw, names, activeTab, m_garageTabAnim);

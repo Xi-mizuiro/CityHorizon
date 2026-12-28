@@ -76,8 +76,9 @@ namespace CityHorizon
 
                 WheelMeshRig rig = new WheelMeshRig();
                 rig.Body = BuildMesh(src, verts, tris, plan.TriGroup, 0, src.name + "_body");
+                int wc = Mathf.Clamp(spec.WheelCount, 2, 4);
                 int wheelGroups = 0;
-                for (int w = 0; w < 4; w++)
+                for (int w = 0; w < wc; w++)
                 {
                     Mesh wm = BuildMesh(src, verts, tris, plan.TriGroup, w + 1, src.name + "_wheel" + w);
                     if (wm != null)
@@ -95,14 +96,13 @@ namespace CityHorizon
                 }
 
                 string info = "";
-                for (int w = 0; w < 4; w++)
+                for (int w = 0; w < wc; w++)
                 {
                     if (rig.HasWheel[w])
                         info += string.Format(" w{0}:v={1}/t={2}", w, rig.Wheels[w].vertexCount, rig.Wheels[w].triangles.Length / 3);
                 }
-                CHLog.Info(string.Format("Wheel rig ready: body v={0}/t={1},{2} (wheels found {3}/4) radius=({4:F2},{5:F2},{6:F2},{7:F2})",
-                    rig.Body.vertexCount, rig.Body.triangles.Length / 3, info, plan.Found,
-                    spec.WheelRadius[0], spec.WheelRadius[1], spec.WheelRadius[2], spec.WheelRadius[3]));
+                CHLog.Info(string.Format("Wheel rig ready: body v={0}/t={1},{2} (wheels found {3}/{4}) radius=({5:F2})",
+                    rig.Body.vertexCount, rig.Body.triangles.Length / 3, info, plan.Found, wc, spec.WheelRadius[0]));
                 return rig;
             }
             catch (Exception e)
@@ -195,7 +195,8 @@ namespace CityHorizon
             for (int c = 0; c < compCount; c++) { compWheel[c] = -1; compRole[c] = 0; }
 
             int found = 0;
-            for (int w = 0; w < 4; w++)
+            int wc = Mathf.Clamp(spec.WheelCount, 2, 4);
+            for (int w = 0; w < wc; w++)
             {
                 Vector3 ctr = spec.WheelLocal[w];
                 float r = Mathf.Max(0.14f, spec.WheelRadius[w]);
@@ -270,7 +271,7 @@ namespace CityHorizon
             // largest bounding extent, not the true hub centre: spinning a wheel around that
             // point makes it wobble eccentrically. Fit the tyre shell's circle in the (y,z)
             // plane (the axle runs along local X) and take x from the wheel's bounding box.
-            for (int w = 0; w < 4; w++)
+            for (int w = 0; w < wc; w++)
             {
                 Vector3 mn = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
                 Vector3 mx = new Vector3(float.MinValue, float.MinValue, float.MinValue);
@@ -349,7 +350,7 @@ namespace CityHorizon
                     Vector3 cen = cSum[c] / cNodes[c];
                     Vector3 sz = cMax[c] - cMin[c];
                     bool nearWheel = false;
-                    for (int w = 0; w < 4; w++)
+                    for (int w = 0; w < wc; w++)
                     {
                         Vector3 ctr = spec.WheelLocal[w];
                         float r = Mathf.Max(0.14f, spec.WheelRadius[w]);

@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.10.7%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.11.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -17,13 +17,14 @@
 
 ---
 
-City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). You drive a "simulation-external entity" that lives entirely outside the vanilla traffic system: custom four-wheel physics, automatic gearbox, mouse-picked vehicle summoning, a city map with navigation, and ten camera views — while vanilla AI, citizens, logistics and the city simulation keep running untouched.
+City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). You drive a "simulation-external entity" that lives entirely outside the vanilla traffic system: custom multi-wheel physics (four-wheel plus two/three-wheel), automatic gearbox, mouse-picked vehicle summoning, a city map with navigation, and ten camera views — while vanilla AI, citizens, logistics and the city simulation keep running untouched.
 
 ## ✨ The 30-second tour
 
-- 🚗 **Real first-person driving**: custom four-wheel physics at ~240 Hz sub-steps — independent suspension, tire grip and slip, automatic D/R gearbox, handbrake, ABS/TC/ESC. Drift if you like, leave the lane whenever you want, and leave fading tire marks with a light puff of tire smoke while drifting or handbraking.
+- 🚗 **Real first-person driving**: custom multi-wheel physics at ~240 Hz sub-steps — independent suspension, two-wheeler lean and trike stability, tire grip and slip, automatic D/R gearbox, handbrake, ABS/TC/ESC. Drift if you like, leave the lane whenever you want, and leave fading tire marks with a light puff of tire smoke while drifting or handbraking.
+- 🚲 **Two- and three-wheelers**: bicycles, cargo bikes, scooters, personal electric transporters and tuk-tuks join the garage with dedicated rider camera, 2-wheel/trike filters and Chinese names; single-track bikes lean into corners and straight braking or lock-up stays composed.
 - 🪑 **Hand-built first-person cockpit**: dual analogue gauges, a frameless centre digital display, a unified black-glass centre panel and rear-view mirror, wrapped around a modern three-spoke wheel. Needles carry critically damped inertia so the tach sweeps smoothly on shifts instead of snapping, and the cabin scales to fit each vehicle.
-- 🪄 **Summon your ride with the mouse**: pick one of 42 vanilla road vehicles in the `F9` garage; a translucent preview and heading arrow follow the cursor. Roads snap to lane centres, terrain drops exactly under the pointer, water and buildings turn red and refuse placement.
+- 🪄 **Summon your ride with the mouse**: pick a vanilla four-wheeler or one of the new two/three-wheelers in the `F9` garage; a translucent preview and heading arrow follow the cursor. Roads snap to lane centres, terrain drops exactly under the pointer, water and buildings turn red and refuse placement.
 - 🗺️ **City map & navigation**: press `N` for a live dark basemap of your city, click any road to set a destination, and let lane-aware A* routing guide you; auto-reroutes when you leave the route, with a rounded-square minimap along for the ride.
 - 🛣️ **3D road guide**: a soft sky-blue light ribbon runs down the centre of your driving lane with flowing chevrons pointing to the destination; it shifts to amber as a turn approaches, and a gentle pulsing halo marks the arrival point. Toggle it on its own and tune its length and brightness in `F10` → Navigation & Map.
 - 🎥 **Ten camera views**: Cockpit, Hood, Bumper, Chase, Roof, Close Chase, Drone, Side, Wheel and Orbit. Ground clamping and boom sweeps keep the camera out of terrain, driving under overpasses never lifts it by mistake, and street lights stay stable at night.
@@ -67,7 +68,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 <details>
 <summary><b>🚗 Handling & physics</b></summary>
 
-- No Unity `Rigidbody` / `WheelCollider`: raw input is sampled in `Update` and a custom four-wheel model is sub-stepped at ~240 Hz — independent suspension on all four wheels, tire slip/side force, grip, drive distribution, automatic gearbox, handbrake and vehicle-scaled engine curves.
+- No Unity `Rigidbody` / `WheelCollider`: raw input is sampled in `Update` and a custom multi-wheel model is sub-stepped at ~240 Hz — independent suspension, two-wheeler lean, trike rollover protection, tire slip/side force, grip, drive distribution, automatic gearbox, handbrake and vehicle-scaled engine curves.
 - Realistic by default without being punishing: drift and leave the lanes freely; ABS / TC / ESC and downforce are tunable.
 - Wheel animation: the four wheels are split out of the vanilla mesh and drawn separately, spinning around their fitted hub centre (no off-centre wobble); front wheels follow steering and every wheel compresses and rebounds with its suspension while the body rises and settles.
 - Tire effects: only real side-slip drifts or handbrake-locked rear wheels leave marks and a light puff of white smoke. Marks hug the actual ground height, are occluded by cars and buildings, and fade out over ~42 s (the oldest segment is overwritten when a wheel's ring buffer fills); they also appear on grass and terrain, slightly fainter. Toggle marks and smoke separately and tune mark strength (20–100%) in `F10` → Camera → Tire Effects.
@@ -89,7 +90,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 <details>
 <summary><b>🪄 Summon your own ride (mouse-picked spawn)</b></summary>
 
-- The `F9` garage lists 42 vanilla road vehicles (sedans, sports cars, SUVs, vans, buses, trucks, ambulances, police cars and more) with Chinese names, class badges and filters.
+- The `F9` garage lists vanilla four-wheel road vehicles (sedans, sports cars, SUVs, vans, buses, trucks, ambulances, police cars and more) plus the new two/three-wheelers (bicycles, cargo bikes, scooters, personal electric transporters, tuk-tuks), with Chinese names, class badges and filters.
 - Click **Place**: a translucent preview plus heading arrow follows the cursor. Pointing at a road snaps to the driving-lane centre and aligns with the lane; pointing at terrain drops exactly on that ground point; water at any depth (shallow water, lakes/rivers above sea level, sampled over the whole footprint) and buildings turn red and refuse confirmation.
 - `Q`/`E` rotate the heading (without rotating the vanilla camera), LMB confirms, `Esc` or right-click cancels; scroll/pan/rotate still work.
 - Your car is never registered in the vanilla `VehicleManager`, takes no AI traffic slot and is never dispatched by the game.

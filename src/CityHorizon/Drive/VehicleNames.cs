@@ -64,7 +64,21 @@ namespace CityHorizon
                 case "Tractor": return "拖拉机";
                 case "Van": return "厢式货车";
                 case "Van 02": return "厢式货车 02";
-                default: return en;
+                case "Scooter": return "小型踏板车";
+                case "Personal Electric Transport Ride": return "个人电动代步车";
+                case "Bicycle": return "自行车";
+                case "Cargo Bike": return "货运自行车";
+                default:
+                    if (en.IndexOf("TukTuk", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        en.IndexOf("Tuk-Tuk", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        en.IndexOf("Auto Rickshaw", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return "嘟嘟车";
+                    if (en.IndexOf("Bicycle", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        en.IndexOf("Bike", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return "自行车";
+                    if (en.IndexOf("Scooter", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return "踏板车";
+                    return en;
             }
         }
     }

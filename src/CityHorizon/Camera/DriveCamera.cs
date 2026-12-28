@@ -96,6 +96,7 @@ namespace CityHorizon
         private bool m_savedCursorState;
 
         private CockpitVisual m_cockpit;
+        private bool m_rider;
 
         // Look-around
         private float m_lookYaw;
@@ -143,6 +144,16 @@ namespace CityHorizon
 
         public string ViewName()
         {
+            if (m_rider)
+            {
+                switch (ViewMode)
+                {
+                    case ViewCockpit: return I18n.T("第一人称", "First Person");
+                    case ViewHood: return I18n.T("车头", "Front");
+                    case ViewBumper: return I18n.T("前轮", "Front Wheel");
+                    case ViewRoof: return I18n.T("头顶", "Overhead");
+                }
+            }
             return ViewNameFor(ViewMode);
         }
 
@@ -312,8 +323,12 @@ namespace CityHorizon
 
                 m_cockpit = CockpitBuilder.Build(v.Root, v.Spec);
                 m_cockpit.SetVisible(false);
+                m_rider = v.Spec != null && v.Spec.IsRiderVehicle;
 
-                ViewMode = Mathf.Clamp(s.DefaultView, 0, ViewCount - 1);
+                // Two- and three-wheelers enter in their rider first-person view. Other camera
+                // views stay available when cycling, but the saved car default does not hide
+                // the handlebar cockpit by surprise.
+                ViewMode = m_rider ? ViewCockpit : Mathf.Clamp(s.DefaultView, 0, ViewCount - 1);
                 m_lookYaw = 0f;
                 m_lookPitch = 0f;
                 m_fovSmoothed = s.CockpitFov;
@@ -480,6 +495,7 @@ namespace CityHorizon
             }
             catch { }
             m_cockpit = null;
+            m_rider = false;
         }
 
         private void FinishExitRestore()
@@ -813,14 +829,14 @@ namespace CityHorizon
                     case ViewCockpit:
                     {
                         Vector3 eye = spec.EyeLocal;
-                        float cockpitLift = CockpitVisual.CockpitLiftFor(eye, s.CockpitScale);
+                        float cockpitLift = m_rider ? 0f : CockpitVisual.CockpitLiftFor(eye, s.CockpitScale);
                         Vector3 local = new Vector3(
                             eye.x + s.SeatOffsetX,
                             eye.y + v.BodyOffsetY + s.SeatOffsetY + cockpitLift,
                             eye.z + s.SeatOffsetZ);
                         if (m_cockpit != null)
                         {
-                            m_cockpit.UpdatePose(eye, v.BodyOffsetY, s.CockpitScale, s.SeatOffsetZ);
+                            m_cockpit.UpdatePose(eye, v.BodyOffsetY, s.CockpitScale, s.SeatOffsetX, s.SeatOffsetY, s.SeatOffsetZ);
                             m_cockpit.MaxSpeedKmh = v.MaxSpeedNow * 3.6f;
                             m_cockpit.UpdateGauges(v.SteerAngle, v.SpeedKmh, v.Rpm, v.GearText, dt);
                         }

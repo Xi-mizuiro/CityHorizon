@@ -10,7 +10,9 @@ namespace CityHorizon
         Van = 1,
         Bus = 2,
         Truck = 3,
-        Other = 4
+        Other = 4,
+        TwoWheeler = 5,
+        Trike = 6
     }
 
     public class VehicleEntry
@@ -50,13 +52,17 @@ namespace CityHorizon
         public float HalfLength;
         public float HalfWidth;
 
-        // Wheels: 0 front-left, 1 front-right, 2 rear-left, 3 rear-right
+        // Wheels: front axle entries first, then the rear axle, each ordered left-to-right.
+        // Four-wheelers use 0=FL, 1=FR, 2=RL, 3=RR; trikes use 3 entries and two-wheelers 2.
         public Vector3[] WheelLocal = new Vector3[4];
         public float[] WheelRadius = new float[4];
         public bool[] IsFront = new bool[4];
+        public int WheelCount = 4;
+        public bool IsBicycle;
         public float WheelBase;
         public float Track;
         public float AvgRadius;
+        public bool IsRiderVehicle { get { return WheelCount <= 3; } }
 
         // Inertia / mass
         public float Mass;
@@ -89,6 +95,8 @@ namespace CityHorizon
         public float DragCoeff;       // F = DragCoeff * v^2
         public float DownforceCoeff;  // F = DownforceCoeff * v^2
         public float RollingCoeff;    // F = RollingCoeff * Fz
+        public float MaxLeanRad;      // two-wheelers: visual/dynamic cornering lean limit
+        public float MaxLatAccel;     // three-wheelers: rollover-safe lateral acceleration cap (m/s^2)
 
         // Drivetrain
         public float IdleRpm;
@@ -116,7 +124,16 @@ namespace CityHorizon
 
             Bounds b = info.m_mesh.bounds;
             Vector3 size = b.size;
-            if (size.x < 0.8f || size.y < 0.6f || size.z < 1.5f || size.x > 6f || size.y > 7f || size.z > 30f)
+            bool bicycleFlag = VehicleIsBicycle(info);
+            List<Vector4> validTyres = CollectValidTyres(info);
+            bool micro = bicycleFlag || validTyres.Count == 2 || validTyres.Count == 3
+                || (size.x >= 0.40f && size.x < 0.90f && size.z >= 1.00f && size.z < 2.30f && size.y >= 0.55f && size.y < 2.20f);
+            bool badBounds;
+            if (micro)
+                badBounds = size.x < 0.40f || size.y < 0.55f || size.z < 1.00f || size.x > 6f || size.y > 7f || size.z > 30f;
+            else
+                badBounds = size.x < 0.8f || size.y < 0.6f || size.z < 1.5f || size.x > 6f || size.y > 7f || size.z > 30f;
+            if (badBounds)
             {
                 error = "suspicious bounds " + size;
                 return null;
@@ -124,6 +141,7 @@ namespace CityHorizon
 
             VehicleSpec s = new VehicleSpec();
             s.Info = info;
+            s.IsBicycle = bicycleFlag;
             s.BoundsMin = b.min;
             s.BoundsMax = b.max;
             s.BoundsCenter = b.center;
@@ -133,11 +151,10 @@ namespace CityHorizon
             s.HalfLength = size.z * 0.5f;
             s.HalfWidth = size.x * 0.5f;
 
-            s.Class = Classify(info, s.Length, s.Height);
+            BuildWheels(s, info, validTyres);
+            s.Class = Classify(info, s.Length, s.Height, s.WheelCount);
             s.DisplayName = PrettyName(info);
             s.DisplayNameZh = VehicleNames.ToZh(s.DisplayName);
-
-            BuildWheels(s, info);
 
             ApplyClassPreset(s);
             ComputeDrivetrain(s);
@@ -148,6 +165,21 @@ namespace CityHorizon
             float cx = b.center.x;
             switch (s.Class)
             {
+                case VehicleClass.TwoWheeler:
+                    // Rider sits on the centreline, looking over the handlebar. Assets such as the
+                    // stock scooter bundle the rider into the mesh, so 88% of the bounds is the eye;
+                    // a bare frame/bicycle without a baked rider needs a realistic standing eye height.
+                    float wheelEye = minY + s.Height * 0.88f;
+                    if (s.Height < 1.45f) wheelEye = Mathf.Max(wheelEye, minY + 1.50f);
+                    s.EyeLocal = new Vector3(s.ComLocal.x, wheelEye, b.center.z - s.Length * 0.16f);
+                    break;
+                case VehicleClass.Trike:
+                    // Stand-up three-wheelers (Personal Electric Transport Ride, 1.2 m tall) do not
+                    // include the rider in their bounds; keep the camera at standing eye height
+                    // instead of sinking it to 0.72 * mesh height.
+                    float trikeEye = Mathf.Max(minY + s.Height * 0.72f, minY + 1.50f);
+                    s.EyeLocal = new Vector3(s.ComLocal.x, trikeEye, b.center.z - s.Length * 0.08f);
+                    break;
                 case VehicleClass.Bus:
                     s.EyeLocal = new Vector3(cx - s.Width * 0.26f, minY + s.Height * 0.70f, maxZ - s.Length * 0.24f);
                     break;
@@ -162,14 +194,52 @@ namespace CityHorizon
                     break;
             }
 
-            s.HoodLocal = new Vector3(cx, minY + s.Height * 0.90f, maxZ - s.Length * 0.26f);
-            s.BumperLocal = new Vector3(cx, minY + s.Height * 0.30f, maxZ + 0.06f);
+            if (s.IsRiderVehicle)
+            {
+                s.HoodLocal = new Vector3(s.ComLocal.x, minY + s.Height * (s.Class == VehicleClass.Trike ? 0.78f : 0.80f), maxZ - s.Length * 0.16f);
+                s.BumperLocal = new Vector3(s.ComLocal.x, minY + s.Height * 0.32f, maxZ + 0.05f);
+            }
+            else
+            {
+                s.HoodLocal = new Vector3(cx, minY + s.Height * 0.90f, maxZ - s.Length * 0.26f);
+                s.BumperLocal = new Vector3(cx, minY + s.Height * 0.30f, maxZ + 0.06f);
+            }
 
             return s;
         }
 
-        private static VehicleClass Classify(VehicleInfo info, float length, float height)
+        private static bool VehicleIsBicycle(VehicleInfo info)
         {
+            try { return (info.m_vehicleType & VehicleInfo.VehicleType.Bicycle) != 0; }
+            catch { return false; }
+        }
+
+        private static List<Vector4> CollectValidTyres(VehicleInfo info)
+        {
+            List<Vector4> valid = new List<Vector4>();
+            Vector4[] tyres = null;
+            try
+            {
+                if (info != null && info.m_generatedInfo != null)
+                    tyres = info.m_generatedInfo.m_tyres;
+            }
+            catch { }
+            if (tyres == null) return valid;
+            for (int i = 0; i < tyres.Length; i++)
+            {
+                Vector4 t = tyres[i];
+                if (float.IsNaN(t.x) || float.IsNaN(t.y) || float.IsNaN(t.z) || float.IsNaN(t.w)) continue;
+                if (t.w < 0.05f || t.w > 1.5f) continue;
+                valid.Add(t);
+            }
+            return valid;
+        }
+
+        private static VehicleClass Classify(VehicleInfo info, float length, float height, int wheelCount)
+        {
+            if (wheelCount == 2) return VehicleClass.TwoWheeler;
+            if (wheelCount == 3) return VehicleClass.Trike;
+
             bool catBus = false;
             bool catTruck = false;
             try
@@ -200,32 +270,56 @@ namespace CityHorizon
             return n;
         }
 
-        private static void BuildWheels(VehicleSpec s, VehicleInfo info)
+        private static void BuildWheels(VehicleSpec s, VehicleInfo info, List<Vector4> valid)
         {
-            Vector4[] tyres = null;
-            try
-            {
-                if (info.m_generatedInfo != null)
-                    tyres = info.m_generatedInfo.m_tyres;
-            }
-            catch { }
+            bool built = false;
+            int wc = 4;
 
-            List<Vector4> valid = new List<Vector4>();
-            if (tyres != null)
+            if (valid.Count == 2)
             {
-                for (int i = 0; i < tyres.Length; i++)
+                // Two-wheeler: front tyre is the leading one, rear tyre the trailing one.
+                List<Vector4> sorted = new List<Vector4>(valid);
+                sorted.Sort(delegate(Vector4 a, Vector4 b) { return b.z.CompareTo(a.z); });
+                if (Mathf.Abs(sorted[0].z - sorted[1].z) > 0.30f)
                 {
-                    Vector4 t = tyres[i];
-                    if (float.IsNaN(t.x) || float.IsNaN(t.y) || float.IsNaN(t.z) || float.IsNaN(t.w)) continue;
-                    if (t.w < 0.05f || t.w > 1.5f) continue;
-                    valid.Add(t);
+                    SetWheel(s, 0, sorted[0], true);
+                    SetWheel(s, 1, sorted[1], false);
+                    wc = 2;
+                    built = true;
                 }
             }
-
-            bool built = false;
-            if (valid.Count >= 4)
+            else if (valid.Count == 3)
             {
-                // Pick the two frontmost and two rearmost tyres.
+                // Three-wheeler: split at the larger fore/aft gap to find the single front wheel
+                // (common TukTuk: 1 front + 2 rear) or the front pair (reverse trike: 2 front + 1 rear).
+                List<Vector4> sorted = new List<Vector4>(valid);
+                sorted.Sort(delegate(Vector4 a, Vector4 b) { return b.z.CompareTo(a.z); });
+                float gapFrontSingle = sorted[0].z - sorted[1].z;
+                float gapFrontPair = sorted[1].z - sorted[2].z;
+                int frontGang = gapFrontSingle >= gapFrontPair ? 1 : 2;
+                float splitGap = Mathf.Max(gapFrontSingle, gapFrontPair);
+                if (splitGap > 0.30f)
+                {
+                    List<Vector4> front = new List<Vector4>(frontGang);
+                    List<Vector4> rear = new List<Vector4>(3 - frontGang);
+                    for (int i = 0; i < 3; i++)
+                    {
+                        if (i < frontGang) front.Add(sorted[i]);
+                        else rear.Add(sorted[i]);
+                    }
+                    front.Sort(delegate(Vector4 a, Vector4 b) { return a.x.CompareTo(b.x); });
+                    rear.Sort(delegate(Vector4 a, Vector4 b) { return a.x.CompareTo(b.x); });
+                    int idx = 0;
+                    for (int i = 0; i < front.Count; i++) SetWheel(s, idx++, front[i], true);
+                    for (int i = 0; i < rear.Count; i++) SetWheel(s, idx++, rear[i], false);
+                    wc = 3;
+                    built = true;
+                }
+            }
+            else if (valid.Count >= 4)
+            {
+                // Standard four-wheeler (trucks may list more tyres; keep the two frontmost and
+                // two rearmost just as before so the established handling is unchanged).
                 List<Vector4> sorted = new List<Vector4>(valid);
                 sorted.Sort(delegate(Vector4 a, Vector4 b) { return b.z.CompareTo(a.z); });
                 Vector4 f1 = sorted[0];
@@ -246,6 +340,7 @@ namespace CityHorizon
                     SetWheel(s, 1, fr, true);
                     SetWheel(s, 2, rl, false);
                     SetWheel(s, 3, rr, false);
+                    wc = 4;
                     built = true;
                 }
             }
@@ -263,32 +358,60 @@ namespace CityHorizon
                 }
                 else
                 {
-                    radius = Mathf.Clamp(s.Height * 0.16f, 0.22f, 0.55f);
+                    radius = Mathf.Clamp(s.Height * 0.16f, 0.20f, 0.55f);
                     y = radius;
                 }
 
-                float halfTrack = Mathf.Max(0.35f, s.Width * 0.40f);
-                float halfBase = Mathf.Max(0.8f, s.Length * 0.30f);
-                float cz = s.BoundsCenter.z;
                 float cx = s.BoundsCenter.x;
-
-                Vector4 fl = new Vector4(cx - halfTrack, y, cz + halfBase, radius);
-                Vector4 fr = new Vector4(cx + halfTrack, y, cz + halfBase, radius);
-                Vector4 rl = new Vector4(cx - halfTrack, y, cz - halfBase, radius);
-                Vector4 rr = new Vector4(cx + halfTrack, y, cz - halfBase, radius);
-                SetWheel(s, 0, fl, true);
-                SetWheel(s, 1, fr, true);
-                SetWheel(s, 2, rl, false);
-                SetWheel(s, 3, rr, false);
+                float cz = s.BoundsCenter.z;
+                bool narrow = s.IsBicycle || (s.Width < 0.95f && s.Length < 2.35f && s.Height < 2.20f);
+                if (narrow)
+                {
+                    // No usable tyre table (or a single-valid-tyre edge case): build a virtual
+                    // single-track layout on the centreline so two-wheelers still work.
+                    float halfBase = Mathf.Max(0.55f, s.Length * 0.30f);
+                    SetWheel(s, 0, new Vector4(cx, y, cz + halfBase, radius), true);
+                    SetWheel(s, 1, new Vector4(cx, y, cz - halfBase, radius), false);
+                    wc = 2;
+                }
+                else
+                {
+                    float halfTrack = Mathf.Max(0.35f, s.Width * 0.40f);
+                    float halfBase = Mathf.Max(0.8f, s.Length * 0.30f);
+                    SetWheel(s, 0, new Vector4(cx - halfTrack, y, cz + halfBase, radius), true);
+                    SetWheel(s, 1, new Vector4(cx + halfTrack, y, cz + halfBase, radius), true);
+                    SetWheel(s, 2, new Vector4(cx - halfTrack, y, cz - halfBase, radius), false);
+                    SetWheel(s, 3, new Vector4(cx + halfTrack, y, cz - halfBase, radius), false);
+                    wc = 4;
+                }
             }
 
-            float frontZ = (s.WheelLocal[0].z + s.WheelLocal[1].z) * 0.5f;
-            float rearZ = (s.WheelLocal[2].z + s.WheelLocal[3].z) * 0.5f;
+            s.WheelCount = wc;
+            float frontZSum = 0f, rearZSum = 0f, radiusSum = 0f;
+            int frontCount = 0, rearCount = 0;
+            float minX = float.MaxValue, maxX = float.MinValue;
+            for (int i = 0; i < wc; i++)
+            {
+                radiusSum += s.WheelRadius[i];
+                minX = Mathf.Min(minX, s.WheelLocal[i].x);
+                maxX = Mathf.Max(maxX, s.WheelLocal[i].x);
+                if (s.IsFront[i]) { frontZSum += s.WheelLocal[i].z; frontCount++; }
+                else { rearZSum += s.WheelLocal[i].z; rearCount++; }
+            }
+            float frontZ = frontCount > 0 ? frontZSum / frontCount : s.BoundsCenter.z + 0.5f;
+            float rearZ = rearCount > 0 ? rearZSum / rearCount : s.BoundsCenter.z - 0.5f;
             s.WheelBase = Mathf.Max(0.6f, frontZ - rearZ);
-            float trackL = Mathf.Abs(s.WheelLocal[1].x - s.WheelLocal[0].x);
-            float trackR = Mathf.Abs(s.WheelLocal[3].x - s.WheelLocal[2].x);
-            s.Track = Mathf.Max(0.4f, (trackL + trackR) * 0.5f);
-            s.AvgRadius = (s.WheelRadius[0] + s.WheelRadius[1] + s.WheelRadius[2] + s.WheelRadius[3]) * 0.25f;
+            if (wc == 4)
+            {
+                float trackL = Mathf.Abs(s.WheelLocal[1].x - s.WheelLocal[0].x);
+                float trackR = Mathf.Abs(s.WheelLocal[3].x - s.WheelLocal[2].x);
+                s.Track = Mathf.Max(0.4f, (trackL + trackR) * 0.5f);
+            }
+            else
+            {
+                s.Track = Mathf.Max(0f, maxX - minX);
+            }
+            s.AvgRadius = wc > 0 ? radiusSum / wc : 0.32f;
         }
 
         private static void SetWheel(VehicleSpec s, int i, Vector4 v, bool front)
@@ -309,9 +432,62 @@ namespace CityHorizon
             float idle, redline, shiftUp, shiftDown, peakRpm;
             float[] gears;
             float mass;
+            float maxLeanDeg = 0f;
+            int wheelCount = Mathf.Clamp(s.WheelCount, 2, 4);
 
             switch (s.Class)
             {
+                case VehicleClass.TwoWheeler:
+                    if (s.IsBicycle)
+                    {
+                        // Pedal/e-assist bicycle: light, single-speed, strong low-speed steering,
+                        // leans into corners like a real single-track vehicle.
+                        mass = Mathf.Clamp(vol * 55f, 45f, 90f);
+                        freq = 2.20f; travel = 0.11f; comFrac = 0.34f;
+                        vmaxKmh = 24f; accel = 1.65f; brake = 5.2f; steerDeg = 30f;
+                        gripF = 0.95f; gripR = 0.96f; driveBias = 0f; brakeBias = 0.66f;
+                        idle = 0f; redline = 4200f; shiftUp = 4300f; shiftDown = 0f; peakRpm = 2600f;
+                        gears = new float[] { 1.00f };
+                        maxLeanDeg = 32f;
+                    }
+                    else
+                    {
+                        // Motor/e-scooter and personal electric transport: one-speed direct drive.
+                        mass = Mathf.Clamp(vol * 90f, 85f, 220f);
+                        freq = 2.05f; travel = 0.12f; comFrac = 0.31f;
+                        vmaxKmh = 52f; accel = 2.85f; brake = 7.8f; steerDeg = 30f;
+                        gripF = 1.05f; gripR = 1.06f; driveBias = 0f; brakeBias = 0.62f;
+                        idle = 800f; redline = 7500f; shiftUp = 7600f; shiftDown = 1000f; peakRpm = 3000f;
+                        gears = new float[] { 1.00f };
+                        maxLeanDeg = 34f;
+                    }
+                    break;
+
+                case VehicleClass.Trike:
+                    if (length < 1.8f && width < 1.2f)
+                    {
+                        // Compact stand-up three-wheeler (Personal Electric Transport Ride): light
+                        // direct-drive single-speed with two front wheels and one rear wheel.
+                        mass = Mathf.Clamp(vol * 110f, 95f, 220f);
+                        freq = 2.12f; travel = 0.115f; comFrac = 0.32f;
+                        vmaxKmh = 48f; accel = 2.65f; brake = 7.8f; steerDeg = 35f;
+                        gripF = 1.03f; gripR = 1.06f; driveBias = 0f; brakeBias = 0.64f;
+                        idle = 800f; redline = 7000f; shiftUp = 7100f; shiftDown = 1000f; peakRpm = 3200f;
+                        gears = new float[] { 1.00f };
+                    }
+                    else
+                    {
+                        // Auto-rickshaw / three-wheel delivery trike: wide rear axle, single front
+                        // steering wheel, rear-wheel drive and a modest city speed.
+                        mass = Mathf.Clamp(vol * 110f, 340f, 900f);
+                        freq = 2.00f; travel = 0.13f; comFrac = 0.33f;
+                        vmaxKmh = 54f; accel = 2.45f; brake = 7.2f; steerDeg = 35f;
+                        gripF = 1.02f; gripR = 1.05f; driveBias = 0f; brakeBias = 0.62f;
+                        idle = 850f; redline = 6000f; shiftUp = 5500f; shiftDown = 1800f; peakRpm = 3400f;
+                        gears = new float[] { 3.10f, 1.85f, 1.25f, 1.00f };
+                    }
+                    break;
+
                 case VehicleClass.Bus:
                     mass = Mathf.Clamp(vol * 150f, 6500f, 24000f);
                     freq = 1.35f; travel = 0.25f; comFrac = 0.42f;
@@ -358,10 +534,34 @@ namespace CityHorizon
             // COM 2 cm to the right, creating a steady right-hand pull under drive torque and an
             // unstable right-hand spin once the rear wheels lock). Using the wheel midpoint keeps
             // the static left/right loads and drive-force moments balanced for every vehicle model.
-            float wheelCenterX = (s.WheelLocal[0].x + s.WheelLocal[1].x + s.WheelLocal[2].x + s.WheelLocal[3].x) * 0.25f;
+            float wheelCenterX = 0f, wheelCenterZ = 0f;
+            for (int i = 0; i < wheelCount; i++)
+            {
+                wheelCenterX += s.WheelLocal[i].x;
+                wheelCenterZ += s.WheelLocal[i].z;
+            }
+            wheelCenterX /= wheelCount;
+            wheelCenterZ /= wheelCount;
             if (float.IsNaN(wheelCenterX) || float.IsInfinity(wheelCenterX)) wheelCenterX = 0f;
+            if (float.IsNaN(wheelCenterZ) || float.IsInfinity(wheelCenterZ)) wheelCenterZ = 0f;
             float minY = s.BoundsMin.y;
-            s.ComLocal = new Vector3(wheelCenterX, minY + height * comFrac, 0f);
+            // Four-wheelers keep their established origin-relative longitudinal COM; smaller
+            // multi-wheel layouts use the actual wheel centroid so single-front trikes and
+            // two-wheelers naturally carry their mass between the real contact patches.
+            float comZ = wheelCount < 4 ? wheelCenterZ : 0f;
+            s.ComLocal = new Vector3(wheelCenterX, minY + height * comFrac, comZ);
+            s.MaxLeanRad = maxLeanDeg * Mathf.Deg2Rad;
+            if (wheelCount == 3)
+            {
+                // Static rollover threshold of a three-wheeler scales with half-track / COM height.
+                // Keep full-lock cornering below 60% of it so the single-wheel axle cannot lift in
+                // normal driving; narrow, short stand-up trikes get a much lower lateral cap than
+                // wide auto-rickshaws automatically.
+                float comHeight = Mathf.Max(0.25f, s.ComLocal.y - minY);
+                float halfTrack = Mathf.Max(0.25f, s.Track * 0.5f);
+                s.MaxLatAccel = 0.60f * 9.81f * halfTrack / comHeight;
+            }
+            else s.MaxLatAccel = 0f;
 
             float ix = mass / 12f * (height * height + length * length) * 0.90f;
             float iy = mass / 12f * (width * width + length * length) * 0.95f;
@@ -374,12 +574,13 @@ namespace CityHorizon
             s.InvInertiaZ = 1f / s.InertiaZ;
 
             float omega = 2f * Mathf.PI * freq;
-            s.SpringK = (mass * 0.25f) * omega * omega;
-            s.SpringC = 2f * 0.55f * Mathf.Sqrt(s.SpringK * mass * 0.25f);
+            float perWheelMass = mass / wheelCount;
+            s.SpringK = perWheelMass * omega * omega;
+            s.SpringC = 2f * 0.55f * Mathf.Sqrt(s.SpringK * perWheelMass);
             s.Travel = travel;
 
             float maxWheelY = 0f;
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < wheelCount; i++)
                 maxWheelY = Mathf.Max(maxWheelY, s.WheelLocal[i].y);
             s.AnchorHeight = maxWheelY + travel; // local y of spring top mount
 
@@ -431,6 +632,8 @@ namespace CityHorizon
                 case VehicleClass.Bus: classPowerScale = 1.30f; break;
                 case VehicleClass.Truck: classPowerScale = 1.30f; break;
                 case VehicleClass.Van: classPowerScale = 1.60f; break;
+                case VehicleClass.TwoWheeler: classPowerScale = 1.15f; break;
+                case VehicleClass.Trike: classPowerScale = 1.20f; break;
                 default: classPowerScale = 1.80f; break; // Car / Other
             }
             s.PeakTorque = Mathf.Max(accelTorque, powerTorque * 1.02f) * classPowerScale;
@@ -494,8 +697,9 @@ namespace CityHorizon
                 if (info.m_mesh == null || info.m_material == null) return false;
                 if (info.m_generatedInfo == null) return false;
                 VehicleInfo.VehicleType t = info.m_vehicleType;
-                if ((t & VehicleInfo.VehicleType.Car) == 0) return false;
-                if ((t & VehicleInfo.VehicleType.Bicycle) != 0) return false;
+                // Road cars plus bicycles (the game flags pedal bikes with Bicycle instead of
+                // Car). Trains/ships/planes/trams never carry either flag and stay excluded.
+                if ((t & (VehicleInfo.VehicleType.Car | VehicleInfo.VehicleType.Bicycle)) == 0) return false;
                 return true;
             }
             catch
@@ -512,6 +716,8 @@ namespace CityHorizon
                 case VehicleClass.Van: return I18n.T("厢式/轻型", "Van");
                 case VehicleClass.Bus: return I18n.T("公交/大巴", "Bus");
                 case VehicleClass.Truck: return I18n.T("货车/卡车", "Truck");
+                case VehicleClass.TwoWheeler: return I18n.T("两轮车", "Two-wheeler");
+                case VehicleClass.Trike: return I18n.T("三轮车", "Trike");
                 default: return I18n.T("其他", "Other");
             }
         }

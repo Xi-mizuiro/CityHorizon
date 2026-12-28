@@ -41,6 +41,13 @@ namespace CityHorizon
 
         public GameObject Root;
         public Transform WheelSpin;
+        /// <summary>Two/three-wheeler handlebar pivot; null for car cockpits.</summary>
+        public Transform SteerPivot;
+        /// <summary>Bicycle cycle-computer speed bar fill; null for other cockpits.</summary>
+        public Transform SpeedBarFill;
+        public float SpeedBarTrackWidth;
+        /// <summary>True when this visual is a rider handlebar overlay instead of the car cabin.</summary>
+        public bool IsRider;
         public Transform SpeedNeedle;
         public Transform RpmNeedle;
         public float MaxSpeedKmh = 160f;
@@ -84,10 +91,26 @@ namespace CityHorizon
             }
         }
 
-        public void UpdatePose(Vector3 eyeLocal, float bodyOffsetY, float cockpitScale, float seatOffsetZ)
+        public void UpdatePose(Vector3 eyeLocal, float bodyOffsetY, float cockpitScale, float seatOffsetX, float seatOffsetY, float seatOffsetZ)
         {
             BodyOffsetY = bodyOffsetY;
             if (Root == null) return;
+            if (IsRider)
+            {
+                // Rider cockpits stick to the handlebar physical position: never scaled toward the
+                // near plane and never lifted like a car floor. Lateral/vertical seat offsets move
+                // the camera within the tight cockpit, so the bars follow them exactly; a forward
+                // seat offset carries the rig along to keep a constant distance from the eye, while
+                // a backward offset leaves the rig ahead of the near plane.
+                float followZ = Mathf.Max(0f, seatOffsetZ);
+                Root.transform.localPosition = new Vector3(
+                    eyeLocal.x + seatOffsetX,
+                    eyeLocal.y + bodyOffsetY + seatOffsetY,
+                    eyeLocal.z + followZ);
+                Root.transform.localRotation = Quaternion.identity;
+                Root.transform.localScale = Vector3.one;
+                return;
+            }
             float sc = Mathf.Max(0.3f, cockpitScale);
             // Scaling shrinks the rig toward the eye and sliding the seat forward moves the eye
             // toward the rig; either can pull nearby parts inside the near plane. Push the whole
@@ -123,6 +146,30 @@ namespace CityHorizon
 
         public void UpdateGauges(float steerAngleRad, float speedKmh, float rpm, string gearText, float dt)
         {
+            if (IsRider)
+            {
+                if (SteerPivot != null)
+                {
+                    // Handlebar turns around its steering column like the real front assembly;
+                    // clamp only for visual sanity at extreme steering-angle settings.
+                    float steerDeg = Mathf.Clamp(steerAngleRad * Mathf.Rad2Deg, -55f, 55f);
+                    SteerPivot.localRotation = Quaternion.Euler(0f, steerDeg, 0f);
+                }
+                if (m_lcd != null) m_lcd.Update(speedKmh, rpm, gearText);
+                if (SpeedBarFill != null && SpeedBarTrackWidth > 0.001f)
+                {
+                    float w = Mathf.Clamp01(Mathf.Abs(speedKmh) / Mathf.Max(10f, MaxSpeedKmh));
+                    // The bar mesh is built centred on the track; scaling from the left edge makes
+                    // the fill grow out of the track start while keeping its rounded tip corners.
+                    Vector3 lp = SpeedBarFill.localPosition;
+                    lp.x = -SpeedBarTrackWidth * 0.5f + SpeedBarTrackWidth * 0.5f * w;
+                    SpeedBarFill.localPosition = lp;
+                    Vector3 ls = SpeedBarFill.localScale;
+                    ls.x = Mathf.Max(w, 0.0001f);
+                    SpeedBarFill.localScale = ls;
+                }
+                return;
+            }
             if (WheelSpin != null)
             {
                 float steerDeg = -steerAngleRad * Mathf.Rad2Deg * 10f;
@@ -254,6 +301,8 @@ namespace CityHorizon
 
         public static CockpitVisual Build(Transform vehicleRoot, VehicleSpec spec)
         {
+            if (spec != null && spec.IsRiderVehicle)
+                return RiderCockpitBuilder.Build(vehicleRoot, spec);
             CockpitVisual vis = new CockpitVisual();
             GameObject root = new GameObject("CockpitOverlay");
             root.transform.SetParent(vehicleRoot, false);
@@ -706,23 +755,44 @@ namespace CityHorizon
         private int m_lastMinute = -1;
         private string m_lastGear = "";
         private float m_lastDrawTime = -10f;
+        private bool m_rider;
+        private bool m_bicycle;
+        private float m_riderMaxKmh = 240f;
 
         private static Dictionary<char, string[]> s_glyphs;
 
-        public ClusterLcdController(int w, int h)
+        public ClusterLcdController(int w, int h) : this(w, h, false, 240f, false) { }
+
+        public ClusterLcdController(int w, int h, bool rider, float maxKmh, bool bicycle)
         {
             m_w = w;
             m_h = h;
+            m_rider = rider;
+            m_bicycle = bicycle;
+            m_riderMaxKmh = Mathf.Max(10f, maxKmh);
             m_pixels = new Color32[w * h];
             m_bg = new Color32[w * h];
             EnsureGlyphs();
             BuildBackground();
             Texture = new Texture2D(w, h, TextureFormat.RGBA32, false);
-            Texture.name = "CityHorizonClusterLCD";
+            Texture.name = rider ? "CityHorizonRiderLCD" : "CityHorizonClusterLCD";
             Texture.wrapMode = TextureWrapMode.Clamp;
             Texture.filterMode = FilterMode.Bilinear;
             Texture.anisoLevel = 4;
-            Redraw(0, "D1", 0, 0f);
+            if (rider) Redraw(0, "", 0, 0f);
+            else Redraw(0, "D1", 0, 0f);
+        }
+
+        /// <summary>Re-targets the shared rider cluster when switching between scooter and trike.</summary>
+        public void SetRiderContext(float maxKmh, bool bicycle)
+        {
+            float kmh = Mathf.Max(10f, maxKmh);
+            if (Mathf.Abs(kmh - m_riderMaxKmh) > 0.5f || bicycle != m_bicycle)
+            {
+                m_riderMaxKmh = kmh;
+                m_bicycle = bicycle;
+                m_lastSpeed = -1;
+            }
         }
 
         public void Update(float speedKmh, float rpm, string gearText)
@@ -765,6 +835,13 @@ namespace CityHorizon
             m_lastDrawTime = Time.realtimeSinceStartup;
 
             Array.Copy(m_bg, m_pixels, m_bg.Length);
+            if (m_rider)
+            {
+                DrawRiderCluster(speed, minute, rpm);
+                Texture.SetPixels32(m_pixels);
+                Texture.Apply(false);
+                return;
+            }
 
             Color32 cyan = new Color32(126, 222, 250, 255);
             Color32 white = new Color32(237, 243, 246, 255);
@@ -818,6 +895,57 @@ namespace CityHorizon
 
             Texture.SetPixels32(m_pixels);
             Texture.Apply(false);
+        }
+
+        private void DrawRiderCluster(int speed, int minute, float rpm)
+        {
+            Color32 cyan = new Color32(126, 222, 250, 255);
+            Color32 white = new Color32(237, 243, 246, 255);
+            Color32 soft = new Color32(168, 190, 201, 255);
+            Color32 muted = new Color32(118, 142, 154, 255);
+            Color32 dim = new Color32(58, 82, 94, 255);
+            Color32 line = new Color32(42, 84, 98, 255);
+            Color32 track = new Color32(28, 46, 55, 255);
+
+            const int left = 24;
+            int right = m_w - 24;
+
+            // Header: brand + clock, same typographic language as the car cluster.
+            DrawText("CITY HORIZON", left, 18, 3, 1, new Color32(126, 158, 174, 255));
+            string clock = (minute / 60).ToString("00") + ":" + (minute % 60).ToString("00");
+            DrawTextRight(clock, right, 18, 3, 1, soft);
+            FillRect(left, 50, m_w - 48, 3, line);
+            FillRect(left, 50, 118, 3, cyan);
+
+            // Secondary line: rider-appropriate telemetry instead of a meaningless gear for a
+            // single-speed scooter/bicycle.
+            string teleLabel = m_bicycle ? "CADENCE" : "MOTOR";
+            int rpmInt = Mathf.Clamp(Mathf.RoundToInt(rpm), 0, 9999);
+            string teleValue = rpmInt.ToString("0000");
+            DrawText(teleLabel, left, 68, 3, 1, muted);
+            DrawTextRight(teleValue, right, 68, 3, 1, rpmInt > 0 ? cyan : dim);
+
+            // Large central speed readout.
+            string sp = speed.ToString("000");
+            int digits = speed >= 100 ? 3 : (speed >= 10 ? 2 : 1);
+            const int scale = 20;
+            int adv = (5 + 1) * scale;
+            int totalW = 3 * adv - scale;
+            int sx = (m_w - totalW) / 2;
+            const int sy = 112;
+            for (int i = 0; i < 3; i++)
+            {
+                bool active = i >= 3 - digits;
+                DrawGlyph(sp[i], sx + i * adv, sy, scale, 1, active ? white : dim);
+            }
+            DrawText("KM/H", left, 252, 3, 1, soft);
+
+            // Full-width speed bar scaled to this vehicle's real top speed.
+            float ratio = Mathf.Clamp01(speed / Mathf.Max(10f, m_riderMaxKmh));
+            FillRect(left, 296, m_w - 48, 10, track);
+            int fillW = Mathf.RoundToInt((m_w - 48) * ratio);
+            if (fillW > 0)
+                FillRect(left, 296, fillW, 10, ratio > 0.82f ? new Color32(229, 165, 75, 255) : cyan);
         }
 
         private void FillRect(int x, int y, int w, int h, Color32 c)

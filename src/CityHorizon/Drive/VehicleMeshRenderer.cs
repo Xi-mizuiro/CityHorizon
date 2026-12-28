@@ -73,10 +73,12 @@ namespace CityHorizon
                         m_rig = WheelRigBuilder.Split(m_mesh, vehicle.Spec, true);
                         if (m_rig != null)
                         {
-                            float restY = 0f;
-                            for (int i = 0; i < 4; i++)
+                            int wc = vehicle.WheelCount;
+                            float restY = float.MinValue;
+                            for (int i = 0; i < wc; i++)
                                 restY = Mathf.Max(restY, vehicle.Spec.WheelLocal[i].y);
-                            for (int i = 0; i < 4; i++)
+                            if (restY == float.MinValue) restY = 0f;
+                            for (int i = 0; i < wc; i++)
                                 m_wheelRestDy[i] = restY - vehicle.Spec.WheelLocal[i].y;
                         }
                     }
@@ -171,7 +173,8 @@ namespace CityHorizon
             if (m_rig != null)
             {
                 if (m_fadeBody == null && m_rig.Body != null) m_fadeBody = MakeFadeMesh(m_rig.Body);
-                for (int i = 0; i < 4; i++)
+                int wc = m_vehicle != null ? m_vehicle.WheelCount : 4;
+                for (int i = 0; i < wc; i++)
                     if (m_fadeWheels[i] == null && m_rig.Wheels[i] != null) m_fadeWheels[i] = MakeFadeMesh(m_rig.Wheels[i]);
             }
             else if (m_fadeWhole == null && m_mesh != null)
@@ -247,7 +250,8 @@ namespace CityHorizon
 
                 // Wheels: each wheel follows its own spring travel, rolls with road speed and the
                 // front axle follows the steering angle.
-                for (int i = 0; i < 4; i++)
+                int wc = m_vehicle != null ? m_vehicle.WheelCount : 4;
+                for (int i = 0; i < wc; i++)
                 {
                     if (!m_rig.HasWheel[i] || m_rig.Wheels[i] == null) continue;
                     float comp = m_vehicle != null ? m_vehicle.WheelCompression(i) : bodyY;

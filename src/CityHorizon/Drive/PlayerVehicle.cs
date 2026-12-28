@@ -98,11 +98,13 @@ namespace CityHorizon
         public float LateralAccelSmoothed;
         public float BodyOffsetY; // visual body rise from static sag (for camera/cockpit alignment)
 
+        public int WheelCount { get { return Spec != null ? Mathf.Clamp(Spec.WheelCount, 2, 4) : 4; } }
+
         /// <summary>Smoothed suspension travel of wheel i (metres, + = compressed / wheel up).</summary>
-        public float WheelCompression(int i) { return m_visComp[i]; }
+        public float WheelCompression(int i) { return (i >= 0 && i < WheelCount) ? m_visComp[i] : 0f; }
 
         /// <summary>Accumulated rolling angle of wheel i in radians.</summary>
-        public float WheelSpinAngle(int i) { return m_wheelSpin[i]; }
+        public float WheelSpinAngle(int i) { return (i >= 0 && i < WheelCount) ? m_wheelSpin[i] : 0f; }
 
         /// <summary>
         /// Tire-effect telemetry for wheel i after the last physics sub-step: whether the tire is
@@ -116,7 +118,7 @@ namespace CityHorizon
             normal = Vector3.up;
             slip = 0f;
             onRoad = true;
-            if (Spec == null || index < 0 || index >= 4) return false;
+            if (Spec == null || index < 0 || index >= WheelCount) return false;
             if (!m_wheelGrounded[index]) return false;
             onRoad = m_groundRoad[index];
             normal = m_groundNormal;
@@ -132,11 +134,15 @@ namespace CityHorizon
 
         // Longitudinal slip ratio currently carried by wheel i (relaxed tire state, signed:
         // positive = wheel spinning faster than the road along travel, negative = braking slip).
-        public float WheelSlipRatio(int i) { return (i >= 0 && i < 4) ? m_wheelKappa[i] : 0f; }
+        public float WheelSlipRatio(int i) { return (i >= 0 && i < WheelCount) ? m_wheelKappa[i] : 0f; }
         /// <summary>Actual angular velocity of wheel i (rad/s, + = rolling forward).</summary>
-        public float WheelOmega(int i) { return (i >= 0 && i < 4) ? m_wheelOmega[i] : 0f; }
+        public float WheelOmega(int i) { return (i >= 0 && i < WheelCount) ? m_wheelOmega[i] : 0f; }
 
         // Internal
+        private int m_frontCount = 2;
+        private int m_rearCount = 2;
+        private readonly int[] m_axleMate = new int[4] { -1, -1, -1, -1 };
+        private bool m_isTwoWheeler;
         private float[] m_groundY = new float[4];
         private bool[] m_groundRoad = new bool[4];
         private bool[] m_wheelGrounded = new bool[4];
@@ -221,6 +227,7 @@ namespace CityHorizon
         {
             Spec = spec;
             Settings = settings;
+            InitWheelLayout();
             Root = root;
             VisualChild = visualChild;
             SetRootPose(rootPosition, rotation);
@@ -248,6 +255,40 @@ namespace CityHorizon
                 m_wheelOmega[i] = 0f; m_wheelKappa[i] = 0f;
             }
             SyncVisual();
+        }
+
+        private void InitWheelLayout()
+        {
+            m_frontCount = 2;
+            m_rearCount = 2;
+            m_isTwoWheeler = false;
+            for (int i = 0; i < 4; i++) m_axleMate[i] = -1;
+            if (Spec == null) return;
+            int wc = WheelCount;
+            m_frontCount = 0;
+            m_rearCount = 0;
+            for (int i = 0; i < wc; i++)
+            {
+                if (Spec.IsFront[i]) m_frontCount++;
+                else m_rearCount++;
+            }
+            if (m_frontCount < 1) m_frontCount = 1;
+            if (m_rearCount < 1) m_rearCount = 1;
+            // Pair wheels that share an axle (used by the anti-roll bar). Two-wheelers have one
+            // wheel per axle and therefore no anti-roll bar; trikes only pair their two-wheel axle.
+            for (int i = 0; i < wc; i++)
+            {
+                for (int j = i + 1; j < wc; j++)
+                {
+                    if (Spec.IsFront[i] == Spec.IsFront[j])
+                    {
+                        m_axleMate[i] = j;
+                        m_axleMate[j] = i;
+                        break;
+                    }
+                }
+            }
+            m_isTwoWheeler = wc == 2;
         }
 
         public void SetRootPose(Vector3 rootPosition, Quaternion rotation)
@@ -475,7 +516,8 @@ namespace CityHorizon
             // Frame-rate smoothed wheel travel for the visual rig (raw per-substep compression can
             // carry sub-millimetre road-sampling jitter; a short low-pass keeps the animation silky).
             float compSmooth = 1f - Mathf.Exp(-frameDt * 28f);
-            for (int w = 0; w < 4; w++)
+            int visualWheels = WheelCount;
+            for (int w = 0; w < visualWheels; w++)
                 m_visComp[w] = Mathf.Lerp(m_visComp[w], m_wheelComp[w], compSmooth);
 
             // Hard floor safety: never let the root sink far below the sampled ground plane
@@ -543,7 +585,6 @@ namespace CityHorizon
         {
             float mass = Spec.Mass;
             float g = 9.81f;
-            Vector3 rootPos = Position;
             Vector3 up = Rot(Rotation, Vector3.up);
             Vector3 fwd = Rot(Rotation, Vector3.forward);
             Vector3 right = Rot(Rotation, Vector3.right);
@@ -569,12 +610,30 @@ namespace CityHorizon
             float maxSteerAngle = Spec.BaseMaxSteerRad * steerLockScale;
             float absFwd = Mathf.Abs(forwardSpeed);
             // Progressive speed-sensitive lock: nimble at city speeds, calm and composed on fast roads.
+            // Single-track and three-wheel vehicles need a much stronger speed term than a wide,
+            // low car: their lateral grip / rollover margin is far smaller, so letting 17 degrees
+            // of lock remain at 60 km/h produced 4 g cornering demands, body roll and wheel lift.
+            // These curves target roughly 0.5-0.8 g at the handlebar angle where the rider
+            // leans or the trike body rolls, keeping steering natural at low speed and stable
+            // at the top of each class's speed range.
             float speedTerm = 0.045f * absFwd + 0.0015f * absFwd * absFwd;
+            if (m_isTwoWheeler)
+                speedTerm = 0.30f * absFwd + 0.050f * absFwd * absFwd;
+            else if (Spec.WheelCount == 3)
+                speedTerm = 0.25f * absFwd + 0.045f * absFwd * absFwd;
             float speedAtt = 1f + Settings.SteeringSpeedFactor * speedTerm;
             float steerLimit = maxSteerAngle / Mathf.Max(0.35f, speedAtt);
             float steerTarget = steerInput * steerLimit * Settings.SteeringSensitivity;
             float hardMax = maxSteerAngle * 1.05f;
             steerTarget = Mathf.Clamp(steerTarget, -hardMax, hardMax);
+            if (Spec.WheelCount == 3 && Spec.MaxLatAccel > 0.1f && absFwd > 0.5f)
+            {
+                // Non-leaning trike: cap steady-state curvature so full lock at speed cannot ask for
+                // more lateral acceleration than its half-track / COM height can support.
+                float latCap = Mathf.Atan(Spec.MaxLatAccel * Mathf.Max(0.4f, Spec.WheelBase) / (absFwd * absFwd));
+                latCap = Mathf.Min(latCap, hardMax);
+                steerTarget = Mathf.Clamp(steerTarget, -latCap, latCap);
+            }
             float steerRate = Mathf.Lerp(5.6f, 1.9f, Mathf.Clamp01(absFwd / 32f));
             m_steerAngle = Mathf.MoveTowards(m_steerAngle, steerTarget, steerRate * h);
 
@@ -636,9 +695,10 @@ namespace CityHorizon
             // Driven-wheel speed drives gearbox / clutch RPM. Shift scheduling still follows
             // vehicle speed so wheelspin cannot cause a bogging upshift cascade.
             float drivenOmegaSum = 0f, drivenShareSum = 0f;
-            for (int i = 0; i < 4; i++)
+            int wc = WheelCount;
+            for (int i = 0; i < wc; i++)
             {
-                float share = Spec.IsFront[i] ? Spec.DriveBiasFront * 0.5f : (1f - Spec.DriveBiasFront) * 0.5f;
+                float share = Spec.IsFront[i] ? Spec.DriveBiasFront / m_frontCount : (1f - Spec.DriveBiasFront) / m_rearCount;
                 if (share <= 0.001f) continue;
                 drivenOmegaSum += m_wheelOmega[i] * share;
                 drivenShareSum += share;
@@ -706,7 +766,7 @@ namespace CityHorizon
             // ---------------- Aerodynamics ----------------
             float downforceN = Settings.Downforce * Spec.DownforceCoeff * aeroScale * v2;
             force += -up * downforceN;
-            float extraDownPerWheel = downforceN * 0.25f;
+            float extraDownPerWheel = downforceN / wc;
 
             if (speed > 1e-5f)
             {
@@ -724,7 +784,9 @@ namespace CityHorizon
             float springK = Spec.SpringK * Settings.SuspensionStiffness;
             float springC = Spec.SpringC * Settings.SuspensionDamping;
             float travel = Mathf.Max(0.05f, Spec.Travel);
-            float maxSpringF = mass * g * 0.80f; // per wheel hard ceiling: prevents catapult forces
+            // Per-wheel force ceiling. Four-wheelers keep the historical 0.80 mg cap; lighter
+            // multi-wheel layouts need a slightly larger cap because there are fewer contact springs.
+            float maxSpringF = mass * g * (wc == 4 ? 0.80f : (wc == 3 ? 1.00f : 1.15f));
             float arbK = springK * 0.45f;
             float muSurface = m_centerOnRoad ? 1.0f : 0.78f;
             Vector3 n = m_groundNormal;
@@ -741,17 +803,22 @@ namespace CityHorizon
             // bad sample can never turn into a multi-metre upward teleport.
             for (int pass = 0; pass < 2; pass++)
             {
-                rootPos = Position;
+                com = ComPosition;
                 float hardOver = 0f;
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < wc; i++)
                 {
                     Vector3 anchorLocal = new Vector3(Spec.WheelLocal[i].x, Spec.AnchorHeight, Spec.WheelLocal[i].z);
-                    Vector3 aw = rootPos + Rot(Rotation, anchorLocal);
+                    // Keep the suspension arm relative to the centre of mass (small local
+                    // numbers). Building it from world Position and subtracting ComPosition
+                    // quantises the left/right arms differently at large world coordinates
+                    // and injects a spurious yaw torque, which becomes a pull under lockup.
+                    Vector3 anchorRel = Rot(Rotation, anchorLocal - Spec.ComLocal);
+                    anchors[i] = anchorRel;
+                    Vector3 aw = com + anchorRel;
                     float gy = GroundPlaneY(aw.x, aw.z);
-                    anchors[i] = aw;
                     gyArr[i] = gy;
                     // Distance from anchor to the plane along the plane normal
-                    float heightAlongN = (aw.y - gy) * n.y;
+                    float heightAlongN = ((com.y - gy) + anchorRel.y) * n.y;
                     float springLen = heightAlongN - Spec.WheelRadius[i];
                     float comp = travel - springLen;
                     comps[i] = comp;
@@ -771,18 +838,18 @@ namespace CityHorizon
                     OmegaLocal.z *= 0.86f;
                 }
             }
-            rootPos = Position;
             com = ComPosition;
 
             int grounded = 0;
             float compSum = 0f;
             int compCount = 0;
+            bool wheelLocked = false;
 
             // Tire-effect telemetry is refreshed by each sub-step; the last sub-step of the frame
             // therefore leaves the current grounded/slip state for the renderer.
             for (int i = 0; i < 4; i++) { m_wheelGrounded[i] = false; m_wheelSlip[i] = 0f; }
 
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < wc; i++)
             {
                 bool front = Spec.IsFront[i];
                 float radius = Mathf.Max(0.12f, Spec.WheelRadius[i]);
@@ -792,7 +859,7 @@ namespace CityHorizon
                     if (ang > 6283.185f || ang < -6283.185f) ang = ang % 6.2831853f;
                     m_wheelSpin[i] = ang;
                 }
-                Vector3 anchorWorld = anchors[i];
+                Vector3 anchorRel = anchors[i];
                 float comp = comps[i];
                 m_wheelComp[i] = Mathf.Clamp(comp, -0.1f, travel);
 
@@ -811,16 +878,16 @@ namespace CityHorizon
                 compCount++;
 
                 // Spring-damper force along the contact normal
-                Vector3 anchorVel = Velocity + Vector3.Cross(OmegaWorld, anchorWorld - com);
+                Vector3 anchorVel = Velocity + Vector3.Cross(OmegaWorld, anchorRel);
                 float compRate = -Vector3.Dot(anchorVel, n);
                 compRate = Mathf.Clamp(compRate, -6f, 6f);
 
-                // Anti-roll bar: adds stiffness to the compressed side, resisting body roll without stiffening ride
+                // Anti-roll bar: only across a real wheel pair sharing an axle. Two-wheelers have no
+                // pair (mate = -1); a trike pairs just its two-wheel axle (e.g. the twin rear tyres).
                 float arb = 0f;
-                if (i == 0 && comps[1] > 0f) arb = arbK * (comps[0] - comps[1]);
-                else if (i == 1 && comps[0] > 0f) arb = arbK * (comps[1] - comps[0]);
-                else if (i == 2 && comps[3] > 0f) arb = arbK * (comps[2] - comps[3]);
-                else if (i == 3 && comps[2] > 0f) arb = arbK * (comps[3] - comps[2]);
+                int mate = m_axleMate[i];
+                if (mate >= 0 && mate < wc && comps[mate] > 0f)
+                    arb = arbK * (comps[i] - comps[mate]);
 
                 float cUse = Mathf.Min(comp, travel);
                 float Fspring = springK * cUse + springC * compRate + arb;
@@ -834,11 +901,11 @@ namespace CityHorizon
                 if (Fspring > maxSpringF) Fspring = maxSpringF;
 
                 float springLen = travel - cUse;
-                Vector3 contactPoint = anchorWorld - n * (springLen + radius);
+                Vector3 contactRel = anchorRel - n * (springLen + radius);
 
                 Vector3 Fs = n * Fspring;
                 force += Fs;
-                torque += Vector3.Cross(contactPoint - com, Fs);
+                torque += Vector3.Cross(contactRel, Fs);
                 grounded++;
 
                 float Fz = Fspring + extraDownPerWheel;
@@ -868,7 +935,7 @@ namespace CityHorizon
                 Vector3 wheelFwd = fp * cs + rp * sn;
                 Vector3 wheelRight = rp * cs - fp * sn;
 
-                Vector3 vPoint = Velocity + Vector3.Cross(OmegaWorld, contactPoint - com);
+                Vector3 vPoint = Velocity + Vector3.Cross(OmegaWorld, contactRel);
                 float vLong = Vector3.Dot(vPoint, wheelFwd);
                 float vLat = Vector3.Dot(vPoint, wheelRight);
 
@@ -907,7 +974,9 @@ namespace CityHorizon
                 TireSlipForces(kappa, alpha, kappaPeak, peak, FzCap, out fx0, out fy0, out dfxdk);
 
                 // ---- Wheel torques ----
-                float driveShare = front ? Spec.DriveBiasFront * 0.5f : (1f - Spec.DriveBiasFront) * 0.5f;
+                // Axle bias is shared evenly across the wheels actually on that axle: a trike's
+                // single steering wheel receives the whole front share, not half of it.
+                float driveShare = front ? Spec.DriveBiasFront / m_frontCount : (1f - Spec.DriveBiasFront) / m_rearCount;
                 float wheelDriveTorque = axleDriveTorque * driveShare;
 
                 // Traction control: trim drive torque when a driven wheel spins faster than the road.
@@ -922,7 +991,7 @@ namespace CityHorizon
 
                 // Service brake torque. Grip is no longer baked in here: the tire model itself
                 // limits how much brake torque the road can accept, which is what allows lockup.
-                float brakeShare = front ? Spec.BrakeBiasFront * 0.5f : (1f - Spec.BrakeBiasFront) * 0.5f;
+                float brakeShare = front ? Spec.BrakeBiasFront / m_frontCount : (1f - Spec.BrakeBiasFront) / m_rearCount;
                 float serviceBrakeTorque = brakePedal * Spec.BaseBrakeDecel * mass * brakeShare * radius;
                 if (Settings.AbsStrength > 0.01f && brakePedal > 0.02f && Mathf.Abs(vLong) > 1.0f)
                 {
@@ -1007,10 +1076,12 @@ namespace CityHorizon
 
                 m_wheelOmega[i] = Mathf.Clamp(omegaFinal, -400f, 400f);
                 m_wheelKappa[i] = kappaNew;
+                if (Mathf.Abs(kappaNew) > 0.75f && Mathf.Abs(omegaFinal) < 1.0f && speed > 2.5f)
+                    wheelLocked = true;
 
                 Vector3 Ft = wheelFwd * fxNew + wheelRight * fyNew;
                 force += Ft;
-                torque += Vector3.Cross(contactPoint - com, Ft);
+                torque += Vector3.Cross(contactRel, Ft);
             }
 
             GroundedCount = grounded;
@@ -1038,6 +1109,22 @@ namespace CityHorizon
                 torque += -Vector3.up * (err * Spec.InertiaY * escGain);
             }
 
+            // Two-/three-wheelers have a single steering axle and very little yaw inertia.
+// Under braking the rear tyre unloads (and under handbrake it locks), leaving the
+// front tyre to dominate lateral grip; straight-line yaw then becomes unstable and
+// a tiny road crown or lockup perturbation grows into a one-sided spin. A real rider
+// damps this with tiny handlebar corrections. Apply extra yaw damping only while
+// braking or a wheel is locked and the rider is not steering, so deliberate
+// handbrake turns stay responsive.
+if (Spec.IsRiderVehicle && (wheelLocked || brakePedal > 0.05f) && grounded >= 1
+    && Mathf.Abs(forwardSpeed) > 2.5f
+    && Mathf.Abs(steerInput) < 0.05f && Mathf.Abs(m_steerAngle) < 0.05f
+    && Settings.EscStrength > 0.001f)
+{
+    float yawRate = Vector3.Dot(OmegaWorld, Vector3.up);
+    torque += -Vector3.up * (yawRate * Spec.InertiaY * Settings.EscStrength * 60f);
+}
+
             // ---------------- Integrate ----------------
             Velocity += force * (Spec.InvMass * h);
 
@@ -1064,6 +1151,38 @@ namespace CityHorizon
             OmegaLocal.y *= Mathf.Clamp01(1f - 0.35f * h);
             float om = OmegaLocal.magnitude;
             if (om > 12f) OmegaLocal *= 12f / om;
+
+            // ---------------- Two-wheeler balance / cornering lean ----------------
+            // A single-track vehicle has no roll stiffness of its own and would fall as soon as
+            // the first sub-step integrates. Keep the rider's balance as an explicit lean law:
+            // for a given forward speed and handlebar angle the steady-state lean is
+            // atan(v^2 * tan(delta) / (g * wheelbase)), applied relative to the sampled road
+            // plane so slopes still align naturally. The PD rate tracks that target smoothly;
+            // at standstill the target is upright and steering alone does not tip the bike over.
+            if (m_isTwoWheeler && grounded > 0 && Spec.MaxLeanRad > 0.001f)
+            {
+                Vector3 upCur = Rot(Rotation, Vector3.up);
+                Vector3 fwdCur = Rot(Rotation, Vector3.forward);
+                Vector3 fProj = Vector3.ProjectOnPlane(fwdCur, n);
+                if (fProj.sqrMagnitude < 1e-4f) fProj = Vector3.ProjectOnPlane(fwd, n);
+                if (fProj.sqrMagnitude > 1e-4f)
+                {
+                    fProj.Normalize();
+                    Vector3 rGround = Vector3.Cross(n, fProj);
+                    if (rGround.sqrMagnitude > 1e-4f)
+                    {
+                        rGround.Normalize();
+                        float rollRight = Mathf.Asin(Mathf.Clamp(Vector3.Dot(upCur, rGround), -0.95f, 0.95f));
+                        float aLat = forwardSpeed * forwardSpeed * Mathf.Tan(m_steerAngle) / Mathf.Max(0.6f, Spec.WheelBase);
+                        float targetRight = Mathf.Clamp(Mathf.Atan2(aLat, g), -Spec.MaxLeanRad, Spec.MaxLeanRad);
+                        float err = targetRight - rollRight;
+                        // Unity +Z local roll tilts the top to the left; negative Z leans right.
+                        float desiredOmegaZ = -err * 8.5f;
+                        float assistBlend = 1f - Mathf.Exp(-h * 16f);
+                        OmegaLocal.z = Mathf.Lerp(OmegaLocal.z, Mathf.Clamp(desiredOmegaZ, -4.5f, 4.5f), assistBlend);
+                    }
+                }
+            }
 
             ComPosition += Velocity * h;
 

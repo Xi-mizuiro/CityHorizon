@@ -709,10 +709,12 @@ namespace CityHorizon
             float[] py = s_gpy;
             bool[] onRoad = s_gOnRoad;
             char[] src = s_gSrc;
-            for (int i = 0; i < 4; i++) v.GetWheelXZ(i, out px[i], out pz[i]);
+            int wc = v.WheelCount;
+            for (int i = 0; i < wc; i++) v.GetWheelXZ(i, out px[i], out pz[i]);
             px[4] = cx;
             pz[4] = cz;
             for (int i = 0; i < 5; i++) src[i] = '?';
+            for (int i = wc; i < 4; i++) { py[i] = float.NaN; onRoad[i] = false; }
 
             // Center sample first: identifies the surface the car is actually on.
             float now = Time.realtimeSinceStartup;
@@ -757,6 +759,13 @@ namespace CityHorizon
 
             for (int i = 0; i < 5; i++)
             {
+                if (i != 4 && i >= wc)
+                {
+                    py[i] = float.NaN;
+                    onRoad[i] = false;
+                    src[i] = '-';
+                    continue;
+                }
                 float y = refY;
                 bool road = false;
                 char s = '?';
@@ -850,12 +859,13 @@ namespace CityHorizon
             bool[] use = s_gUse;
             use[4] = false;
             int wheelCount = 0;
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < wc; i++)
             {
                 bool good = !float.IsNaN(py[i]) && !float.IsInfinity(py[i]);
                 use[i] = good;
                 if (good) wheelCount++;
             }
+            for (int i = wc; i < 4; i++) use[i] = false;
             bool centerOk = !float.IsNaN(py[4]) && !float.IsInfinity(py[4]);
             if (wheelCount == 0)
             {
@@ -868,47 +878,70 @@ namespace CityHorizon
                 use[4] = true;
             }
 
-            float baseY = center.onRoad ? center.y : MedianOfValidWheels(py, refY);
+            float baseY = center.onRoad ? center.y : MedianOfValidWheels(py, refY, wc);
             float planeCenterY = baseY, slopeX = 0f, slopeZ = 0f;
-            for (int iter = 0; iter < 3; iter++)
+            if (wc == 2 && use[0] && use[1])
             {
-                FitGroundPlane(px, pz, py, use, cx, cz, baseY, out planeCenterY, out slopeX, out slopeZ);
-                int fitCnt = 0;
-                for (int i = 0; i < 5; i++) if (use[i]) fitCnt++;
-                if (fitCnt <= 3) break; // 3 points define the plane exactly
-                int worst = -1;
-                float worstRes = 0f;
-                for (int i = 0; i < 4; i++)
+                // A two-wheeler's front/rear contact points are collinear along the bike.
+                // Adding the centre sample to fit a full 3D plane is ill-conditioned: even a
+                // tiny body roll shifts the axle line sideways, and road-height noise then
+                // becomes a large fake cross slope that destabilises straight-line braking.
+                // Fit the longitudinal gradient along the wheel line only and keep the
+                // cross-bike slope level.
+                float dx = px[1] - px[0], dz = pz[1] - pz[0];
+                float lenSq = dx * dx + dz * dz;
+                if (lenSq > 1e-4f)
                 {
-                    if (!use[i]) continue;
-                    float pred = planeCenterY + slopeX * (px[i] - cx) + slopeZ * (pz[i] - cz);
-                    float res = Mathf.Abs(py[i] - pred);
-                    if (res > worstRes) { worstRes = res; worst = i; }
+                    float len = Mathf.Sqrt(lenSq);
+                    float grad = Mathf.Clamp((py[1] - py[0]) / len, -1.25f, 1.25f);
+                    slopeX = grad * (dx / len);
+                    slopeZ = grad * (dz / len);
+                    planeCenterY = py[0] + slopeX * (cx - px[0]) + slopeZ * (cz - pz[0]);
                 }
-                if (worst >= 0 && worstRes > 0.45f)
+            }
+            else
+            {
+                for (int iter = 0; iter < 3; iter++)
                 {
-                    use[worst] = false;
-                    if (!use[4] && centerOk)
+                    FitGroundPlane(px, pz, py, use, cx, cz, baseY, out planeCenterY, out slopeX, out slopeZ);
+                    int fitCnt = 0;
+                    for (int i = 0; i < 5; i++) if (use[i]) fitCnt++;
+                    if (fitCnt <= 3) break; // 3 points define the plane exactly
+                    int worst = -1;
+                    float worstRes = 0f;
+                    for (int i = 0; i < wc; i++)
                     {
-                        int remain = 0;
-                        for (int i = 0; i < 4; i++) if (use[i]) remain++;
-                        if (remain < 3) use[4] = true;
+                        if (!use[i]) continue;
+                        float pred = planeCenterY + slopeX * (px[i] - cx) + slopeZ * (pz[i] - cz);
+                        float res = Mathf.Abs(py[i] - pred);
+                        if (res > worstRes) { worstRes = res; worst = i; }
                     }
+                    if (worst >= 0 && worstRes > 0.45f)
+                    {
+                        use[worst] = false;
+                        if (!use[4] && centerOk)
+                        {
+                            int remain = 0;
+                            for (int i = 0; i < wc; i++) if (use[i]) remain++;
+                            if (remain < 3) use[4] = true;
+                        }
+                    }
+                    else break;
                 }
-                else break;
             }
 
             info.SetPlane(cx, planeCenterY, cz, slopeX, slopeZ);
             info.CenterY = planeCenterY;
             int roadCount = 0;
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < wc; i++)
                 if (onRoad[i]) roadCount++;
-            info.CenterOnRoad = onRoad[4] || anchorSeg != 0 || roadCount >= 3;
-            for (int i = 0; i < 4; i++)
+            info.CenterOnRoad = onRoad[4] || anchorSeg != 0 || roadCount >= Mathf.Min(3, wc);
+            for (int i = 0; i < wc; i++)
             {
                 info.WheelY[i] = info.PlanePoint.y + slopeX * (px[i] - cx) + slopeZ * (pz[i] - cz);
                 info.WheelOnRoad[i] = onRoad[i];
             }
+            for (int i = wc; i < 4; i++) { info.WheelY[i] = info.PlanePoint.y; info.WheelOnRoad[i] = false; }
 
             }
 
@@ -928,11 +961,11 @@ namespace CityHorizon
             s_lastRoadZ = 0f;
         }
 
-        private static float MedianOfValidWheels(float[] py, float fallback)
+        private static float MedianOfValidWheels(float[] py, float fallback, int wc)
         {
             float[] s = s_gMedian;
             int n = 0;
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < wc; i++)
             {
                 float v = py[i];
                 if (!float.IsNaN(v) && !float.IsInfinity(v)) s[n++] = v;
