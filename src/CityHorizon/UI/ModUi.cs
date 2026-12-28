@@ -45,6 +45,7 @@ namespace CityHorizon
         public Action OnDefaultsReset;
 
         private string m_search = "";
+        private const int FilterRider = -2; // garage filter grouping TwoWheeler + Trike under "骑行"
         private int m_classFilter = -1;
         private Vector2 m_garageScroll;
         private Vector2 m_settingsScroll;
@@ -2169,7 +2170,11 @@ namespace CityHorizon
         private bool PassesFilter(VehicleEntry e)
         {
             if (e == null || e.Info == null) return false;
-            if (m_classFilter >= 0 && (int)e.Class != m_classFilter) return false;
+            if (m_classFilter == FilterRider)
+            {
+                if (e.Class != VehicleClass.TwoWheeler && e.Class != VehicleClass.Trike) return false;
+            }
+            else if (m_classFilter >= 0 && (int)e.Class != m_classFilter) return false;
             if (!string.IsNullOrEmpty(m_search))
             {
                 string q = m_search.Trim();
@@ -2191,8 +2196,8 @@ namespace CityHorizon
                 case VehicleClass.Van: return new Color(0.439f, 0.682f, 0.533f, 1f);     // #70AE88
                 case VehicleClass.Bus: return new Color(0.827f, 0.651f, 0.353f, 1f);     // #D3A65A
                 case VehicleClass.Truck: return new Color(0.776f, 0.502f, 0.408f, 1f);   // #C68068
-                case VehicleClass.TwoWheeler: return new Color(0.353f, 0.776f, 0.820f, 1f); // #5AC6D1
-                case VehicleClass.Trike: return new Color(0.616f, 0.757f, 0.420f, 1f);   // #9DC16B
+                case VehicleClass.TwoWheeler:
+                case VehicleClass.Trike: return new Color(0.353f, 0.776f, 0.820f, 1f); // #5AC6D1 (骑行)
                 case VehicleClass.Rail: return new Color(0.482f, 0.631f, 0.784f, 1f);    // #7BA1C8
                 default: return new Color(0.608f, 0.667f, 0.714f, 1f);
             }
@@ -2246,10 +2251,10 @@ namespace CityHorizon
             string[] names = {
                 I18n.T("全部", "All"), I18n.T("轿车", "Car"), I18n.T("厢式", "Van"),
                 I18n.T("公交", "Bus"), I18n.T("货车", "Truck"),
-                I18n.T("两轮", "2-Wheel"), I18n.T("三轮", "Trike"), I18n.T("轨道", "Rail"),
+                I18n.T("骑行", "2/3-Wheel"), I18n.T("轨道", "Rail"),
                 I18n.T("其他", "Other")
             };
-            int[] classes = { -1, 0, 1, 2, 3, 5, 6, 7, 4 };
+            int[] classes = { -1, 0, 1, 2, 3, FilterRider, 7, 4 };
             int activeTab = 0;
             for (int i = 0; i < classes.Length; i++) if (m_classFilter == classes[i]) { activeTab = i; break; }
             int chosenTab = TextTabs(ix0, tabsY, iw, names, activeTab, m_garageTabAnim);

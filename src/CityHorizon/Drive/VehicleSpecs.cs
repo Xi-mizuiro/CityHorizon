@@ -914,8 +914,8 @@ namespace CityHorizon
                 case VehicleClass.Van: return I18n.T("厢式/轻型", "Van");
                 case VehicleClass.Bus: return I18n.T("公交/大巴", "Bus");
                 case VehicleClass.Truck: return I18n.T("货车/卡车", "Truck");
-                case VehicleClass.TwoWheeler: return I18n.T("两轮车", "Two-wheeler");
-                case VehicleClass.Trike: return I18n.T("三轮车", "Trike");
+                case VehicleClass.TwoWheeler:
+                case VehicleClass.Trike: return I18n.T("骑行", "2/3-Wheel");
                 case VehicleClass.Rail: return I18n.T("轨道", "Rail");
                 default: return I18n.T("其他", "Other");
             }

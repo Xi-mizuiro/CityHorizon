@@ -33,6 +33,7 @@ namespace CityHorizon
             try
             {
                 VanillaKeyGuard.Shutdown();
+                ThirdPartyKeyGuard.Shutdown();
                 if (s_root != null)
                 {
                     UnityEngine.Object.Destroy(s_root);
@@ -243,6 +244,7 @@ namespace CityHorizon
                     if (active)
                     {
                         VanillaKeyGuard.SuppressFrame();
+                        ThirdPartyKeyGuard.Acquire();
                         m_shieldHeld = true;
                     }
                     else if (m_shieldHeld)
@@ -252,6 +254,7 @@ namespace CityHorizon
                     else
                     {
                         VanillaKeyGuard.Restore();
+                        ThirdPartyKeyGuard.Release();
                     }
                 }
                 catch { }
@@ -1028,6 +1031,7 @@ namespace CityHorizon
             try
             {
                 VanillaKeyGuard.Restore();
+                ThirdPartyKeyGuard.Release();
                 try { m_placer.Dispose(); } catch { }
                 if (m_driving)
                 {

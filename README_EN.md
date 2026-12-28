@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.12.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.12.1%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -22,14 +22,14 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 ## ✨ The 30-second tour
 
 - 🚗 **Real first-person driving**: custom multi-wheel physics at ~240 Hz sub-steps — independent suspension, two-wheeler lean and trike stability, tire grip and slip, automatic D/R gearbox, handbrake, ABS/TC/ESC. Drift if you like, leave the lane whenever you want, and leave fading tire marks with a light puff of tire smoke while drifting or handbraking.
-- 🚲 **Two- and three-wheelers**: the vanilla Scooter (2-wheel) and Personal Electric Transport Ride (3-wheel) join the garage with a dedicated rider camera, 2-wheel/trike filters and Chinese names; single-track physics leans into corners and straight braking or lock-up stays composed.
+- 🚲 **Two- and three-wheelers**: the vanilla Scooter (2-wheel) and Personal Electric Transport Ride (3-wheel) join the garage with a dedicated rider camera, a unified 2/3-Wheel (riding) filter and Chinese names; single-track physics leans into corners and straight braking or lock-up stays composed.
 - 🚆 **Rail vehicles**: a dedicated Rail filter in the `F9` garage adds the 11 loaded rail vehicles — metro trains (Metro plus 01–04, with long/short variants), the intercity train, cargo trains (including 02) and the classic train; full consists follow real tracks, pick their way through switches and snap to the matching track centreline with a whole-consist preview.
 - 🪑 **Hand-built first-person cockpit**: dual analogue gauges, a frameless centre digital display, a unified black-glass centre panel and rear-view mirror, wrapped around a modern three-spoke wheel. Needles carry critically damped inertia so the tach sweeps smoothly on shifts instead of snapping, and the cabin scales to fit each vehicle. Buses, trucks and rail stock get a separate simplified cab.
 - 🪄 **Summon your ride with the mouse**: pick a vanilla four-wheeler, one of the two/three-wheelers or a rail vehicle in the `F9` garage; a translucent preview and heading arrow follow the cursor. Roads snap to lane centres (rail stock snaps to the centreline of its matching track), terrain drops exactly under the pointer, water and buildings turn red and refuse placement.
 - 🗺️ **City map & navigation**: press `N` for a live dark basemap of your city, click any road to set a destination, and let lane-aware A* routing guide you; auto-reroutes when you leave the route, with a rounded-square minimap along for the ride.
 - 🛣️ **3D road guide**: a soft sky-blue light ribbon runs down the centre of your driving lane with flowing chevrons pointing to the destination; it shifts to amber as a turn approaches, and a gentle pulsing halo marks the arrival point. Toggle it on its own and tune its length and brightness in `F10` → Navigation & Map.
 - 🎥 **Ten camera views**: Cockpit, Hood, Bumper, Chase, Roof, Close Chase, Drone, Side, Wheel and Orbit. Ground clamping and boom sweeps keep the camera out of terrain, driving under overpasses never lifts it by mistake, and street lights stay stable at night.
-- ⌨️ **Everything rebindable**: `WASD`, handbrake, views and `N` can all be rebound on `F10` → Keys, with conflict detection and one-click defaults. Keys shared with the base game (`Space`, `Esc`, …) are taken over while driving and handed back on exit.
+- ⌨️ **Everything rebindable**: `WASD`, handbrake, views and `N` can all be rebound on `F10` → Keys, with conflict detection and one-click defaults. Keys shared with the base game (`Space`, `Esc`, …) are taken over while driving, and Cinematic Camera Extended's UI hotkey (`C`) is temporarily suspended while driving; both are handed back on exit.
 - 🎨 **Vanilla-flavoured interface**: the `F9` garage, six-page `F10` settings panel and driving HUD are all redesigned — charcoal-blue translucent panels with vanilla steel-blue accents, available in Chinese and English. While idle, a draggable round entry button matching the native mod buttons sits in the right-hand Esc column (turns white with a dark glyph on hover), with an option to fold it into the Unified UI panel; speed and gear readouts roll per digit with smooth vertical slide/fade transitions, toggleable separately in `F10` → Camera → HUD Motion.
 
 ## 🚀 Quick start
@@ -46,7 +46,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 2. `W`/`S` throttle and brake, `A`/`D` steer; `C` or the numpad switches views; `Esc` gets out.
 3. Press `N` and click any road to set a destination — the turn card and minimap guide you there.
 
-> Not on Steam Workshop yet — install manually. Supports vanilla single-body road vehicles plus 11 rail vehicles (metro trains, intercity train, cargo trains and the classic train); articulated road vehicles, ships and planes are not supported yet. Coexists with FPSCamera; if you use IOperateIt or similar mods, turn off their driving feature first.
+> Not on Steam Workshop yet — install manually. Supports vanilla single-body road vehicles plus 11 rail vehicles (metro trains, intercity train, cargo trains and the classic train); articulated road vehicles, ships and planes are not supported yet. Coexists with FPSCamera and Cinematic Camera Extended (`C` no longer opens its UI while driving); if you use IOperateIt or similar mods, turn off their driving feature first.
 
 ## 🎮 Controls
 
@@ -91,7 +91,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 <details>
 <summary><b>🪄 Summon your own ride (mouse-picked spawn)</b></summary>
 
-- The `F9` garage lists vanilla four-wheel road vehicles (sedans, sports cars, SUVs, vans, buses, trucks, ambulances, police cars and more), two/three-wheelers (Scooter and Personal Electric Transport Ride) and rail stock (metro trains 01–04 with long/short variants, the intercity train, cargo trains including 02, and the classic train — 11 vehicles), with Chinese names, class badges and filters.
+- The `F9` garage lists vanilla four-wheel road vehicles (sedans, sports cars, SUVs, vans, buses, trucks, ambulances, police cars and more), two/three-wheelers (Scooter and Personal Electric Transport Ride) and rail stock (metro trains 01–04 with long/short variants, the intercity train, cargo trains including 02, and the classic train — 11 vehicles), with Chinese names, class badges and filters (two- and three-wheelers are grouped under 2/3-Wheel).
 - Click **Place**: a translucent preview plus heading arrow follows the cursor. Pointing at a road snaps to the driving-lane centre and aligns with the lane; pointing at terrain drops exactly on that ground point; water at any depth (shallow water, lakes/rivers above sea level, sampled over the whole footprint) and buildings turn red and refuse confirmation.
 - `Q`/`E` rotate the heading (without rotating the vanilla camera), LMB confirms, `Esc` or right-click cancels; scroll/pan/rotate still work.
 - Your car is never registered in the vanilla `VehicleManager`, takes no AI traffic slot and is never dispatched by the game.
@@ -156,7 +156,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 
 - **What does `F7` do?** It still opens the vanilla Debug Output window. Mod defaults avoid `F1` / `F5` / `F7` / `F12`.
 - **Can `Esc` close several layers at once?** No: cancel rebind → close the current panel or map → exit driving, one layer per press. While the map is open, `Esc` closes only the map.
-- **Does it conflict with FPSCamera / IOperateIt?** FPSCamera coexists; exiting fully restores the vanilla camera, FOV, shadows and UI. Disable the driving feature of IOperateIt and similar mods first.
+- **Does it conflict with FPSCamera / Cinematic Camera Extended / IOperateIt?** FPSCamera coexists; exiting fully restores the vanilla camera, FOV, shadows and UI. Cinematic Camera Extended's UI hotkey (default `C`) is temporarily suspended while driving and restored on exit. Disable the driving feature of IOperateIt and similar mods first.
 - **Why isn't it on Steam Workshop?** Not uploaded yet — install manually as above.
 - **Does the mouse wheel leak to the camera when a panel or the map is open?** No; it only scrolls the panel, and inside the map it only zooms the map.
 - **Known limitations**: passenger cars share the same hand-built, detailed cockpit (dual analogue gauges, centre digital display, centre screen and rear-view mirror), scaled to fit body size, while buses, trucks and rail stock use a simplified cab; rail vehicles stay on their rails and do not support road navigation; collision blocks but never pushes; steering-wheel peripherals are not supported; articulated road vehicles, ships and planes are not supported yet.
