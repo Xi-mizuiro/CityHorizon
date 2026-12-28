@@ -407,6 +407,7 @@ namespace CityHorizon
             // Switching from another panel: run its close hooks (settings save, cursor state).
             if (SettingsOpen) CloseSettings();
             if (GarageOpen) CloseGarage();
+            CancelPanelSwap();
             MapOpen = true;
             m_mapFullscreen = false;
             m_mapFsPressed = false;

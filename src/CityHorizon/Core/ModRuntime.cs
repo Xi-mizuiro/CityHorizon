@@ -347,17 +347,17 @@ namespace CityHorizon
 
                 if (!m_driving)
                 {
-                    if (!searchBlocked && inp.ToggleMap)
+                    if (!searchBlocked && !m_ui.PanelSwapping && inp.ToggleMap)
                     {
                         if (m_ui.MapOpen) m_ui.CloseMap();
                         else OpenMapPanel();
                     }
-                    else if (!searchBlocked && inp.ToggleGarage)
+                    else if (!searchBlocked && !m_ui.PanelSwapping && inp.ToggleGarage)
                     {
                         if (m_ui.GarageOpen) m_ui.CloseGarage();
                         else { m_ui.OpenGarage(); }
                     }
-                    else if (!searchBlocked && inp.ToggleSettings)
+                    else if (!searchBlocked && !m_ui.PanelSwapping && inp.ToggleSettings)
                     {
                         if (m_ui.SettingsOpen) { m_ui.CloseSettings(); S.Save(); }
                         else { m_ui.OpenSettings(); }
@@ -368,17 +368,17 @@ namespace CityHorizon
                 }
 
                 // ---- Driving ----
-                if (!searchBlocked && inp.ToggleMap)
+                if (!searchBlocked && !m_ui.PanelSwapping && inp.ToggleMap)
                 {
                     if (m_ui.MapOpen) m_ui.CloseMap();
                     else OpenMapPanel();
                 }
-                else if (!searchBlocked && inp.ToggleSettings)
+                else if (!searchBlocked && !m_ui.PanelSwapping && inp.ToggleSettings)
                 {
                     if (m_ui.SettingsOpen) { m_ui.CloseSettings(); S.Save(); }
                     else { m_ui.OpenSettings(); }
                 }
-                else if (!searchBlocked && inp.ToggleGarage)
+                else if (!searchBlocked && !m_ui.PanelSwapping && inp.ToggleGarage)
                 {
                     if (m_ui.GarageOpen) m_ui.CloseGarage();
                     else m_ui.OpenGarage();

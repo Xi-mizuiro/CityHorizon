@@ -76,6 +76,9 @@ namespace CityHorizon
         /// <summary>True while a slider value text field is being edited.</summary>
         public bool EditingNumber { get { return m_sliderEditKey.Length > 0; } }
 
+        /// <summary>True during the short Garage &lt;-&gt; Settings page transition (input is held).</summary>
+        public bool PanelSwapping { get { return m_swapActive && (GarageOpen || SettingsOpen); } }
+
         /// <summary>Cancels an active slider number edit and restores its previous value (Esc layer).</summary>
         public bool CancelNumberEdit()
         {
@@ -113,6 +116,27 @@ namespace CityHorizon
         private const float AnimPanelTau = 0.075f;
         private const float AnimToggleTau = 0.055f;
         private const float AnimPlaceTau = 0.09f;
+        private const float AnimFieldTau = 0.065f;
+
+        // Garage <-> Settings page swap: shared window shell, outgoing page exits
+        // downward while the incoming page settles in from above.
+        private const int PanelKindGarage = 1;
+        private const int PanelKindSettings = 2;
+        private const float PanelMaxWidth = 920f;
+        private const float PanelGarageHeight = 740f;
+        private const float PanelSettingsHeight = 760f;
+        private const float PanelSwapDuration = 0.20f;
+        private const float PanelSwapShift = 8f;
+        private const float PanelSwapOutEnd = 0.42f;
+        private const float PanelSwapInStart = 0.34f;
+        private bool m_swapActive;
+        private int m_swapFrom;
+        private int m_swapTo;
+        private float m_swapStart;
+        private bool m_pageDrawOnly;
+        private bool m_pageFrameOverride;
+        private Rect m_pageFrame;
+        private float m_pageAlpha = 1f;
 
         /// <summary>True while the settings panel waits for a new key press.</summary>
         public bool CapturingKey { get { return m_captureAction >= 0; } }
@@ -169,14 +193,14 @@ namespace CityHorizon
         // Controls
         private GUIStyle m_btn, m_btnSmall, m_btnAccent, m_btnAccentSmall, m_btnClose, m_btnDanger;
         private GUIStyle m_btnGhost, m_btnText, m_btnKey, m_btnKeyCapture, m_btnGhostHit, m_btnLabel;
-        private GUIStyle m_searchField, m_toggleLabel;
+        private GUIStyle m_searchField, m_toggleLabel, m_sliderFieldFrame;
         private Texture2D m_texSliderKnob;
 
         // Text
         private GUIStyle m_brand, m_stripBrand, m_title, m_subtitle, m_section, m_tab, m_tabActive, m_ver;
         private Color m_tabColor, m_tabActiveColor;
         private GUIStyle m_lbl, m_lblDim, m_lblSmall, m_lblTiny, m_center, m_centerTiny;
-        private GUIStyle m_rowName, m_rowNameSel, m_rowSub, m_valueText;
+        private GUIStyle m_rowName, m_rowNameSel, m_rowSub, m_valueText, m_valueUnit;
         private GUIStyle m_hint, m_hintWrap, m_noteWrap, m_noteSmall;
         private GUIStyle m_speed, m_speedDigit, m_unit, m_gearLabel, m_gear, m_gearDigit, m_gearPrefix, m_rpmText, m_statusTxt, m_toastStyle;
         private GUIStyle m_searchPlaceholder, m_placeTitle, m_placeStatus, m_placeYaw, m_stripHint, m_sliderField;
@@ -196,6 +220,7 @@ namespace CityHorizon
 
         public void CloseAll()
         {
+            CancelPanelSwap();
             GarageOpen = false;
             SettingsOpen = false;
             MapOpen = false;
@@ -223,30 +248,71 @@ namespace CityHorizon
             try { GUIUtility.keyboardControl = 0; } catch { }
         }
 
+        private void CancelPanelSwap()
+        {
+            m_swapActive = false;
+            m_swapFrom = 0;
+            m_swapTo = 0;
+        }
+
+        private void StartPanelSwap(int from, int to)
+        {
+            if (!m_animEnabled || from == 0 || to == 0 || from == to)
+            {
+                CancelPanelSwap();
+                return;
+            }
+            m_swapActive = true;
+            m_swapFrom = from;
+            m_swapTo = to;
+            m_swapStart = Time.unscaledTime;
+        }
+
+        private static float PanelSmooth01(float t)
+        {
+            t = Mathf.Clamp01(t);
+            return t * t * (3f - 2f * t);
+        }
+
+        private static float PanelWidthFor(float vw)
+        {
+            return Mathf.Min(PanelMaxWidth, vw - 48f);
+        }
+
+        private static float PanelHeightFor(int kind, float vh)
+        {
+            float max = kind == PanelKindGarage ? PanelGarageHeight : PanelSettingsHeight;
+            return Mathf.Min(max, vh - 40f);
+        }
+
         public void OpenGarage()
         {
+            int from = GarageOpen ? PanelKindGarage : (SettingsOpen ? PanelKindSettings : 0);
             bool wasOpen = MapOpen || GarageOpen || SettingsOpen;
             if (!m_catalogLoaded || m_entries == null)
             {
                 m_entries = VehicleCatalog.Build();
                 m_catalogLoaded = true;
             }
-            // Leaving another panel: let it save / run its close hooks first.
             if (MapOpen) CloseMap();
-            if (SettingsOpen) CloseSettings();
             GarageOpen = true;
             MapOpen = false;
+            // Keep PanelOpen true while the old page fires its close hook (cursor state).
+            if (SettingsOpen) CloseSettings();
             m_garageTabAnim.Reset();
-            RestartPanelIntro(wasOpen || m_panelAnimNow > 0.05f);
             m_mapDragging = false;
             m_garageScroll = Vector2.zero;
             m_scrollDragging = false;
             RefreshFiltered();
+            RestartPanelIntro(wasOpen || m_panelAnimNow > 0.05f);
+            if (from == PanelKindSettings) StartPanelSwap(from, PanelKindGarage);
+            else CancelPanelSwap();
         }
 
         public void CloseGarage()
         {
             if (!GarageOpen) return;
+            CancelPanelSwap();
             GarageOpen = false;
             SearchFocused = false;
             m_scrollDragging = false;
@@ -256,13 +322,13 @@ namespace CityHorizon
 
         public void OpenSettings()
         {
+            int from = SettingsOpen ? PanelKindSettings : (GarageOpen ? PanelKindGarage : 0);
             bool wasOpen = MapOpen || GarageOpen || SettingsOpen;
             if (MapOpen) CloseMap();
-            if (GarageOpen) CloseGarage();
             SettingsOpen = true;
             MapOpen = false;
+            if (GarageOpen) CloseGarage();
             m_settingsTabAnim.Reset();
-            RestartPanelIntro(wasOpen || m_panelAnimNow > 0.05f);
             m_mapDragging = false;
             m_settingsScroll = Vector2.zero;
             m_settingsContentH = 0f;
@@ -272,11 +338,15 @@ namespace CityHorizon
             m_keyResetConfirmUntil = 0f;
             m_scrollDragging = false;
             ClearSliderEdit();
+            RestartPanelIntro(wasOpen || m_panelAnimNow > 0.05f);
+            if (from == PanelKindGarage) StartPanelSwap(from, PanelKindSettings);
+            else CancelPanelSwap();
         }
 
         public void CloseSettings()
         {
             if (!SettingsOpen) return;
+            CancelPanelSwap();
             SettingsOpen = false;
             m_resetConfirmUntil = 0f;
             m_captureAction = -1;
@@ -352,6 +422,9 @@ namespace CityHorizon
             m_boxRowHover = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.055f), clear, 0, 4), 6);
             m_boxRowSel = BoxStyle(RoundTex(new Color(accent.r, accent.g, accent.b, 0.16f), new Color(accent.r, accent.g, accent.b, 0.16f), clear, 0, 4), 6);
             m_boxChip = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.095f), 1, 4), 6);
+            // 9-sliced 1px solid accent outline for the active slider value field. The 8px
+            // slice border keeps all four edges exactly 1px instead of stretching the texture.
+            m_sliderFieldFrame = BoxStyle(RoundTex(clear, clear, accent, 1, 4), 8);
             m_boxTrack = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.14f), new Color(1f, 1f, 1f, 0.14f), clear, 0, 2), 6);
             m_boxToggle = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.24f), 1, 4), 6);
             m_boxToggleOn = BoxStyle(RoundTex(accent, accent, clear, 0, 4), 6);
@@ -413,18 +486,21 @@ namespace CityHorizon
             m_searchField.clipping = TextClipping.Clip;
 
             m_sliderField = new GUIStyle();
-            Texture2D sliderFieldBg = RoundTex(deepBg, deepBg, new Color(accent.r, accent.g, accent.b, 0.72f), 1, 4);
-            m_sliderField.normal.background = sliderFieldBg;
-            m_sliderField.focused.background = sliderFieldBg;
-            m_sliderField.hover.background = sliderFieldBg;
+            m_sliderField.normal.background = null;
+            m_sliderField.focused.background = null;
+            m_sliderField.hover.background = null;
+            m_sliderField.active.background = null;
+            m_sliderField.border = new RectOffset(0, 0, 0, 0);
+            m_sliderField.margin = new RectOffset(0, 0, 0, 0);
+            m_sliderField.padding = new RectOffset(0, 0, 0, 0);
             m_sliderField.normal.textColor = textMain;
             m_sliderField.focused.textColor = textMain;
             m_sliderField.hover.textColor = textMain;
-            m_sliderField.font = m_font;
+            m_sliderField.font = m_fontNum != null ? m_fontNum : m_font;
             m_sliderField.fontSize = 12;
             m_sliderField.alignment = TextAnchor.MiddleRight;
-            m_sliderField.padding = new RectOffset(6, 6, 4, 4);
             m_sliderField.clipping = TextClipping.Clip;
+            m_sliderField.wordWrap = false;
 
             m_toggleLabel = new GUIStyle();
             m_toggleLabel.font = m_font;
@@ -470,6 +546,8 @@ namespace CityHorizon
             m_rowSub = BaseLabel(12, new Color(0.58f, 0.655f, 0.70f, 1f));
             m_valueText = NumLabel(12, new Color(0.745f, 0.812f, 0.855f, 1f));
             m_valueText.alignment = TextAnchor.MiddleRight;
+            m_valueUnit = NumLabel(11, new Color(0.612f, 0.678f, 0.718f, 1f));
+            m_valueUnit.alignment = TextAnchor.MiddleRight;
 
             m_hint = BaseLabel(11, new Color(0.53f, 0.605f, 0.65f, 1f));
             m_hintWrap = BaseLabel(11, new Color(0.53f, 0.605f, 0.65f, 1f));
@@ -625,7 +703,7 @@ namespace CityHorizon
         private void DrawDot(float x, float y, float size, Color c)
         {
             Color old = GUI.color;
-            GUI.color = c;
+            GUI.color = PageColor(c);
             GUI.DrawTexture(new Rect(x, y, size, size), m_texDot, ScaleMode.StretchToFill, true);
             GUI.color = old;
         }
@@ -832,12 +910,34 @@ namespace CityHorizon
         }
 
         // ------------------------------------------------------------ shared chrome / layout helpers
-        private bool WindowChrome(float px, float py, float pw, float ph, string title)
+        private Color PageColor(Color c)
+        {
+            return new Color(c.r, c.g, c.b, c.a * m_pageAlpha);
+        }
+
+        private Color PageColor(float r, float g, float b, float a = 1f)
+        {
+            return new Color(r, g, b, a * m_pageAlpha);
+        }
+
+        private void DrawWindowFrameBox(float px, float py, float pw, float ph)
         {
             GUI.Box(new Rect(px - 10f, py - 8f, pw + 20f, ph + 22f), GUIContent.none, m_boxShadow);
             GUI.Box(new Rect(px, py, pw, ph), GUIContent.none, m_boxWindow);
+        }
+
+        private void DrawWindowBrand(float px, float py)
+        {
             SpacedText(px + 30f, py + 16f, 14f, "CITY HORIZON", m_brand, 1.55f);
+        }
+
+        private void DrawWindowTitle(float px, float py, float pw, string title)
+        {
             GUI.Label(new Rect(px + 30f, py + 30f, pw - 110f, 28f), title, m_title);
+        }
+
+        private bool DrawWindowCloseButton(float px, float py, float pw)
+        {
             Rect closeR = new Rect(px + pw - 48f, py + 20f, 30f, 30f);
             bool closeClicked = AnimButton(closeR, null, m_btnClose);
             if (m_iconClose != null)
@@ -845,6 +945,14 @@ namespace CityHorizon
             else
                 GUI.Label(closeR, "×", m_btnClose);
             return closeClicked;
+        }
+
+        private bool WindowChrome(float px, float py, float pw, float ph, string title)
+        {
+            DrawWindowFrameBox(px, py, pw, ph);
+            DrawWindowBrand(px, py);
+            DrawWindowTitle(px, py, pw, title);
+            return DrawWindowCloseButton(px, py, pw);
         }
 
         private void SpacedText(float x, float y, float h, string text, GUIStyle style, float spacing)
@@ -908,7 +1016,7 @@ namespace CityHorizon
                 float tw = Mathf.Max(wInactive, wActive);
                 xs[i] = cx;
                 ws[i] = tw;
-                if (GUI.Button(new Rect(cx - 2f, y, tw + 4f, 36f), GUIContent.none, m_btnGhostHit)) chosen = i;
+                if (!m_pageDrawOnly && GUI.Button(new Rect(cx - 2f, y, tw + 4f, 36f), GUIContent.none, m_btnGhostHit)) chosen = i;
                 cx += tw + 27f;
             }
 
@@ -1014,7 +1122,7 @@ namespace CityHorizon
                 Color tabCol = Color.Lerp(m_tabColor, m_tabActiveColor, Mathf.Clamp01(weight));
                 // Track hover for every tab (including the active one) so its hover weight
                 // never goes stale while active and lingers after switching away.
-                bool hovTab = Event.current != null && new Rect(xs[i] - 2f, y, ws[i] + 4f, 36f).Contains(Event.current.mousePosition);
+                bool hovTab = !m_pageDrawOnly && Event.current != null && new Rect(xs[i] - 2f, y, ws[i] + 4f, 36f).Contains(Event.current.mousePosition);
                 int hKey = unchecked(0x54AB0000 ^ (labels[i] != null ? labels[i].GetHashCode() : i));
                 float hv = StepHover(hKey, hovTab, AnimHoverTau);
                 if (!isActiveTab && hv > 0.002f) tabCol = Color.Lerp(tabCol, m_tabActiveColor, 0.42f * hv);
@@ -1025,7 +1133,7 @@ namespace CityHorizon
             m_tabActive.normal.textColor = m_tabActiveColor;
 
             Color old = GUI.color;
-            GUI.color = Color.white;
+            GUI.color = PageColor(Color.white);
             GUI.DrawTexture(new Rect(barX, y + 33f, barW, 2f), m_texAccent);
             GUI.DrawTexture(new Rect(x, y + 36f, w, 1f), m_texHairline);
             GUI.color = old;
@@ -1043,6 +1151,7 @@ namespace CityHorizon
             float max = Mathf.Max(0f, contentH - area.height);
             scrollable = max > 0.5f;
             scroll.y = Mathf.Clamp(scroll.y, 0f, max);
+            if (m_pageDrawOnly) return;
             Event e = Event.current;
             if (e == null) return;
 
@@ -1111,13 +1220,13 @@ namespace CityHorizon
             float max = contentH - area.height;
             float thumbH = ScrollThumbHeight(area.height, contentH);
             float thumbY = area.y + (area.height - thumbH) * (max > 0.001f ? Mathf.Clamp01(scroll.y / max) : 0f);
-            bool hot = m_scrollDragging || new Rect(area.x + area.width - 12f, area.y, 12f, area.height).Contains(Event.current.mousePosition);
+            bool hot = !m_pageDrawOnly && (m_scrollDragging || new Rect(area.x + area.width - 12f, area.y, 12f, area.height).Contains(Event.current.mousePosition));
             float hotAnim = StepSmooth(ref m_scrollAnim, hot ? 1f : 0f, 0.085f);
             float thumbW = 4f + 1.5f * hotAnim;
             Color old = GUI.color;
-            GUI.color = new Color(1f, 1f, 1f, Mathf.Lerp(0.06f, 0.10f, hotAnim));
+            GUI.color = PageColor(1f, 1f, 1f, Mathf.Lerp(0.06f, 0.10f, hotAnim));
             GUI.DrawTexture(new Rect(area.x + area.width - 4f, area.y + 2f, 4f, area.height - 4f), m_texWhite);
-            GUI.color = new Color(1f, 1f, 1f, Mathf.Lerp(0.26f, 0.40f, hotAnim));
+            GUI.color = PageColor(1f, 1f, 1f, Mathf.Lerp(0.26f, 0.40f, hotAnim));
             GUI.DrawTexture(new Rect(area.x + area.width - thumbW, thumbY, thumbW, thumbH), m_texWhite);
             GUI.color = old;
         }
@@ -1166,11 +1275,13 @@ namespace CityHorizon
                     m_placeAnimNow = 0f;
                 }
                 m_panelAnimNow = StepSmooth(ref m_panelAnim, anyPanel ? 1f : 0f, AnimPanelTau);
+                if (!m_animEnabled || (m_swapActive && !GarageOpen && !SettingsOpen)) CancelPanelSwap();
                 Matrix4x4 old = GUI.matrix;
                 GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
                 try
                 {
                     if (MapOpen) DrawMapPanel(s);
+                    else if (m_swapActive && (GarageOpen || SettingsOpen)) DrawPanelSwap(s);
                     else if (GarageOpen) DrawGarage(s);
                     else if (SettingsOpen) DrawSettings(s);
                     else if (hud != null && hud.Driving) DrawHud(s, hud);
@@ -1286,13 +1397,13 @@ namespace CityHorizon
             }
         }
 
-        private static void DrawBgTex(Rect r, GUIStyle style, Texture2D tex, float alpha)
+        private void DrawBgTex(Rect r, GUIStyle style, Texture2D tex, float alpha)
         {
             if (style == null || tex == null || alpha <= 0.001f) return;
             Texture2D oldBg = style.normal.background;
             Color oldCol = GUI.color;
             style.normal.background = tex;
-            GUI.color = new Color(1f, 1f, 1f, Mathf.Clamp01(alpha));
+            GUI.color = PageColor(1f, 1f, 1f, Mathf.Clamp01(alpha));
             style.Draw(r, GUIContent.none, false, false, false, false);
             GUI.color = oldCol;
             style.normal.background = oldBg;
@@ -1322,9 +1433,10 @@ namespace CityHorizon
 
         private bool AnimButton(Rect r, string label, GUIStyle style)
         {
-            bool clicked = GUI.Button(r, GUIContent.none, m_btnGhostHit);
+            bool clicked = false;
+            if (!m_pageDrawOnly) clicked = GUI.Button(r, GUIContent.none, m_btnGhostHit);
             Event e = Event.current;
-            bool hover = e != null && r.Contains(e.mousePosition);
+            bool hover = !m_pageDrawOnly && e != null && r.Contains(e.mousePosition);
             bool pressed = hover && Input.GetMouseButton(0);
             int key = RectKey(r, label, 0x1B873593);
             float hv = StepHover(key, hover, AnimHoverTau);
@@ -1344,7 +1456,7 @@ namespace CityHorizon
                 float baseA = Mathf.Clamp01(1f - Mathf.Max(hv, pv));
                 if (baseA > 0.002f)
                 {
-                    GUI.color = new Color(1f, 1f, 1f, baseA);
+                    GUI.color = PageColor(1f, 1f, 1f, baseA);
                     GUI.Box(r, GUIContent.none, style);
                     GUI.color = oldCol;
                 }
@@ -1379,6 +1491,88 @@ namespace CityHorizon
         private float PanelSlideOffset()
         {
             return (1f - Mathf.Clamp01(m_panelAnimNow)) * 6f;
+        }
+
+        private void DrawPanelPage(ModSettings s, int kind, float px, float py, float pw, float ph,
+            float dy, float alpha, Rect clip)
+        {
+            Color oldColor = GUI.color;
+            Color oldContent = GUI.contentColor;
+            float oldAlpha = m_pageAlpha;
+            bool oldDrawOnly = m_pageDrawOnly;
+            bool oldOverride = m_pageFrameOverride;
+            Rect oldFrame = m_pageFrame;
+            m_pageAlpha = alpha;
+            m_pageDrawOnly = true;
+            m_pageFrameOverride = true;
+            GUI.BeginClip(clip);
+            try
+            {
+                // BeginClip rebases the GUI origin to clip.min; shift the frame back so all
+                // existing absolute-coordinate layout code lands at the same screen spot.
+                m_pageFrame = new Rect(px - clip.x, py - clip.y + dy, pw, ph);
+                GUI.color = new Color(1f, 1f, 1f, alpha);
+                GUI.contentColor = Color.white;
+                if (kind == PanelKindGarage) DrawGarage(s);
+                else DrawSettings(s);
+            }
+            finally
+            {
+                GUI.EndClip();
+                GUI.color = oldColor;
+                GUI.contentColor = oldContent;
+                m_pageAlpha = oldAlpha;
+                m_pageDrawOnly = oldDrawOnly;
+                m_pageFrameOverride = oldOverride;
+                m_pageFrame = oldFrame;
+            }
+        }
+
+        private void DrawPanelSwap(ModSettings s)
+        {
+            float u = Mathf.Clamp01((Time.unscaledTime - m_swapStart) / PanelSwapDuration);
+            int from = m_swapFrom, to = m_swapTo;
+            Color oldColor = GUI.color;
+            Color oldContent = GUI.contentColor;
+            try
+            {
+                GUI.color = Color.white;
+                GUI.contentColor = Color.white;
+                DrawDimBackdrop();
+
+                float pw = PanelWidthFor(m_vw);
+                float hFrom = PanelHeightFor(from, m_vh);
+                float hTo = PanelHeightFor(to, m_vh);
+                float ph = Mathf.Lerp(hFrom, hTo, TabEaseOut(u));
+                float px = (m_vw - pw) * 0.5f;
+                float py = (m_vh - ph) * 0.5f + PanelSlideOffset();
+                DrawWindowFrameBox(px, py, pw, ph);
+
+                // Outgoing page slides down and fades; incoming starts above and settles down.
+                float pOut = Mathf.Clamp01(u / PanelSwapOutEnd);
+                float pIn = Mathf.Clamp01((u - PanelSwapInStart) / (1f - PanelSwapInStart));
+                float aOut = 1f - PanelSmooth01(pOut);
+                float aIn = PanelSmooth01(pIn);
+                float offOut = PanelSwapShift * TabEaseOut(pOut);
+                float offIn = -PanelSwapShift * (1f - TabEaseOut(pIn));
+
+                Rect clip = new Rect(px + 2f, py + 24f, pw - 4f, Mathf.Max(8f, ph - 26f));
+                if (aOut > 0.002f) DrawPanelPage(s, from, px, py, pw, ph, offOut, aOut, clip);
+                if (aIn > 0.002f) DrawPanelPage(s, to, px, py, pw, ph, offIn, aIn, clip);
+
+                // Fixed shell header sits above the sliding pages.
+                DrawWindowBrand(px, py);
+                bool oldDrawOnly = m_pageDrawOnly;
+                m_pageDrawOnly = true;
+                try { DrawWindowCloseButton(px, py, pw); }
+                finally { m_pageDrawOnly = oldDrawOnly; }
+            }
+            finally
+            {
+                GUI.color = oldColor;
+                GUI.contentColor = oldContent;
+            }
+            if (u >= 1f) CancelPanelSwap();
         }
 
         private void DrawToast()
@@ -1431,7 +1625,7 @@ namespace CityHorizon
             if (icon != null)
             {
                 Color old = GUI.color;
-                GUI.color = new Color(1f, 1f, 1f, 0.94f);
+                GUI.color = PageColor(1f, 1f, 1f, 0.94f);
                 GUI.DrawTexture(new Rect(x, r.y + (r.height - iconSize) * 0.5f, iconSize, iconSize), icon, ScaleMode.ScaleToFit, true);
                 GUI.color = old;
                 x += iconSize + gap;
@@ -1893,11 +2087,24 @@ namespace CityHorizon
 
         private void DrawGarage(ModSettings s)
         {
-            DrawDimBackdrop();
-            float pw = Mathf.Min(920f, m_vw - 48f);
-            float ph = Mathf.Min(740f, m_vh - 40f);
-            float px = (m_vw - pw) * 0.5f, py = (m_vh - ph) * 0.5f + PanelSlideOffset();
-            if (WindowChrome(px, py, pw, ph, I18n.T("座驾车库", "Vehicle Garage")))
+            if (!m_pageDrawOnly) DrawDimBackdrop();
+            float pw, ph, px, py;
+            if (m_pageFrameOverride)
+            {
+                px = m_pageFrame.x; py = m_pageFrame.y; pw = m_pageFrame.width; ph = m_pageFrame.height;
+            }
+            else
+            {
+                pw = PanelWidthFor(m_vw);
+                ph = PanelHeightFor(PanelKindGarage, m_vh);
+                px = (m_vw - pw) * 0.5f; py = (m_vh - ph) * 0.5f + PanelSlideOffset();
+            }
+            string pageTitle = I18n.T("座驾车库", "Vehicle Garage");
+            if (m_pageDrawOnly)
+            {
+                DrawWindowTitle(px, py, pw, pageTitle);
+            }
+            else if (WindowChrome(px, py, pw, ph, pageTitle))
             {
                 CloseGarage();
                 return;
@@ -1930,9 +2137,18 @@ namespace CityHorizon
             // Search field + text action on the right of the tab row
             float searchX = ix1 - 92f - 188f;
             float searchY = tabsY;
-            GUI.SetNextControlName("CH_Search");
-            string newSearch = GUI.TextField(new Rect(searchX, searchY, 188f, 32f), m_search, 40, m_searchField);
-            if (newSearch != m_search)
+            string newSearch = m_search;
+            if (m_pageDrawOnly)
+            {
+                GUI.Label(new Rect(searchX, searchY, 188f, 32f), m_search, m_searchField);
+            }
+            else
+            {
+                GUI.SetNextControlName("CH_Search");
+                newSearch = GUI.TextField(new Rect(searchX, searchY, 188f, 32f), m_search, 40, m_searchField);
+                SearchFocused = GUI.GetNameOfFocusedControl() == "CH_Search";
+            }
+            if (!m_pageDrawOnly && newSearch != m_search)
             {
                 m_search = newSearch;
                 RefreshFiltered();
@@ -1940,12 +2156,11 @@ namespace CityHorizon
                 m_scrollDragging = false;
                 m_hoverAnims.Clear();
             }
-            SearchFocused = GUI.GetNameOfFocusedControl() == "CH_Search";
             Color oc = GUI.color;
-            GUI.color = new Color(0.55f, 0.63f, 0.68f, 1f);
+            GUI.color = PageColor(0.55f, 0.63f, 0.68f, 1f);
             GUI.DrawTexture(new Rect(searchX + 10f, searchY + 9f, 14f, 14f), m_iconSearch, ScaleMode.ScaleToFit, true);
             GUI.color = oc;
-            if (m_search.Length == 0 && !SearchFocused)
+            if (m_search.Length == 0 && (m_pageDrawOnly || !SearchFocused))
                 GUI.Label(new Rect(searchX + 29f, searchY, 150f, 32f), I18n.T("搜索车型…", "Search vehicles…"), m_searchPlaceholder);
             if (AnimButton(new Rect(ix1 - 92f, searchY, 92f, 32f), I18n.T("重新扫描", "Rescan"), m_btnText))
             {
@@ -1999,7 +2214,7 @@ namespace CityHorizon
                         }
                         bool last = e.Index == s.LastVehicle;
                         Rect rr = new Rect(0f, y, rowW, rowH);
-                        bool hover = rr.Contains(Event.current.mousePosition);
+                        bool hover = !m_pageDrawOnly && rr.Contains(Event.current.mousePosition);
                         float rowHover = StepHover(unchecked(0x600D0000 ^ e.Index), hover, AnimHoverTau);
                         if (last)
                         {
@@ -2008,7 +2223,7 @@ namespace CityHorizon
                         else if (rowHover > 0.003f)
                         {
                             Color rbc = GUI.color;
-                            GUI.color = new Color(1f, 1f, 1f, rowHover);
+                            GUI.color = PageColor(1f, 1f, 1f, rowHover);
                             GUI.Box(rr, GUIContent.none, m_boxRowHover);
                             GUI.color = rbc;
                         }
@@ -2016,7 +2231,7 @@ namespace CityHorizon
                         if (last)
                         {
                             Color bc = GUI.color;
-                            GUI.color = Color.white;
+                            GUI.color = PageColor(Color.white);
                             GUI.DrawTexture(new Rect(0f, y + 7f, 3f, rowH - 14f), m_texAccent);
                             GUI.color = bc;
                         }
@@ -2024,7 +2239,7 @@ namespace CityHorizon
                         Color clsCol = ClassColor(e.Class);
                         Color ic = new Color(clsCol.r, clsCol.g, clsCol.b, last ? 1f : Mathf.Lerp(0.72f, 1f, rowHover));
                         oc = GUI.color;
-                        GUI.color = ic;
+                        GUI.color = PageColor(ic);
                         GUI.DrawTexture(new Rect(rr.x + 14f, rr.y + 12.5f, 16f, 16f), ClassIcon(e.Class), ScaleMode.ScaleToFit, true);
                         GUI.color = oc;
 
@@ -2052,7 +2267,7 @@ namespace CityHorizon
                         if (!last && rowHover < 0.995f)
                         {
                             Color lc = GUI.color;
-                            GUI.color = new Color(1f, 1f, 1f, 0.035f * (1f - rowHover));
+                            GUI.color = PageColor(1f, 1f, 1f, 0.035f * (1f - rowHover));
                             GUI.DrawTexture(new Rect(rr.x + 42f, y + rowH - 1f, rowW - 54f, 1f), m_texWhite);
                             GUI.color = lc;
                         }
@@ -2078,7 +2293,7 @@ namespace CityHorizon
             // Footer -------------------------------------------------------------------------
             float fy = py + ph - 58f;
             Color fc = GUI.color;
-            GUI.color = Color.white;
+            GUI.color = PageColor(Color.white);
             GUI.DrawTexture(new Rect(ix0, fy, iw, 1f), m_texHairline);
             GUI.color = fc;
             float by = fy + 11f;
@@ -2107,13 +2322,26 @@ namespace CityHorizon
         private void DrawSettings(ModSettings s)
         {
             Event dEv = Event.current;
-            if (dEv != null && m_sliderCancelFrame == Time.frameCount && dEv.type == EventType.KeyDown && dEv.keyCode == KeyCode.Escape)
+            if (!m_pageDrawOnly && dEv != null && m_sliderCancelFrame == Time.frameCount && dEv.type == EventType.KeyDown && dEv.keyCode == KeyCode.Escape)
                 dEv.Use();
-            DrawDimBackdrop();
-            float pw = Mathf.Min(920f, m_vw - 48f);
-            float ph = Mathf.Min(760f, m_vh - 40f);
-            float px = (m_vw - pw) * 0.5f, py = (m_vh - ph) * 0.5f + PanelSlideOffset();
-            if (WindowChrome(px, py, pw, ph, I18n.T("驾驶设置", "Driving Settings")))
+            if (!m_pageDrawOnly) DrawDimBackdrop();
+            float pw, ph, px, py;
+            if (m_pageFrameOverride)
+            {
+                px = m_pageFrame.x; py = m_pageFrame.y; pw = m_pageFrame.width; ph = m_pageFrame.height;
+            }
+            else
+            {
+                pw = PanelWidthFor(m_vw);
+                ph = PanelHeightFor(PanelKindSettings, m_vh);
+                px = (m_vw - pw) * 0.5f; py = (m_vh - ph) * 0.5f + PanelSlideOffset();
+            }
+            string pageTitle = I18n.T("驾驶设置", "Driving Settings");
+            if (m_pageDrawOnly)
+            {
+                DrawWindowTitle(px, py, pw, pageTitle);
+            }
+            else if (WindowChrome(px, py, pw, ph, pageTitle))
             {
                 SaveAndNotify(s);
                 CloseSettings();
@@ -2145,7 +2373,7 @@ namespace CityHorizon
             GUI.Label(new Rect(ix1 - 160f, tabsY, 160f, 36f), "v" + CityHorizonMod.Version, m_ver);
 
             // While waiting for a new key, intercept the key press BEFORE any control can react to it.
-            if (m_captureAction >= 0) HandleCaptureEvent(s);
+            if (!m_pageDrawOnly && m_captureAction >= 0) HandleCaptureEvent(s);
 
             float footerLineY = py + ph - 58f;
             float areaX = ix0, areaY = tabsY + 36f + 18f, areaW = iw;
@@ -2444,7 +2672,7 @@ namespace CityHorizon
             // Footer -------------------------------------------------------------------------
             float fy = footerLineY;
             Color fc = GUI.color;
-            GUI.color = Color.white;
+            GUI.color = PageColor(Color.white);
             GUI.DrawTexture(new Rect(ix0, fy, iw, 1f), m_texHairline);
             GUI.color = fc;
             float by = fy + 11f;
@@ -2472,7 +2700,7 @@ namespace CityHorizon
             }
             if (DrawIconButton(new Rect(garageX, by, garageW, 32f), m_iconBtnGarage, garageLabel, m_btn))
             {
-                SaveAndNotify(s);
+                // Closing Settings for the garage runs OnSettingsClosed -> S.Save once.
                 OpenGarage();
                 return;
             }
@@ -2548,7 +2776,7 @@ namespace CityHorizon
                                     GameKeys.ActionLabel(ca));
                 GUI.Box(new Rect(12f, y, rowW - 12f, 30f), GUIContent.none, m_boxChip);
                 Color oldBar = GUI.color;
-                GUI.color = Color.white;
+                GUI.color = PageColor(Color.white);
                 GUI.DrawTexture(new Rect(12f, y + 5f, 3f, 20f), m_texAccent);
                 GUI.color = oldBar;
                 Color oldB = GUI.contentColor;
@@ -2569,7 +2797,7 @@ namespace CityHorizon
                 {
                     GUI.Box(new Rect(12f, y, rowW - 12f, 34f), GUIContent.none, m_boxRowSel);
                     Color oldBar = GUI.color;
-                    GUI.color = Color.white;
+                    GUI.color = PageColor(Color.white);
                     GUI.DrawTexture(new Rect(12f, y + 6f, 3f, 22f), m_texAccent);
                     GUI.color = oldBar;
                 }
@@ -2643,7 +2871,7 @@ namespace CityHorizon
         private float Section(float y, string title)
         {
             Color old = GUI.color;
-            GUI.color = Color.white;
+            GUI.color = PageColor(Color.white);
             GUI.DrawTexture(new Rect(0f, y + 4f, 3f, 12f), m_texAccent);
             GUI.color = old;
             float tw = m_section.CalcSize(new GUIContent(title)).x;
@@ -2657,8 +2885,8 @@ namespace CityHorizon
         private bool CheckBox(Rect r, bool value, string label)
         {
             Event e = Event.current;
-            bool hover = e != null && r.Contains(e.mousePosition);
-            if (e != null && e.type == EventType.MouseDown && e.button == 0 && r.Contains(e.mousePosition))
+            bool hover = !m_pageDrawOnly && e != null && r.Contains(e.mousePosition);
+            if (!m_pageDrawOnly && e != null && e.type == EventType.MouseDown && e.button == 0 && r.Contains(e.mousePosition))
             {
                 value = !value;
                 e.Use();
@@ -2670,7 +2898,7 @@ namespace CityHorizon
             if (hv > 0.003f)
             {
                 Color oldBg = GUI.color;
-                GUI.color = new Color(1f, 1f, 1f, hv);
+                GUI.color = PageColor(1f, 1f, 1f, hv);
                 GUI.Box(new Rect(r.x - 4f, r.y, r.width + 4f, r.height), GUIContent.none, m_boxRowHover);
                 GUI.color = oldBg;
             }
@@ -2679,9 +2907,9 @@ namespace CityHorizon
             if (tv > 0.001f)
             {
                 Color old = GUI.color;
-                GUI.color = new Color(1f, 1f, 1f, tv);
+                GUI.color = PageColor(1f, 1f, 1f, tv);
                 GUI.Box(box, GUIContent.none, m_boxToggleOn);
-                GUI.color = new Color(0.039f, 0.110f, 0.141f, tv);
+                GUI.color = PageColor(0.039f, 0.110f, 0.141f, tv);
                 GUI.DrawTexture(new Rect(box.x + 3f, box.y + 3f, 10f, 10f), m_iconCheck, ScaleMode.ScaleToFit, true);
                 GUI.color = old;
             }
@@ -2809,10 +3037,11 @@ namespace CityHorizon
             const float valueW = 80f;
             Rect valRect = new Rect(rowW - valueW, cy - 11f, valueW, 22f);
             Event e = Event.current;
+            bool drawOnly = m_pageDrawOnly;
             string key = label + "|" + min.ToString(CultureInfo.InvariantCulture) + "|" + max.ToString(CultureInfo.InvariantCulture);
             bool allowNegative = min < 0f;
 
-            if (m_sliderRestoreKey == key)
+            if (!drawOnly && m_sliderRestoreKey == key)
             {
                 if (Mathf.Abs(value - m_sliderRestoreValue) > 0.00001f)
                 {
@@ -2822,14 +3051,14 @@ namespace CityHorizon
                 m_sliderRestoreKey = "";
             }
 
-            if (m_sliderPendingKey == key && m_sliderEditKey.Length == 0)
+            if (!drawOnly && m_sliderPendingKey == key && m_sliderEditKey.Length == 0)
             {
                 m_sliderPendingKey = "";
                 BeginSliderEdit(key, value, fmt);
             }
-            bool editing = m_sliderEditKey == key;
+            bool editing = !drawOnly && m_sliderEditKey == key;
 
-            if (editing && e != null)
+            if (!drawOnly && editing && e != null)
             {
                 if (e.type == EventType.KeyDown && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter))
                 {
@@ -2844,7 +3073,7 @@ namespace CityHorizon
                 }
             }
 
-            if (!editing && e != null && e.type == EventType.MouseDown && e.button == 0 && valRect.Contains(e.mousePosition))
+            if (!drawOnly && !editing && e != null && e.type == EventType.MouseDown && e.button == 0 && valRect.Contains(e.mousePosition))
             {
                 if (m_sliderEditKey.Length > 0)
                 {
@@ -2859,46 +3088,97 @@ namespace CityHorizon
                 }
             }
 
+            // Shared numeric / unit metrics. Rest, hover and edit all use the same 80x22
+            // footprint, Bahnschrift digits and 8px right inset so text never jumps on click.
+            const float valuePad = 8f;
+            string unitText = (unit ?? "").Trim();
+            bool hasUnit = unitText.Length > 0;
+            float unitGap = hasUnit ? 4f : 0f;
+            float unitW = hasUnit ? Mathf.Ceil(m_valueUnit.CalcSize(new GUIContent(unitText)).x) + 0.5f : 0f;
+            float numX = valRect.x + 2f;
+            float numRight = valRect.xMax - valuePad - unitW - (hasUnit ? unitGap : 0f);
+            int sKey = unchecked(key.GetHashCode() ^ 0x51F15E00);
+
+            bool hoverVal = !drawOnly && !editing && e != null && valRect.Contains(e.mousePosition);
+            float vh = StepHover(sKey ^ 0x7777BEEF, hoverVal, AnimHoverTau);
+            float editF = StepKeyed(sKey ^ 0x5E1EC7ED, editing ? 1f : 0f, AnimFieldTau);
+            // Cross-fade the neutral chip and the accent frame so entering / leaving edit never dips.
+            float plateA = 1f - (1f - vh) * (1f - editF);
+            Color oldColor = GUI.color;
+            if (plateA > 0.003f)
+            {
+                GUI.color = PageColor(1f, 1f, 1f, Mathf.Clamp01(plateA));
+                GUI.Box(valRect, GUIContent.none, m_boxChip);
+            }
+            if (editF > 0.003f)
+            {
+                GUI.color = PageColor(1f, 1f, 1f, Mathf.Clamp01(editF));
+                GUI.Box(valRect, GUIContent.none, m_sliderFieldFrame);
+            }
+            GUI.color = oldColor;
+
             if (editing)
             {
-                GUI.SetNextControlName("CH_SliderValueEdit");
-                string raw = GUI.TextField(valRect, m_sliderEditText, 16, m_sliderField);
-                if (m_sliderEditFocusPending)
+                Rect editRect = new Rect(valRect.x + 4f, valRect.y,
+                    Mathf.Max(8f, numRight - (valRect.x + 4f)), valRect.height);
+                GUISkin skin = GUI.skin;
+                Color oldSel = Color.white, oldCur = Color.white;
+                if (skin != null)
                 {
-                    GUI.FocusControl("CH_SliderValueEdit");
-                    if (e != null && e.type == EventType.Repaint)
-                        m_sliderEditFocusPending = false;
+                    oldSel = skin.settings.selectionColor;
+                    oldCur = skin.settings.cursorColor;
+                    skin.settings.selectionColor = new Color(0.286f, 0.776f, 0.933f, 0.42f);
+                    skin.settings.cursorColor = new Color(0.510f, 0.878f, 0.988f, 1f);
                 }
-                if (raw != m_sliderEditText)
+                try
                 {
-                    string edited = raw;
-                    if (m_sliderEditReplaceOnType)
+                    GUI.SetNextControlName("CH_SliderValueEdit");
+                    string raw = GUI.TextField(editRect, m_sliderEditText, 16, m_sliderField);
+                    if (m_sliderEditFocusPending)
                     {
-                        if (edited.StartsWith(m_sliderEditText) && edited.Length > m_sliderEditText.Length)
-                        {
-                            edited = edited.Substring(m_sliderEditText.Length);
-                            m_sliderEditReplaceOnType = false;
-                        }
-                        else if (edited != m_sliderEditText)
-                        {
-                            m_sliderEditReplaceOnType = false;
-                        }
+                        GUI.FocusControl("CH_SliderValueEdit");
+                        if (e != null && e.type == EventType.Repaint)
+                            m_sliderEditFocusPending = false;
                     }
-                    string filtered = FilterSliderInput(edited, allowNegative);
-                    if (filtered.Length == 0 && edited.Length > 0)
-                        filtered = m_sliderEditText; // reject disallowed characters
-                    if (filtered != m_sliderEditText)
+                    if (raw != m_sliderEditText)
                     {
-                        m_sliderEditText = filtered;
-                        if (TryParseSliderValue(filtered, out float parsed))
+                        string edited = raw;
+                        if (m_sliderEditReplaceOnType)
                         {
-                            float r = Mathf.Clamp(RoundSliderValue(parsed), min, max);
-                            if (Mathf.Abs(r - value) > 0.00001f)
+                            if (edited.StartsWith(m_sliderEditText) && edited.Length > m_sliderEditText.Length)
                             {
-                                value = r;
-                                s.Dirty = true;
+                                edited = edited.Substring(m_sliderEditText.Length);
+                                m_sliderEditReplaceOnType = false;
+                            }
+                            else if (edited != m_sliderEditText)
+                            {
+                                m_sliderEditReplaceOnType = false;
                             }
                         }
+                        string filtered = FilterSliderInput(edited, allowNegative);
+                        if (filtered.Length == 0 && edited.Length > 0)
+                            filtered = m_sliderEditText; // reject disallowed characters
+                        if (filtered != m_sliderEditText)
+                        {
+                            m_sliderEditText = filtered;
+                            if (TryParseSliderValue(filtered, out float parsed))
+                            {
+                                float r = Mathf.Clamp(RoundSliderValue(parsed), min, max);
+                                if (Mathf.Abs(r - value) > 0.00001f)
+                                {
+                                    value = r;
+                                    s.Dirty = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    if (skin != null)
+                    {
+                        skin.settings.selectionColor = oldSel;
+                        skin.settings.cursorColor = oldCur;
                     }
                 }
             }
@@ -2908,8 +3188,8 @@ namespace CityHorizon
             float old = value;
             int id = GUIUtility.GetControlID(FocusType.Passive);
             Rect hit = new Rect(sx - knobSize * 0.5f - 1f, cy - 10f, sw + knobSize + 2f, 20f);
-            bool active = GUIUtility.hotControl == id;
-            if (e != null)
+            bool active = !drawOnly && GUIUtility.hotControl == id;
+            if (!drawOnly && e != null)
             {
                 if (e.type == EventType.MouseDown && e.button == 0 && hit.Contains(e.mousePosition))
                 {
@@ -2934,42 +3214,41 @@ namespace CityHorizon
 
             float frac = Mathf.Clamp01((value - min) / Mathf.Max(0.0001f, max - min));
             float kx = sx + sw * frac;
-            int sKey = unchecked(key.GetHashCode() ^ 0x51F15E00);
-            bool hoverTrack = e != null && hit.Contains(e.mousePosition) && !valRect.Contains(e.mousePosition);
+            bool hoverTrack = !drawOnly && e != null && hit.Contains(e.mousePosition) && !valRect.Contains(e.mousePosition);
             float hv = StepHover(sKey, hoverTrack || active, AnimHoverTau);
             float av = StepHover(sKey ^ 0x1199A3C5, active, AnimPressTau);
-            bool hoverVal = !editing && e != null && valRect.Contains(e.mousePosition);
-            float vh = StepHover(sKey ^ 0x7777BEEF, hoverVal, AnimHoverTau);
             Color oc = GUI.color;
             float trackA = Mathf.Min(0.28f, Mathf.Lerp(0.12f, 0.20f, hv) + 0.06f * av);
-            GUI.color = new Color(1f, 1f, 1f, trackA);
+            GUI.color = PageColor(1f, 1f, 1f, trackA);
             GUI.DrawTexture(new Rect(sx, cy - 2f, sw, 4f), m_texWhite);
             if (frac > 0.004f)
             {
-                GUI.color = new Color(0.286f, 0.776f, 0.933f, 1f);
+                GUI.color = PageColor(0.286f, 0.776f, 0.933f, 1f);
                 GUI.DrawTexture(new Rect(sx, cy - 2f, Mathf.Max(2f, sw * frac), 4f), m_texWhite);
             }
-            GUI.color = Color.white;
+            GUI.color = PageColor(Color.white);
             GUI.DrawTexture(new Rect(kx - knobSize * 0.5f, cy - knobSize * 0.5f, knobSize, knobSize),
                 m_texSliderKnob, ScaleMode.StretchToFill, true);
             GUI.color = oc;
 
+            Color baseNum = m_valueText.normal.textColor;
+            Color baseUnit = m_valueUnit.normal.textColor;
+            float hi = Mathf.Clamp01(Mathf.Max(vh, editF));
             if (!editing)
             {
-                if (vh > 0.003f)
-                {
-                    Color chipOld = GUI.color;
-                    GUI.color = new Color(1f, 1f, 1f, vh);
-                    GUI.Box(valRect, GUIContent.none, m_boxChip);
-                    GUI.color = chipOld;
-                }
-                Color baseVal = m_valueText.normal.textColor;
-                if (vh > 0.002f)
-                    m_valueText.normal.textColor = Color.Lerp(baseVal, new Color(0.929f, 0.953f, 0.965f, 1f), vh);
-                string txt = FormatSliderValue(value, fmt) + (unit ?? "");
-                GUI.Label(new Rect(rowW - 90f, cy - 8f, 90f, 16f), txt, m_valueText);
-                m_valueText.normal.textColor = baseVal;
+                m_valueText.normal.textColor = Color.Lerp(baseNum, new Color(0.929f, 0.953f, 0.965f, 1f), hi);
+                GUI.Label(new Rect(numX, cy - 8f, Mathf.Max(4f, numRight - numX), 16f),
+                    FormatSliderValue(value, fmt), m_valueText);
             }
+            if (hasUnit)
+            {
+                float unitHi = editing ? 0.72f : hi;
+                m_valueUnit.normal.textColor = Color.Lerp(baseUnit, new Color(0.72f, 0.78f, 0.81f, 1f), unitHi);
+                GUI.Label(new Rect(valRect.xMax - valuePad - unitW - 2f, cy - 8f, unitW + 2f, 16f),
+                    unitText, m_valueUnit);
+            }
+            m_valueText.normal.textColor = baseNum;
+            m_valueUnit.normal.textColor = baseUnit;
             y += h;
         }
     }

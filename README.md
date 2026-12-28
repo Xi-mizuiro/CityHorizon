@@ -4,7 +4,7 @@
 
 **在《城市：天际线 1》里，开你自己的车。**
 
-[![Version](https://img.shields.io/badge/version-0.10.2%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.10.3%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -120,7 +120,7 @@ City Horizon 是《城市：天际线 1》的第一人称物理自由驾驶 Mod�
 <details>
 <summary><b>🎨 界面、键位与设置</b></summary>
 
-- 全部界面重做：`F9` 车库、`F10` 设置、驾驶 HUD、选点卡片、Toast 与待机入口按钮；炭灰蓝半透明面板配原版钢蓝 / 天蓝强调色与柔和投影，设置面板为左侧竖向图标导航 + 右侧内容卡片，车库带车型分类图标徽章与「驾驶设置」快捷按钮，设置页底部也提供「座驾车库」快捷按钮；滑块、开关、键帽与数值胶囊均为自绘圆角控件。
+- 全部界面重做：`F9` 车库、`F10` 设置、驾驶 HUD、选点卡片、Toast 与待机入口按钮；炭灰蓝半透明面板配原版钢蓝 / 天蓝强调色与柔和投影，设置面板为左侧竖向图标导航 + 右侧内容卡片，车库带车型分类图标徽章与「驾驶设置」快捷按钮，设置页底部也提供「座驾车库」快捷按钮；滑块、开关、键帽与数值胶囊均为自绘圆角控件。车库与设置之间切换时共用外框与遮罩，旧页向下淡出、新页从上方滑入，面板高度同步平滑变化；滑块数值框采用 1px 青色描边与浅色底，悬停 / 编辑淡入淡出，数字与单位统一对齐。
 - 待机入口按钮默认停在右侧原版 Mod 圆形按钮列（`Esc` 下方，自动避开已有按钮），可自由拖动并记住位置；开启「折叠进 Unified UI 面板」后，检测到 Unified UI 库时会注册进 UUI 面板并随面板收起，未检测到则自动回退为独立按钮，切换立即生效。
 - 所有驾驶按键都能在 `F10`「键位」页重绑，带冲突检测（提示占用者并拒绝）与一键恢复默认；XInput 手柄自动识别，键鼠和手柄可同时存在。
 - `Esc` 每次只退一层：取消改键 → 关闭当前面板 / 地图 → 退出驾驶，不会连带弹出原版暂停菜单；`F7` 照常打开原版「错误信息输出」窗口。
