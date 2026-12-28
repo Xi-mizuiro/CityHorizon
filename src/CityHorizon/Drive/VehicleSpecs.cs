@@ -331,7 +331,7 @@ namespace CityHorizon
                     }
                     else if (s.DisplayName != null && s.DisplayName.IndexOf("Train01", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        vmaxKmh = 160f; accel = 1.05f; brake = 3.6f;
+                        vmaxKmh = 180f; accel = 1.10f; brake = 3.6f;
                     }
                     else
                     {
