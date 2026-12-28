@@ -106,6 +106,9 @@ namespace CityHorizon
         [XmlIgnore]
         public bool Dirty;
 
+        /// <summary>Read-only snapshot of the field defaults, shared by the UI reset buttons and the global reset.</summary>
+        internal static readonly ModSettings Default = new ModSettings();
+
         private static ModSettings s_current;
         private static readonly object s_lock = new object();
 
@@ -289,7 +292,7 @@ namespace CityHorizon
 
         public void ResetToDefaults()
         {
-            ModSettings d = new ModSettings();
+            ModSettings d = Default;
             CollisionEnabled = d.CollisionEnabled;
             CollideBuildings = d.CollideBuildings;
             CollideVehicles = d.CollideVehicles;

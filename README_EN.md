@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.10.5%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.10.6%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -125,9 +125,9 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 
 - Every screen rebuilt: `F9` garage, `F10` settings, driving HUD, placement card, toasts and the idle entry button — charcoal-blue translucent panels with vanilla steel-blue / sky-blue accents and soft shadows; settings use a vertical icon rail plus a content card, the garage adds colour-coded class badges and a Driving Settings shortcut button, and the settings footer offers a Vehicle Garage shortcut; sliders, toggles, keycaps and value pills are custom rounded controls. Switching between the garage and settings keeps the shared shell and backdrop in place: the outgoing page fades downward while the incoming page settles in from above, with the panel height easing smoothly between pages. Slider value fields use a crisp 1px cyan outline over a light chip, with a soft fade between rest and edit and aligned digits and units.
 - The idle entry button defaults to the right-hand native mod button column below `Esc`, automatically avoiding buttons already there, and can be dragged freely with its position remembered. With "Fold launcher button into the Unified UI panel" enabled, it registers into the UUI panel when UnifiedUILib is present and collapses with the panel; otherwise it falls back to the standalone button automatically. Toggling applies live.
-- Every driving key is rebindable on `F10` → Keys with conflict detection (names the owner and rejects) and one-click defaults; XInput gamepad auto-detection works alongside keyboard and mouse.
+- Every driving key is rebindable on `F10` → Keys with conflict detection (names the owner and rejects) and one-click defaults; each changed key also gets its own circular-arrow reset icon that restores only that binding (a default key held by another action swaps automatically with a toast); XInput gamepad auto-detection works alongside keyboard and mouse.
 - `Esc` always peels one layer: cancel rebinding → close the open panel/map → exit driving — it never drags the vanilla pause menu along. `F7` still opens the vanilla Debug Output window.
-- `F10` has six pages: Driving, Physics & Grip, Camera, Keys, General & Collision, Navigation & Map. Changes apply live and auto-save to `CityHorizon.xml`; "Reset to defaults" asks for confirmation; while a panel is open the mouse wheel only scrolls its list and never zooms the camera behind it.
+- `F10` has six pages: Driving, Physics & Grip, Camera, Keys, General & Collision, Navigation & Map. Changes apply live and auto-save to `CityHorizon.xml`; every slider, toggle, segmented choice and key that differs from its default fades in a circular-arrow reset button at the end of its row, restoring only that item; "Reset to defaults" still asks for confirmation; while a panel is open the mouse wheel only scrolls its list and never zooms the camera behind it.
 - Top-speed scale defaults to 1.0× (about 160 km/h for sedans, 90 km/h for buses, 85 km/h for trucks) and is adjustable from 0.4× to 4×.
 
 </details>

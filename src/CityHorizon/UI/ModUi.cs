@@ -117,6 +117,10 @@ namespace CityHorizon
         private const float AnimToggleTau = 0.055f;
         private const float AnimPlaceTau = 0.09f;
         private const float AnimFieldTau = 0.065f;
+        // Every settings row reserves this right-hand gutter so the per-option reset button
+        // can fade in/out without ever shifting the label, track or value field.
+        private const float ResetSlotW = 30f;
+        private const float ResetBtnSize = 24f;
 
         // Garage <-> Settings page swap: shared window shell, outgoing page exits
         // downward while the incoming page settles in from above.
@@ -193,11 +197,11 @@ namespace CityHorizon
         private Texture2D m_texDim, m_texWhite, m_texHairline, m_texSoftHairline, m_texAccent, m_texDot;
         private Texture2D m_iconAll, m_iconCar, m_iconVan, m_iconBus, m_iconTruck, m_iconOther;
         private Texture2D m_iconSearch, m_iconCheck;
-        private Texture2D m_iconBtnSettings, m_iconBtnGarage;
+        private Texture2D m_iconBtnSettings, m_iconBtnGarage, m_iconReset;
 
         // Box / panel styles
         private GUIStyle m_boxWindow, m_boxShadow, m_boxDeep, m_boxHud;
-        private GUIStyle m_boxRowHover, m_boxRowSel, m_boxTrack, m_boxChip;
+        private GUIStyle m_boxRowHover, m_boxRowSel, m_boxTrack, m_boxChip, m_boxResetHover;
         private GUIStyle m_boxToggle, m_boxToggleOn;
 
         // Controls
@@ -433,6 +437,7 @@ namespace CityHorizon
             m_boxRowHover = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.055f), clear, 0, 4), 6);
             m_boxRowSel = BoxStyle(RoundTex(new Color(accent.r, accent.g, accent.b, 0.16f), new Color(accent.r, accent.g, accent.b, 0.16f), clear, 0, 4), 6);
             m_boxChip = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.095f), 1, 4), 6);
+            m_boxResetHover = BoxStyle(RoundTex(new Color(accent.r, accent.g, accent.b, 0.14f), new Color(accent.r, accent.g, accent.b, 0.16f), accent, 1, 4), 6);
             // 9-sliced 1px solid accent outline for the active slider value field. The 8px
             // slice border keeps all four edges exactly 1px instead of stretching the texture.
             m_sliderFieldFrame = BoxStyle(RoundTex(clear, clear, accent, 1, 4), 8);
@@ -668,6 +673,7 @@ namespace CityHorizon
             });
             m_iconBtnSettings = LoadUiIcon("cityhorizon_settings_80");
             m_iconBtnGarage = LoadUiIcon("cityhorizon_garage_80");
+            m_iconReset = LoadUiIcon("cityhorizon_reset_80");
             EnsureMapInit();
         }
 
@@ -2448,34 +2454,34 @@ namespace CityHorizon
                 if (m_tabIndex == 0)
                 {
                     y = Section(y, I18n.T("转向", "Steering"));
-                    Slider(rowW, ref y, I18n.T("转向灵敏度", "Steering sensitivity"), I18n.T("整体转向响应倍率", "Overall steering response multiplier"), ref s.SteeringSensitivity, 0.3f, 2.5f, "0.00", "x", s);
-                    Slider(rowW, ref y, I18n.T("最大转向角", "Max steering angle"), I18n.T("低速时的前轮最大转角", "Front wheel angle at low speed"), ref s.SteeringMaxAngle, 20f, 50f, "0", "°", s);
-                    Slider(rowW, ref y, I18n.T("高速转向衰减", "High-speed steer falloff"), I18n.T("高速时限制打方向幅度，越大越稳", "Limits steering lock at speed"), ref s.SteeringSpeedFactor, 0f, 2.5f, "0.00", "", s);
-                    Slider(rowW, ref y, I18n.T("键盘打方向时间", "Keyboard steer-in time"), I18n.T("键盘/方向键打满方向所需秒数", "Seconds to full lock on keyboard"), ref s.KeyboardSteerTime, 0.03f, 0.6f, "0.00", "s", s);
-                    Slider(rowW, ref y, I18n.T("键盘回正时间", "Keyboard return time"), I18n.T("松开方向键后回正所需秒数", "Seconds to re-center on keyboard"), ref s.KeyboardReturnTime, 0.03f, 0.8f, "0.00", "s", s);
+                    Slider(rowW, ref y, I18n.T("转向灵敏度", "Steering sensitivity"), I18n.T("整体转向响应倍率", "Overall steering response multiplier"), ref s.SteeringSensitivity, 0.3f, 2.5f, "0.00", "x", ModSettings.Default.SteeringSensitivity, s);
+                    Slider(rowW, ref y, I18n.T("最大转向角", "Max steering angle"), I18n.T("低速时的前轮最大转角", "Front wheel angle at low speed"), ref s.SteeringMaxAngle, 20f, 50f, "0", "°", ModSettings.Default.SteeringMaxAngle, s);
+                    Slider(rowW, ref y, I18n.T("高速转向衰减", "High-speed steer falloff"), I18n.T("高速时限制打方向幅度，越大越稳", "Limits steering lock at speed"), ref s.SteeringSpeedFactor, 0f, 2.5f, "0.00", "", ModSettings.Default.SteeringSpeedFactor, s);
+                    Slider(rowW, ref y, I18n.T("键盘打方向时间", "Keyboard steer-in time"), I18n.T("键盘/方向键打满方向所需秒数", "Seconds to full lock on keyboard"), ref s.KeyboardSteerTime, 0.03f, 0.6f, "0.00", "s", ModSettings.Default.KeyboardSteerTime, s);
+                    Slider(rowW, ref y, I18n.T("键盘回正时间", "Keyboard return time"), I18n.T("松开方向键后回正所需秒数", "Seconds to re-center on keyboard"), ref s.KeyboardReturnTime, 0.03f, 0.8f, "0.00", "s", ModSettings.Default.KeyboardReturnTime, s);
                     y += 10f;
                     y = Section(y, I18n.T("油门与挡位", "Throttle & Gears"));
-                    Slider(rowW, ref y, I18n.T("加速缩放", "Acceleration scale"), I18n.T("功率与推背感倍率", "Engine power multiplier"), ref s.AccelerationScale, 0.3f, 3f, "0.00", "x", s);
-                    Slider(rowW, ref y, I18n.T("极速缩放", "Top speed scale"), I18n.T("各类车型最高时速倍率", "Top speed multiplier"), ref s.SpeedScale, 0.4f, 4f, "0.00", "x", s);
-                    Slider(rowW, ref y, I18n.T("油门响应时间", "Throttle response"), I18n.T("0 = 零延迟，越大越柔和", "0 = instant, higher = softer"), ref s.ThrottleResponse, 0f, 0.4f, "0.00", "s", s);
-                    Slider(rowW, ref y, I18n.T("刹车响应时间", "Brake response"), I18n.T("0 = 零延迟，越大越柔和", "0 = instant, higher = softer"), ref s.BrakeResponse, 0f, 0.4f, "0.00", "s", s);
+                    Slider(rowW, ref y, I18n.T("加速缩放", "Acceleration scale"), I18n.T("功率与推背感倍率", "Engine power multiplier"), ref s.AccelerationScale, 0.3f, 3f, "0.00", "x", ModSettings.Default.AccelerationScale, s);
+                    Slider(rowW, ref y, I18n.T("极速缩放", "Top speed scale"), I18n.T("各类车型最高时速倍率", "Top speed multiplier"), ref s.SpeedScale, 0.4f, 4f, "0.00", "x", ModSettings.Default.SpeedScale, s);
+                    Slider(rowW, ref y, I18n.T("油门响应时间", "Throttle response"), I18n.T("0 = 零延迟，越大越柔和", "0 = instant, higher = softer"), ref s.ThrottleResponse, 0f, 0.4f, "0.00", "s", ModSettings.Default.ThrottleResponse, s);
+                    Slider(rowW, ref y, I18n.T("刹车响应时间", "Brake response"), I18n.T("0 = 零延迟，越大越柔和", "0 = instant, higher = softer"), ref s.BrakeResponse, 0f, 0.4f, "0.00", "s", ModSettings.Default.BrakeResponse, s);
                     y += 10f;
                     y = Section(y, I18n.T("手柄", "Gamepad"));
-                    Slider(rowW, ref y, I18n.T("手柄死区", "Gamepad deadzone"), I18n.T("摇杆与扳机低于该阈值视为回中", "Ignore stick/trigger input below this"), ref s.GamepadDeadzone, 0f, 0.4f, "0.00", "", s);
-                    Slider(rowW, ref y, I18n.T("手柄输入曲线", "Gamepad input curve"), I18n.T("摇杆与扳机的响应曲线，越大越容易微操，1 为线性", "Stick/trigger response curve; higher = finer near center, 1 = linear"), ref s.GamepadCurve, 1f, 3f, "0.00", "", s);
+                    Slider(rowW, ref y, I18n.T("手柄死区", "Gamepad deadzone"), I18n.T("摇杆与扳机低于该阈值视为回中", "Ignore stick/trigger input below this"), ref s.GamepadDeadzone, 0f, 0.4f, "0.00", "", ModSettings.Default.GamepadDeadzone, s);
+                    Slider(rowW, ref y, I18n.T("手柄输入曲线", "Gamepad input curve"), I18n.T("摇杆与扳机的响应曲线，越大越容易微操，1 为线性", "Stick/trigger response curve; higher = finer near center, 1 = linear"), ref s.GamepadCurve, 1f, 3f, "0.00", "", ModSettings.Default.GamepadCurve, s);
                 }
                 else if (m_tabIndex == 1)
                 {
                     y = Section(y, I18n.T("抓地与稳定", "Grip & Stability"));
-                    Slider(rowW, ref y, I18n.T("轮胎抓地力", "Tire grip"), I18n.T("越高越抓地、越不飘，低则易滑", "Higher sticks more, lower slides"), ref s.Grip, 0.4f, 2.5f, "0.00", "x", s);
-                    Slider(rowW, ref y, I18n.T("车轮防抱死 ABS", "ABS strength"), I18n.T("0 关闭，1 完全防抱死", "0 off, 1 full anti-lock"), ref s.AbsStrength, 0f, 1f, "0.00", "", s);
-                    Slider(rowW, ref y, I18n.T("牵引力控制 TC", "Traction control"), I18n.T("抑制起步/出弯打滑", "Prevents wheelspin"), ref s.TcStrength, 0f, 1f, "0.00", "", s);
-                    Slider(rowW, ref y, I18n.T("车身稳定 ESC", "Stability control"), I18n.T("修正过度甩尾；0 可自由漂移", "Corrects slides; 0 allows drifting"), ref s.EscStrength, 0f, 1f, "0.00", "", s);
+                    Slider(rowW, ref y, I18n.T("轮胎抓地力", "Tire grip"), I18n.T("越高越抓地、越不飘，低则易滑", "Higher sticks more, lower slides"), ref s.Grip, 0.4f, 2.5f, "0.00", "x", ModSettings.Default.Grip, s);
+                    Slider(rowW, ref y, I18n.T("车轮防抱死 ABS", "ABS strength"), I18n.T("0 关闭，1 完全防抱死", "0 off, 1 full anti-lock"), ref s.AbsStrength, 0f, 1f, "0.00", "", ModSettings.Default.AbsStrength, s);
+                    Slider(rowW, ref y, I18n.T("牵引力控制 TC", "Traction control"), I18n.T("抑制起步/出弯打滑", "Prevents wheelspin"), ref s.TcStrength, 0f, 1f, "0.00", "", ModSettings.Default.TcStrength, s);
+                    Slider(rowW, ref y, I18n.T("车身稳定 ESC", "Stability control"), I18n.T("修正过度甩尾；0 可自由漂移", "Corrects slides; 0 allows drifting"), ref s.EscStrength, 0f, 1f, "0.00", "", ModSettings.Default.EscStrength, s);
                     y += 10f;
                     y = Section(y, I18n.T("悬挂与空气动力", "Suspension & Aero"));
-                    Slider(rowW, ref y, I18n.T("悬挂刚度", "Suspension stiffness"), I18n.T("越高越硬朗、侧倾越小", "Firmer = less body roll"), ref s.SuspensionStiffness, 0.4f, 2.5f, "0.00", "x", s);
-                    Slider(rowW, ref y, I18n.T("悬挂阻尼", "Suspension damping"), I18n.T("抑制多余弹跳", "Controls bounce"), ref s.SuspensionDamping, 0.4f, 2.5f, "0.00", "x", s);
-                    Slider(rowW, ref y, I18n.T("下压力", "Downforce"), I18n.T("高速时增加贴地力", "Extra grip at speed"), ref s.Downforce, 0f, 2.5f, "0.00", "", s);
+                    Slider(rowW, ref y, I18n.T("悬挂刚度", "Suspension stiffness"), I18n.T("越高越硬朗、侧倾越小", "Firmer = less body roll"), ref s.SuspensionStiffness, 0.4f, 2.5f, "0.00", "x", ModSettings.Default.SuspensionStiffness, s);
+                    Slider(rowW, ref y, I18n.T("悬挂阻尼", "Suspension damping"), I18n.T("抑制多余弹跳", "Controls bounce"), ref s.SuspensionDamping, 0.4f, 2.5f, "0.00", "x", ModSettings.Default.SuspensionDamping, s);
+                    Slider(rowW, ref y, I18n.T("下压力", "Downforce"), I18n.T("高速时增加贴地力", "Extra grip at speed"), ref s.Downforce, 0f, 2.5f, "0.00", "", ModSettings.Default.Downforce, s);
                 }
                 else if (m_tabIndex == 2)
                 {
@@ -2488,12 +2494,18 @@ namespace CityHorizon
                     {
                         int col = i % 4;
                         int row = i / 4;
-                        float bw = Mathf.Floor((rowW - 316f - 12f) / 4f);
+                        float bw = Mathf.Floor((rowW - ResetSlotW - 316f - 12f) / 4f);
                         if (AnimButton(new Rect(316f + col * (bw + 4f), y + row * 32f, bw, 28f), DriveCamera.ViewNameFor(i), s.DefaultView == i ? m_btnAccentSmall : m_btnSmall))
                         {
                             s.DefaultView = i;
                             s.Dirty = true;
                         }
+                    }
+                    if (ResetButton(ResetButtonRect(rowW, y + 14f), s.DefaultView != ModSettings.Default.DefaultView, 0x51D71A01) && s.DefaultView != ModSettings.Default.DefaultView)
+                    {
+                        s.DefaultView = ModSettings.Default.DefaultView;
+                        s.Dirty = true;
+                        ClearSliderEdit();
                     }
                     y += 100f;
                     GUI.Label(new Rect(12f, y, rowW - 12f, 20f),
@@ -2509,12 +2521,18 @@ namespace CityHorizon
                     };
                     for (int i = 0; i < 3; i++)
                     {
-                        float ew = Mathf.Floor((rowW - 316f - 8f) / 3f);
+                        float ew = Mathf.Floor((rowW - ResetSlotW - 316f - 8f) / 3f);
                         if (AnimButton(new Rect(316f + i * (ew + 4f), y, ew, 28f), exitNames[i], s.ExitViewMode == i ? m_btnAccentSmall : m_btnSmall))
                         {
                             s.ExitViewMode = i;
                             s.Dirty = true;
                         }
+                    }
+                    if (ResetButton(ResetButtonRect(rowW, y + 14f), s.ExitViewMode != ModSettings.Default.ExitViewMode, 0x51D71A02) && s.ExitViewMode != ModSettings.Default.ExitViewMode)
+                    {
+                        s.ExitViewMode = ModSettings.Default.ExitViewMode;
+                        s.Dirty = true;
+                        ClearSliderEdit();
                     }
                     y += 32f;
                     GUI.Label(new Rect(12f, y, rowW - 12f, 20f),
@@ -2522,70 +2540,51 @@ namespace CityHorizon
                                "The camera blends for ~0.45 s to the chosen exit view; the car fades out."),
                         m_lblTiny);
                     y += 26f;
-                    Slider(rowW, ref y, I18n.T("座舱视场角 FOV", "Cockpit FOV"), I18n.T("座舱第一人称的纵向视野角度", "Vertical field of view in cockpit"), ref s.CockpitFov, 45f, 105f, "0", "°", s);
-                    Slider(rowW, ref y, I18n.T("外部视角 FOV", "Exterior FOV"), I18n.T("引擎盖/保险杠/追尾/车顶等外部视角的基础纵向视野", "Base vertical FOV for hood, bumper, chase, roof and other exterior views"), ref s.ExternalFov, 45f, 100f, "0", "°", s);
-                    Slider(rowW, ref y, I18n.T("追尾距离", "Chase distance"), I18n.T("追尾、航拍、侧拍、环绕的距离倍率", "Distance multiplier for chase, drone, side and orbit views"), ref s.ChaseDistance, 0.7f, 1.5f, "0.00", "x", s);
-                    Slider(rowW, ref y, I18n.T("追尾高度", "Chase height"), I18n.T("追尾类视角的机位高度倍率", "Height multiplier for chase-family views"), ref s.ChaseHeight, 0.7f, 1.5f, "0.00", "x", s);
-                    bool oldTurn = s.LookIntoTurn;
-                    bool newTurn = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.LookIntoTurn, I18n.T("入弯视线：转向时追尾镜头自动看向弯内", "Look into turn: chase cameras lean toward the corner"));
-                    if (newTurn != oldTurn) { s.LookIntoTurn = newTurn; s.Dirty = true; }
+                    Slider(rowW, ref y, I18n.T("座舱视场角 FOV", "Cockpit FOV"), I18n.T("座舱第一人称的纵向视野角度", "Vertical field of view in cockpit"), ref s.CockpitFov, 45f, 105f, "0", "°", ModSettings.Default.CockpitFov, s);
+                    Slider(rowW, ref y, I18n.T("外部视角 FOV", "Exterior FOV"), I18n.T("引擎盖/保险杠/追尾/车顶等外部视角的基础纵向视野", "Base vertical FOV for hood, bumper, chase, roof and other exterior views"), ref s.ExternalFov, 45f, 100f, "0", "°", ModSettings.Default.ExternalFov, s);
+                    Slider(rowW, ref y, I18n.T("追尾距离", "Chase distance"), I18n.T("追尾、航拍、侧拍、环绕的距离倍率", "Distance multiplier for chase, drone, side and orbit views"), ref s.ChaseDistance, 0.7f, 1.5f, "0.00", "x", ModSettings.Default.ChaseDistance, s);
+                    Slider(rowW, ref y, I18n.T("追尾高度", "Chase height"), I18n.T("追尾类视角的机位高度倍率", "Height multiplier for chase-family views"), ref s.ChaseHeight, 0.7f, 1.5f, "0.00", "x", ModSettings.Default.ChaseHeight, s);
+                    ToggleRow(rowW, y, I18n.T("入弯视线：转向时追尾镜头自动看向弯内", "Look into turn: chase cameras lean toward the corner"), ref s.LookIntoTurn, ModSettings.Default.LookIntoTurn, s);
                     y += 34f;
-                    Slider(rowW, ref y, I18n.T("速度感 FOV", "Speed FOV boost"), I18n.T("越快视野越广，增加速度感", "Wider FOV at high speed"), ref s.SpeedFov, 0f, 30f, "0.0", "°", s);
-                    Slider(rowW, ref y, I18n.T("镜头颠簸", "Camera shake"), I18n.T("路面与高速震动强度（1 = 旧版 0.5 的手感）", "Road/speed vibration (1 = old 0.5 feel)"), ref s.CameraShake, 0f, 4f, "0.0", "", s);
-                    Slider(rowW, ref y, I18n.T("加减速俯仰", "Accel pitch effect"), I18n.T("加速抬头/刹车点头幅度", "Nose lift/dive feel"), ref s.CameraPitchEffect, 0f, 2.5f, "0.00", "", s);
-                    Slider(rowW, ref y, I18n.T("过弯侧倾", "Cornering roll"), I18n.T("过弯时镜头额外倾斜", "Extra camera lean in turns"), ref s.CameraRollEffect, 0f, 2.5f, "0.00", "", s);
+                    Slider(rowW, ref y, I18n.T("速度感 FOV", "Speed FOV boost"), I18n.T("越快视野越广，增加速度感", "Wider FOV at high speed"), ref s.SpeedFov, 0f, 30f, "0.0", "°", ModSettings.Default.SpeedFov, s);
+                    Slider(rowW, ref y, I18n.T("镜头颠簸", "Camera shake"), I18n.T("路面与高速震动强度（1 = 旧版 0.5 的手感）", "Road/speed vibration (1 = old 0.5 feel)"), ref s.CameraShake, 0f, 4f, "0.0", "", ModSettings.Default.CameraShake, s);
+                    Slider(rowW, ref y, I18n.T("加减速俯仰", "Accel pitch effect"), I18n.T("加速抬头/刹车点头幅度", "Nose lift/dive feel"), ref s.CameraPitchEffect, 0f, 2.5f, "0.00", "", ModSettings.Default.CameraPitchEffect, s);
+                    Slider(rowW, ref y, I18n.T("过弯侧倾", "Cornering roll"), I18n.T("过弯时镜头额外倾斜", "Extra camera lean in turns"), ref s.CameraRollEffect, 0f, 2.5f, "0.00", "", ModSettings.Default.CameraRollEffect, s);
                     y += 10f;
                     y = Section(y, I18n.T("环视", "Look-around"));
-                    Slider(rowW, ref y, I18n.T("鼠标环视灵敏度", "Mouse look sensitivity"), I18n.T("按住右键环视时的灵敏度", "While holding RMB"), ref s.MouseSensitivity, 0.2f, 8f, "0.00", "", s);
-                    Slider(rowW, ref y, I18n.T("手柄环视灵敏度", "Gamepad look sensitivity"), I18n.T("右摇杆环视速度", "Right stick look speed"), ref s.GamepadLookSensitivity, 30f, 360f, "0", "°/s", s);
-                    Slider(rowW, ref y, I18n.T("方向键环视速度", "Arrow-key look speed"), I18n.T("按住方向键 ←→↑↓ 转视角的速度", "Look speed while holding the arrow keys"), ref s.ArrowLookSensitivity, 30f, 360f, "0", "°/s", s);
-                    Slider(rowW, ref y, I18n.T("回正时间", "Look recenter time"), I18n.T("松开环视后视线回正快慢", "Time to return to forward"), ref s.LookRecenterTime, 0.05f, 2f, "0.00", "s", s);
+                    Slider(rowW, ref y, I18n.T("鼠标环视灵敏度", "Mouse look sensitivity"), I18n.T("按住右键环视时的灵敏度", "While holding RMB"), ref s.MouseSensitivity, 0.2f, 8f, "0.00", "", ModSettings.Default.MouseSensitivity, s);
+                    Slider(rowW, ref y, I18n.T("手柄环视灵敏度", "Gamepad look sensitivity"), I18n.T("右摇杆环视速度", "Right stick look speed"), ref s.GamepadLookSensitivity, 30f, 360f, "0", "°/s", ModSettings.Default.GamepadLookSensitivity, s);
+                    Slider(rowW, ref y, I18n.T("方向键环视速度", "Arrow-key look speed"), I18n.T("按住方向键 ←→↑↓ 转视角的速度", "Look speed while holding the arrow keys"), ref s.ArrowLookSensitivity, 30f, 360f, "0", "°/s", ModSettings.Default.ArrowLookSensitivity, s);
+                    Slider(rowW, ref y, I18n.T("回正时间", "Look recenter time"), I18n.T("松开环视后视线回正快慢", "Time to return to forward"), ref s.LookRecenterTime, 0.05f, 2f, "0.00", "s", ModSettings.Default.LookRecenterTime, s);
                     y += 10f;
                     y = Section(y, I18n.T("座舱位置与大小", "Seat & Cockpit"));
-                    Slider(rowW, ref y, I18n.T("座椅前后", "Seat fore/aft"), I18n.T("正值向后挪，看清仪表台", "Positive moves camera back"), ref s.SeatOffsetZ, -0.6f, 0.6f, "0.00", "m", s);
-                    Slider(rowW, ref y, I18n.T("座椅高度", "Seat height"), I18n.T("调整驾驶员视点高度", "Eye height offset"), ref s.SeatOffsetY, -0.35f, 0.35f, "0.00", "m", s);
-                    Slider(rowW, ref y, I18n.T("座椅左右", "Seat lateral"), I18n.T("左右微调视点", "Eye lateral offset"), ref s.SeatOffsetX, -0.5f, 0.5f, "0.00", "m", s);
-                    Slider(rowW, ref y, I18n.T("座舱缩放", "Cockpit scale"), I18n.T("整体放大/缩小座舱模型", "Scale the cockpit model"), ref s.CockpitScale, 0.65f, 1.4f, "0.00", "x", s);
-                    bool oldHud = s.HideHud;
-                    bool newHud = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.HideHud, I18n.T("隐藏驾驶 HUD（只保留纯视角画面）", "Hide driving HUD (clean view)"));
-                    if (newHud != oldHud) { s.HideHud = newHud; s.Dirty = true; }
+                    Slider(rowW, ref y, I18n.T("座椅前后", "Seat fore/aft"), I18n.T("正值向后挪，看清仪表台", "Positive moves camera back"), ref s.SeatOffsetZ, -0.6f, 0.6f, "0.00", "m", ModSettings.Default.SeatOffsetZ, s);
+                    Slider(rowW, ref y, I18n.T("座椅高度", "Seat height"), I18n.T("调整驾驶员视点高度", "Eye height offset"), ref s.SeatOffsetY, -0.35f, 0.35f, "0.00", "m", ModSettings.Default.SeatOffsetY, s);
+                    Slider(rowW, ref y, I18n.T("座椅左右", "Seat lateral"), I18n.T("左右微调视点", "Eye lateral offset"), ref s.SeatOffsetX, -0.5f, 0.5f, "0.00", "m", ModSettings.Default.SeatOffsetX, s);
+                    Slider(rowW, ref y, I18n.T("座舱缩放", "Cockpit scale"), I18n.T("整体放大/缩小座舱模型", "Scale the cockpit model"), ref s.CockpitScale, 0.65f, 1.4f, "0.00", "x", ModSettings.Default.CockpitScale, s);
+                    ToggleRow(rowW, y, I18n.T("隐藏驾驶 HUD（只保留纯视角画面）", "Hide driving HUD (clean view)"), ref s.HideHud, ModSettings.Default.HideHud, s);
                     y += 34f;
                     y += 10f;
                     y = Section(y, I18n.T("HUD 动画", "HUD Motion"));
-                    bool oldSpeedAnim = s.SpeedNumberAnim;
-                    bool newSpeedAnim = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.SpeedNumberAnim,
-                        I18n.T("速度数字切换动画（增大下滑淡入，减小上滑淡入）", "Speed digits: slide + fade (down when increasing, up when decreasing)"));
-                    if (newSpeedAnim != oldSpeedAnim) { s.SpeedNumberAnim = newSpeedAnim; s.Dirty = true; }
+                    ToggleRow(rowW, y, I18n.T("速度数字切换动画（增大下滑淡入，减小上滑淡入）", "Speed digits: slide + fade (down when increasing, up when decreasing)"), ref s.SpeedNumberAnim, ModSettings.Default.SpeedNumberAnim, s);
                     y += 34f;
-                    bool oldGearAnim = s.GearNumberAnim;
-                    bool newGearAnim = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.GearNumberAnim,
-                        I18n.T("档位切换动画（升挡下滑淡入，降挡上滑淡入）", "Gear changes: slide + fade (down on upshift, up on downshift)"));
-                    if (newGearAnim != oldGearAnim) { s.GearNumberAnim = newGearAnim; s.Dirty = true; }
+                    ToggleRow(rowW, y, I18n.T("档位切换动画（升挡下滑淡入，降挡上滑淡入）", "Gear changes: slide + fade (down on upshift, up on downshift)"), ref s.GearNumberAnim, ModSettings.Default.GearNumberAnim, s);
                     y += 34f;
                     y += 10f;
                     y = Section(y, I18n.T("轮胎特效", "Tire Effects"));
-                    bool oldSkid = s.SkidMarksEnabled;
-                    bool newSkid = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.SkidMarksEnabled,
-                        I18n.T("漂移与手刹时在地面留下轮胎刹车印", "Leave tire skid marks when drifting or handbraking"));
-                    if (newSkid != oldSkid) { s.SkidMarksEnabled = newSkid; s.Dirty = true; }
+                    ToggleRow(rowW, y, I18n.T("漂移与手刹时在地面留下轮胎刹车印", "Leave tire skid marks when drifting or handbraking"), ref s.SkidMarksEnabled, ModSettings.Default.SkidMarksEnabled, s);
                     y += 34f;
                     if (s.SkidMarksEnabled)
                     {
-                        Slider(rowW, ref y, I18n.T("轮胎印浓度", "Tire mark strength"), I18n.T("20% 清淡 · 70% 标准 · 100% 浓黑", "20% subtle · 70% standard · 100% bold"), ref s.SkidMarkStrength, 20f, 100f, "0", "%", s);
+                        Slider(rowW, ref y, I18n.T("轮胎印浓度", "Tire mark strength"), I18n.T("20% 清淡 · 70% 标准 · 100% 浓黑", "20% subtle · 70% standard · 100% bold"), ref s.SkidMarkStrength, 20f, 100f, "0", "%", ModSettings.Default.SkidMarkStrength, s);
                     }
-                    bool oldSmoke = s.TireSmokeEnabled;
-                    bool newSmoke = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.TireSmokeEnabled,
-                        I18n.T("漂移与手刹时冒少量轮胎白烟", "A light puff of white tire smoke while drifting or handbraking"));
-                    if (newSmoke != oldSmoke) { s.TireSmokeEnabled = newSmoke; s.Dirty = true; }
+                    ToggleRow(rowW, y, I18n.T("漂移与手刹时冒少量轮胎白烟", "A light puff of white tire smoke while drifting or handbraking"), ref s.TireSmokeEnabled, ModSettings.Default.TireSmokeEnabled, s);
                     y += 34f;
                 }
                 else if (m_tabIndex == 4)
                 {
                     y = Section(y, I18n.T("入口按钮", "Launcher Button"));
-                    bool oldFoldUui = s.LauncherFoldUui;
-                    bool newFoldUui = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.LauncherFoldUui,
-                        I18n.T("折叠进 Unified UI 面板（关闭则使用右上角独立按钮）", "Fold launcher button into the Unified UI panel (off: standalone button in the Esc column)"));
-                    if (newFoldUui != oldFoldUui) { s.LauncherFoldUui = newFoldUui; s.Dirty = true; }
+                    ToggleRow(rowW, y, I18n.T("折叠进 Unified UI 面板（关闭则使用右上角独立按钮）", "Fold launcher button into the Unified UI panel (off: standalone button in the Esc column)"), ref s.LauncherFoldUui, ModSettings.Default.LauncherFoldUui, s);
                     y += 34f;
                     string launcherNote = I18n.T("开启后：检测到 Unified UI 库时，入口按钮会进入 UUI 面板并随面板收起；未检测到则自动继续使用右上角独立按钮。关闭后始终使用右上角 Esc 列的独立按钮。切换立即生效。",
                             "On: the entry button folds into the Unified UI panel when UnifiedUILib is present; if no library is found it falls back to the standalone Esc-column button. Off: always use the standalone button. Changes apply immediately.");
@@ -2594,17 +2593,13 @@ namespace CityHorizon
                     y += launcherNoteH + 14f;
 
                     y = Section(y, I18n.T("碰撞（只挡玩家车，不改变原版模拟）", "Collision (blocks only your car; vanilla sim untouched)"));
-                    bool col = CheckBox(new Rect(12f, y + 4f, rowW - 12f, 28f), s.CollisionEnabled, I18n.T("总开关：开启后按下方分类阻挡座驾（默认开，游戏内 X 切换）", "Master switch: apply the block types below (default ON, press X in game)"));
-                    if (col != s.CollisionEnabled) { s.CollisionEnabled = col; s.Dirty = true; }
+                    ToggleRow(rowW, y + 2f, I18n.T("总开关：开启后按下方分类阻挡座驾（默认开，游戏内 X 切换）", "Master switch: apply the block types below (default ON, press X in game)"), ref s.CollisionEnabled, ModSettings.Default.CollisionEnabled, s);
                     y += 36f;
-                    bool bld = CheckBox(new Rect(32f, y + 4f, rowW - 32f, 28f), s.CollideBuildings, I18n.T("建筑物阻挡座驾（默认开）", "Buildings block the car (default ON)"));
-                    if (bld != s.CollideBuildings) { s.CollideBuildings = bld; s.Dirty = true; }
+                    ToggleRow(rowW, y + 2f, I18n.T("建筑物阻挡座驾（默认开）", "Buildings block the car (default ON)"), ref s.CollideBuildings, ModSettings.Default.CollideBuildings, s, 20f);
                     y += 34f;
-                    bool veh = CheckBox(new Rect(32f, y + 4f, rowW - 32f, 28f), s.CollideVehicles, I18n.T("车辆阻挡座驾（默认关）", "Vehicles block the car (default OFF)"));
-                    if (veh != s.CollideVehicles) { s.CollideVehicles = veh; s.Dirty = true; }
+                    ToggleRow(rowW, y + 2f, I18n.T("车辆阻挡座驾（默认关）", "Vehicles block the car (default OFF)"), ref s.CollideVehicles, ModSettings.Default.CollideVehicles, s, 20f);
                     y += 34f;
-                    bool ped = CheckBox(new Rect(32f, y + 4f, rowW - 32f, 28f), s.CollidePedestrians, I18n.T("行人阻挡座驾（默认关）", "Pedestrians block the car (default OFF)"));
-                    if (ped != s.CollidePedestrians) { s.CollidePedestrians = ped; s.Dirty = true; }
+                    ToggleRow(rowW, y + 2f, I18n.T("行人阻挡座驾（默认关）", "Pedestrians block the car (default OFF)"), ref s.CollidePedestrians, ModSettings.Default.CollidePedestrians, s, 20f);
                     y += 34f;
                     string colNote = I18n.T("说明：总开关开启时，上面三类分别生效，默认只挡建筑物。碰撞只是几何阻挡，不会推动/损坏对方，也不会触发投诉、死亡或物流变化。座驾不会注册进原版交通。",
                             "Note: the three types above apply independently while the master switch is on; by default only buildings block the car. Collision is purely geometric and never pushes or damages others or triggers complaints, deaths or logistics changes.");
@@ -2613,10 +2608,7 @@ namespace CityHorizon
                     y += colNoteH + 14f;
 
                     y = Section(y, I18n.T("界面", "Interface"));
-                    bool oldUiAnim = s.UiAnimations;
-                    bool newUiAnim = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.UiAnimations,
-                        I18n.T("界面动效（按钮、面板、切页与提示的平滑过渡）", "UI motion (smooth transitions for buttons, panels, tabs and toasts)"));
-                    if (newUiAnim != oldUiAnim) { s.UiAnimations = newUiAnim; s.Dirty = true; }
+                    ToggleRow(rowW, y, I18n.T("界面动效（按钮、面板、切页与提示的平滑过渡）", "UI motion (smooth transitions for buttons, panels, tabs and toasts)"), ref s.UiAnimations, ModSettings.Default.UiAnimations, s);
                     y += 36f;
 
                     y = Section(y, I18n.T("语言", "Language"));
@@ -2629,6 +2621,12 @@ namespace CityHorizon
                             s.Language = i;
                             s.Dirty = true;
                         }
+                    }
+                    if (ResetButton(ResetButtonRect(rowW, y + 14f), s.Language != ModSettings.Default.Language, 0x51D71A03) && s.Language != ModSettings.Default.Language)
+                    {
+                        s.Language = ModSettings.Default.Language;
+                        s.Dirty = true;
+                        ClearSliderEdit();
                     }
                     y += 42f;
 
@@ -2658,49 +2656,33 @@ namespace CityHorizon
                 else if (m_tabIndex == 5)
                 {
                     y = Section(y, I18n.T("小地图", "Minimap"));
-                    bool oldEn = s.MinimapEnabled;
-                    bool newEn = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.MinimapEnabled, I18n.T("驾驶时在左下角显示导航小地图", "Show the navigation minimap while driving"));
-                    if (newEn != oldEn) { s.MinimapEnabled = newEn; s.Dirty = true; }
+                    ToggleRow(rowW, y, I18n.T("驾驶时在左下角显示导航小地图", "Show the navigation minimap while driving"), ref s.MinimapEnabled, ModSettings.Default.MinimapEnabled, s);
                     y += 34f;
-                    bool oldHead = s.MinimapHeadingUp;
-                    bool newHead = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.MinimapHeadingUp, I18n.T("车头朝上（关闭则固定北向朝上）", "Heading up (off = fixed north up)"));
-                    if (newHead != oldHead) { s.MinimapHeadingUp = newHead; s.Dirty = true; }
+                    ToggleRow(rowW, y, I18n.T("车头朝上（关闭则固定北向朝上）", "Heading up (off = fixed north up)"), ref s.MinimapHeadingUp, ModSettings.Default.MinimapHeadingUp, s);
                     y += 34f;
-                    bool oldAuto = s.MinimapAutoZoom;
-                    bool newAuto = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.MinimapAutoZoom, I18n.T("随车速自动缩放视野（越快看得越远）", "Auto zoom with speed (see farther at speed)"));
-                    if (newAuto != oldAuto) { s.MinimapAutoZoom = newAuto; s.Dirty = true; }
+                    ToggleRow(rowW, y, I18n.T("随车速自动缩放视野（越快看得越远）", "Auto zoom with speed (see farther at speed)"), ref s.MinimapAutoZoom, ModSettings.Default.MinimapAutoZoom, s);
                     y += 36f;
-                    Slider(rowW, ref y, I18n.T("小地图大小", "Minimap size"), I18n.T("0.80 小巧 · 1.00 标准 · 1.40 醒目", "0.80 compact · 1.00 standard · 1.40 large"), ref s.MinimapScale, 0.8f, 1.4f, "0.00", "x", s);
+                    Slider(rowW, ref y, I18n.T("小地图大小", "Minimap size"), I18n.T("0.80 小巧 · 1.00 标准 · 1.40 醒目", "0.80 compact · 1.00 standard · 1.40 large"), ref s.MinimapScale, 0.8f, 1.4f, "0.00", "x", ModSettings.Default.MinimapScale, s);
                     y += 10f;
                     y = Section(y, I18n.T("3D 导航引导线", "3D Route Guide"));
-                    bool oldG = s.GuidelineEnabled;
-                    bool newG = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.GuidelineEnabled, I18n.T("驾驶时在路面显示 3D 导航引导线（光带 + 终点光环）", "Show the 3D navigation guide on the road while driving (ribbon + destination halo)"));
-                    if (newG != oldG) { s.GuidelineEnabled = newG; s.Dirty = true; }
+                    ToggleRow(rowW, y, I18n.T("驾驶时在路面显示 3D 导航引导线（光带 + 终点光环）", "Show the 3D navigation guide on the road while driving (ribbon + destination halo)"), ref s.GuidelineEnabled, ModSettings.Default.GuidelineEnabled, s);
                     y += 34f;
                     if (s.GuidelineEnabled)
                     {
-                        bool oldCh = s.GuidelineChevrons;
-                        bool newCh = CheckBox(new Rect(32f, y + 2f, rowW - 32f, 28f), s.GuidelineChevrons, I18n.T("显示流动箭头（关闭后只保留柔光带）", "Flowing chevrons (off = soft light ribbon only)"));
-                        if (newCh != oldCh) { s.GuidelineChevrons = newCh; s.Dirty = true; }
+                        ToggleRow(rowW, y, I18n.T("显示流动箭头（关闭后只保留柔光带）", "Flowing chevrons (off = soft light ribbon only)"), ref s.GuidelineChevrons, ModSettings.Default.GuidelineChevrons, s, 20f);
                         y += 32f;
-                        bool oldHalo = s.GuidelineDestHalo;
-                        bool newHalo = CheckBox(new Rect(32f, y + 2f, rowW - 32f, 28f), s.GuidelineDestHalo, I18n.T("终点脉冲光环（接近目的地时出现）", "Pulsing destination halo (appears as you approach)"));
-                        if (newHalo != oldHalo) { s.GuidelineDestHalo = newHalo; s.Dirty = true; }
+                        ToggleRow(rowW, y, I18n.T("终点脉冲光环（接近目的地时出现）", "Pulsing destination halo (appears as you approach)"), ref s.GuidelineDestHalo, ModSettings.Default.GuidelineDestHalo, s, 20f);
                         y += 36f;
-                        Slider(rowW, ref y, I18n.T("引导线长度", "Guide length"), I18n.T("45 精简 · 80 标准 · 120 远景", "45 compact · 80 standard · 120 long-range"), ref s.GuidelineRange, 45f, 120f, "0", " m", s);
-                        Slider(rowW, ref y, I18n.T("引导线亮度", "Guide brightness"), I18n.T("35% 低调 · 85% 标准 · 100% 醒目", "35% subtle · 85% standard · 100% bold"), ref s.GuidelineBrightness, 35f, 100f, "0", "%", s);
+                        Slider(rowW, ref y, I18n.T("引导线长度", "Guide length"), I18n.T("45 精简 · 80 标准 · 120 远景", "45 compact · 80 standard · 120 long-range"), ref s.GuidelineRange, 45f, 120f, "0", " m", ModSettings.Default.GuidelineRange, s);
+                        Slider(rowW, ref y, I18n.T("引导线亮度", "Guide brightness"), I18n.T("35% 低调 · 85% 标准 · 100% 醒目", "35% subtle · 85% standard · 100% bold"), ref s.GuidelineBrightness, 35f, 100f, "0", "%", ModSettings.Default.GuidelineBrightness, s);
                     }
                     y += 10f;
                     y = Section(y, I18n.T("城市地图", "City Map"));
-                    bool oldB = s.MapShowBuildings;
-                    bool newB = CheckBox(new Rect(12f, y + 2f, rowW - 12f, 28f), s.MapShowBuildings, I18n.T("显示建筑轮廓（关闭后地图更简洁）", "Show building footprints (cleaner map when off)"));
-                    if (newB != oldB) { s.MapShowBuildings = newB; s.Dirty = true; }
+                    ToggleRow(rowW, y, I18n.T("显示建筑轮廓（关闭后地图更简洁）", "Show building footprints (cleaner map when off)"), ref s.MapShowBuildings, ModSettings.Default.MapShowBuildings, s);
                     y += 34f;
                     if (s.MapShowBuildings)
                     {
-                        bool oldCol = s.MapColorBuildings;
-                        bool newCol = CheckBox(new Rect(32f, y + 2f, rowW - 32f, 28f), s.MapColorBuildings, I18n.T("按建筑类型着色（关闭后统一为中性蓝灰）", "Colour buildings by type (off = neutral slate)"));
-                        if (newCol != oldCol) { s.MapColorBuildings = newCol; s.Dirty = true; }
+                        ToggleRow(rowW, y, I18n.T("按建筑类型着色（关闭后统一为中性蓝灰）", "Colour buildings by type (off = neutral slate)"), ref s.MapColorBuildings, ModSettings.Default.MapColorBuildings, s, 20f);
                         y += 34f;
                     }
                     y += 2f;
@@ -2812,9 +2794,49 @@ namespace CityHorizon
             }
         }
 
+        private void ResetKeyBinding(ModSettings s, GameAction act, KeyCode defKey)
+        {
+            if (s == null) return;
+            if (s.Keys == null || s.Keys.Length != GameKeys.Count) s.Keys = GameKeys.Defaults();
+            int idx = (int)act;
+            KeyCode cur = GameKeys.Get(s, act);
+            if (cur == defKey) return;
+            int owner = GameKeys.FindOwner(s, defKey, idx);
+            s.Keys[idx] = (int)defKey;
+            if (owner >= 0)
+            {
+                // Swap with the action currently holding this default key so bindings stay unique.
+                if (GameKeys.IsBindable((int)cur))
+                {
+                    s.Keys[owner] = (int)cur;
+                }
+                else
+                {
+                    int od = GameKeys.Defaults()[owner];
+                    bool taken = false;
+                    for (int j = 0; j < GameKeys.Count; j++)
+                    {
+                        if (j == owner) continue;
+                        if (s.Keys[j] == od) { taken = true; break; }
+                    }
+                    s.Keys[owner] = taken ? (int)KeyCode.None : od;
+                }
+                SetToast(string.Format(
+                    I18n.T("「{0}」已恢复 {1}，「{2}」改为 {3}", "\"{0}\" restored to {1}; \"{2}\" moved to {3}"),
+                    GameKeys.ActionLabel(act), GameKeys.Display(defKey),
+                    GameKeys.ActionLabel((GameAction)owner), GameKeys.Display(cur)),
+                    2.4f);
+            }
+            s.Dirty = true;
+            m_captureAction = -1;
+            m_captureMsg = "";
+            ClearSliderEdit();
+        }
+
         private float DrawKeysTab(ModSettings s, float startY, float rowW)
         {
             float y = startY;
+            int[] keyDefaults = GameKeys.Defaults();
             y = Section(y, I18n.T("键盘键位（点击右侧按键后按下新键；Esc 或点击空白处取消）",
                                    "Keyboard bindings (click a key, then press the new one; Esc or a click cancels)"));
 
@@ -2822,8 +2844,8 @@ namespace CityHorizon
             {
                 GameAction ca = (GameAction)m_captureAction;
                 string banner = m_captureAction == (int)GameAction.ExitVehicle
-                    ? string.Format(I18n.T("正在为「{0}」设置新按键：请按下新键（Esc 取消；要恢复 Esc 退出请用下方「恢复默认键位」）",
-                                           "Setting \"{0}\": press a key (Esc cancels; use \"Restore default keys\" below to get Esc back)"),
+                    ? string.Format(I18n.T("正在为「{0}」设置新按键：请按下新键（Esc 取消；要恢复 Esc 退出可点该行右侧的回转图标）",
+                                           "Setting \"{0}\": press a key (Esc cancels; use the reset icon on this row to get Esc back)"),
                                     GameKeys.ActionLabel(ca))
                     : string.Format(I18n.T("正在为「{0}」设置新按键：请按下新键（Esc 取消）", "Setting \"{0}\": press a key (Esc cancels)"),
                                     GameKeys.ActionLabel(ca));
@@ -2866,18 +2888,24 @@ namespace CityHorizon
                         m_captureMsgColor = new Color(0.816f, 0.396f, 0.345f, 1f);
                     }
                 }
+                KeyCode defKey = (KeyCode)keyDefaults[i];
+                Rect keyResetRect = new Rect(434f, y + 4f, ResetBtnSize, ResetBtnSize);
+                if (ResetButton(keyResetRect, k != defKey, unchecked(0x6B1D5E77 ^ (i * 397))))
+                    ResetKeyBinding(s, act, defKey);
 
                 Color oldC = GUI.contentColor;
                 string note = GameKeys.VanillaNote(k);
+                const float noteX = 466f;
+                float noteW = Mathf.Max(60f, rowW - noteX - 10f);
                 if (cap)
                 {
                     GUI.contentColor = new Color(0.898f, 0.647f, 0.294f, 1f);
-                    GUI.Label(new Rect(442f, y, rowW - 452f, 32f), I18n.T("等待按键…（Esc 取消）", "Waiting for a key… (Esc cancels)"), m_lblTiny);
+                    GUI.Label(new Rect(noteX, y, noteW, 32f), I18n.T("等待按键…（Esc 取消）", "Waiting for a key… (Esc cancels)"), m_lblTiny);
                 }
                 else if (!string.IsNullOrEmpty(note))
                 {
                     GUI.contentColor = new Color(0.898f, 0.647f, 0.294f, 1f);
-                    GUI.Label(new Rect(442f, y, rowW - 452f, 32f), note, m_lblTiny);
+                    GUI.Label(new Rect(noteX, y, noteW, 32f), note, m_lblTiny);
                 }
                 if (hasMsg)
                 {
@@ -2914,8 +2942,8 @@ namespace CityHorizon
                 GUI.Label(new Rect(266f, y, rowW - 266f, 32f), string.Format(I18n.T("将在 {0:0.0}s 后取消", "Cancels in {0:0.0}s"), m_keyResetConfirmUntil - Time.unscaledTime), m_lblTiny);
             y += 42f;
 
-            string keyNote = I18n.T("说明：改动立即生效并随设置一起保存；手柄按键和鼠标右键环视固定不可改。被原版占用的键（空格 / 1 2 3 / Esc）在驾驶时自动屏蔽原版功能，退出驾驶或打开面板后恢复原版行为。",
-                                    "Changes apply live and are saved with the settings. Gamepad buttons and RMB look are fixed. Keys shared with the base game (Space / 1 2 3 / Esc) suppress the vanilla action while driving; exiting the vehicle or opening a panel restores vanilla behaviour.");
+            string keyNote = I18n.T("说明：改动立即生效并随设置一起保存；点击每行右侧的回转图标可单独恢复该键（若默认键被其他功能占用会自动交换），也可用上方「恢复默认键位」全部恢复。手柄按键和鼠标右键环视固定不可改。被原版占用的键（空格 / 1 2 3 / Esc）在驾驶时自动屏蔽原版功能，退出驾驶或打开面板后恢复原版行为。",
+                                    "Changes apply live and are saved with the settings. Click the circular-arrow icon on a row to restore just that key (if its default is taken, the two bindings swap automatically), or use \"Restore default keys\" above to reset all. Gamepad buttons and RMB look are fixed. Keys shared with the base game (Space / 1 2 3 / Esc) suppress the vanilla action while driving; exiting the vehicle or opening a panel restores vanilla behaviour.");
             float keyNoteH = Mathf.Max(18f, m_noteWrap.CalcHeight(new GUIContent(keyNote), rowW - 30f));
             GUI.Label(new Rect(14f, y, rowW - 30f, keyNoteH + 2f), keyNote, m_noteWrap);
             return y + keyNoteH + 14f;
@@ -2933,6 +2961,58 @@ namespace CityHorizon
             if (lineX < m_contentW)
                 GUI.DrawTexture(new Rect(lineX, y + 9f, m_contentW - lineX, 1f), m_texHairline);
             return y + 30f;
+        }
+
+        private static Rect ResetButtonRect(float rowW, float centerY)
+        {
+            return new Rect(rowW - ResetBtnSize, centerY - ResetBtnSize * 0.5f, ResetBtnSize, ResetBtnSize);
+        }
+
+        /// <summary>Small per-option reset control: hidden at default, fades in when modified.</summary>
+        private bool ResetButton(Rect r, bool modified, int key)
+        {
+            Event e = Event.current;
+            bool drawOnly = m_pageDrawOnly;
+            bool hover = !drawOnly && modified && e != null && r.Contains(e.mousePosition);
+            float rv = StepKeyed(key ^ 0x34E9A1C7, modified ? 1f : 0f, AnimFieldTau, true);
+            float hv = StepHover(key ^ 0x1F3D5B79, hover, AnimHoverTau);
+            bool clicked = false;
+            if (!drawOnly && modified && e != null && e.type == EventType.MouseDown && e.button == 0 && r.Contains(e.mousePosition))
+            {
+                clicked = true;
+                e.Use();
+            }
+            if (rv <= 0.002f) return clicked;
+
+            Color old = GUI.color;
+            GUI.color = PageColor(1f, 1f, 1f, rv);
+            GUI.Box(r, GUIContent.none, m_boxChip);
+            if (hv > 0.002f)
+            {
+                GUI.color = PageColor(1f, 1f, 1f, rv * hv);
+                GUI.Box(r, GUIContent.none, m_boxResetHover);
+            }
+            GUI.color = old;
+            Color iconCol = Color.Lerp(new Color(0.722f, 0.788f, 0.824f, 1f), new Color(0.510f, 0.878f, 0.988f, 1f), hv);
+            iconCol.a = rv;
+            DrawIcon(m_iconReset, r.center, 16f, PageColor(iconCol));
+            return clicked;
+        }
+
+        private void ToggleRow(float rowW, float y, string label, ref bool value, bool defaultValue, ModSettings s, float indent = 0f)
+        {
+            float x = 12f + indent;
+            Rect r = new Rect(x, y + 2f, Mathf.Max(40f, rowW - ResetSlotW - x), 28f);
+            bool old = value;
+            bool nv = CheckBox(r, value, label);
+            if (nv != old) { value = nv; s.Dirty = true; }
+            Rect rr = ResetButtonRect(rowW, y + 16f);
+            if (ResetButton(rr, value != defaultValue, RectKey(rr, label, 0x6F0D5E11)) && value != defaultValue)
+            {
+                value = defaultValue;
+                s.Dirty = true;
+                ClearSliderEdit();
+            }
         }
 
         private bool CheckBox(Rect r, bool value, string label)
@@ -3065,12 +3145,12 @@ namespace CityHorizon
             ClearSliderEdit();
         }
 
-        private void Slider(float rowW, ref float y, string label, string hint, ref float value, float min, float max, string fmt, string unit, ModSettings s)
+        private void Slider(float rowW, ref float y, string label, string hint, ref float value, float min, float max, string fmt, string unit, float defaultValue, ModSettings s)
         {
             const float labelX = 12f;
             const float labelW = 330f;
             const float sx = 356f;
-            float sw = Mathf.Max(80f, rowW - sx - 92f);
+            float sw = Mathf.Max(80f, rowW - sx - 92f - ResetSlotW);
             bool hasHint = !string.IsNullOrEmpty(hint);
             bool wrapHint = hasHint && m_hint.CalcSize(new GUIContent(hint)).x > labelW - 4f;
             float hintH = !hasHint ? 0f : (wrapHint ? Mathf.Max(16f, m_hintWrap.CalcHeight(new GUIContent(hint), labelW - 4f)) : 16f);
@@ -3088,7 +3168,8 @@ namespace CityHorizon
             float cy = y + 20.5f;
             const float knobSize = 13f;
             const float valueW = 80f;
-            Rect valRect = new Rect(rowW - valueW, cy - 11f, valueW, 22f);
+            Rect valRect = new Rect(rowW - ResetSlotW - valueW, cy - 11f, valueW, 22f);
+            bool modified = Mathf.Abs(value - defaultValue) > 0.0001f;
             Event e = Event.current;
             bool drawOnly = m_pageDrawOnly;
             string key = label + "|" + min.ToString(CultureInfo.InvariantCulture) + "|" + max.ToString(CultureInfo.InvariantCulture);
@@ -3302,6 +3383,13 @@ namespace CityHorizon
             }
             m_valueText.normal.textColor = baseNum;
             m_valueUnit.normal.textColor = baseUnit;
+
+            if (ResetButton(ResetButtonRect(rowW, cy), modified, sKey ^ 0x7E5E7A11))
+            {
+                value = defaultValue;
+                s.Dirty = true;
+                ClearSliderEdit();
+            }
             y += h;
         }
     }
