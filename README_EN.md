@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.10.4%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.10.5%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -22,7 +22,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 ## ✨ The 30-second tour
 
 - 🚗 **Real first-person driving**: custom four-wheel physics at ~240 Hz sub-steps — independent suspension, tire grip and slip, automatic D/R gearbox, handbrake, ABS/TC/ESC. Drift if you like, leave the lane whenever you want, and leave fading tire marks with a light puff of tire smoke while drifting or handbraking.
-- 🪑 **Hand-built first-person cockpit**: dual analogue gauges, a centre digital gear/speed display, centre screen and rear-view mirror, wrapped around a modern three-spoke wheel. Needles carry critically damped inertia so the tach sweeps smoothly on shifts instead of snapping, and the cabin scales to fit each vehicle.
+- 🪑 **Hand-built first-person cockpit**: dual analogue gauges, a frameless centre digital display, a unified black-glass centre panel and rear-view mirror, wrapped around a modern three-spoke wheel. Needles carry critically damped inertia so the tach sweeps smoothly on shifts instead of snapping, and the cabin scales to fit each vehicle.
 - 🪄 **Summon your ride with the mouse**: pick one of 42 vanilla road vehicles in the `F9` garage; a translucent preview and heading arrow follow the cursor. Roads snap to lane centres, terrain drops exactly under the pointer, water and buildings turn red and refuse placement.
 - 🗺️ **City map & navigation**: press `N` for a live dark basemap of your city, click any road to set a destination, and let lane-aware A* routing guide you; auto-reroutes when you leave the route, with a rounded-square minimap along for the ride.
 - 🛣️ **3D road guide**: a soft sky-blue light ribbon runs down the centre of your driving lane with flowing chevrons pointing to the destination; it shifts to amber as a turn approaches, and a gentle pulsing halo marks the arrival point. Toggle it on its own and tune its length and brightness in `F10` → Navigation & Map.
@@ -78,8 +78,9 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 <summary><b>🪑 Hand-built cockpit</b></summary>
 
 - Modern three-spoke wheel: compact shield-shaped airbag pad, satin trim and side-spoke key panels; it turns with steering input.
-- Dual analogue dials: tachometer left, speedometer right, with printed scales and an amber-red redline. The centre LCD shows gear, speed and clock, while the centre screen and rear-view mirror sit inside solid satin bezels.
-- Solid bezels and vents: mirror, centre screen, centre vent and both side vents are real profiled rounded frames instead of thin tubes; the side vents are fitted flush to the dash surface.
+- Dual analogue dials: tachometer left, speedometer right, with printed scales and an amber-red redline. The frameless piano-black centre display shows gear, speed and clock with its full `82 × 55 mm` canvas visible, no longer clipped by a bezel.
+- Unified centre panel: the centre screen and vent share one `245 × 193 mm` piano-black glass slab framed by a single `4.5 mm` dark graphite lip. The vent has five `2 mm` slats plus one flush dark slider on the middle slat; the brow bar, outer cyan strip and redundant bright frames are gone. The rear-view mirror and both side vents keep solid satin bezels fitted to the dash surface, and the shifter base carries a solid satin trim frame.
+- Closed lower cabin: footwell, firewall, side walls and rear bulkhead are fully modelled; low-eye vehicles (such as the Sports-car) lift the whole cockpit automatically so the carpet stays at least `0.24 m` above the road. Looking around no longer exposes the ground, and the camera lifts by the same amount to keep the view unchanged.
 - Needle motion: driven by true speed and RPM through critically damped springs — brisk rise, slightly slower tach fall and light speedometer damping — so shifts glide instead of teleporting. LCD and HUD numbers stay instantaneous.
 - One detailed cabin is shared by every vehicle and scaled to fit body size.
 

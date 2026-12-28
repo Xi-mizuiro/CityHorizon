@@ -813,9 +813,10 @@ namespace CityHorizon
                     case ViewCockpit:
                     {
                         Vector3 eye = spec.EyeLocal;
+                        float cockpitLift = CockpitVisual.CockpitLiftFor(eye, s.CockpitScale);
                         Vector3 local = new Vector3(
                             eye.x + s.SeatOffsetX,
-                            eye.y + v.BodyOffsetY + s.SeatOffsetY,
+                            eye.y + v.BodyOffsetY + s.SeatOffsetY + cockpitLift,
                             eye.z + s.SeatOffsetZ);
                         if (m_cockpit != null)
                         {

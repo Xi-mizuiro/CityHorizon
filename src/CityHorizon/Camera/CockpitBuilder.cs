@@ -26,6 +26,19 @@ namespace CityHorizon
         /// </summary>
         public const float EyeClearance = 0.56f;
 
+        /// <summary>Model-space height of the carpet top (root-local Unity Y).</summary>
+        public const float FloorLocalY = -0.79f;
+
+        /// <summary>Vehicle root spawns this far above the sampled road surface (ModRuntime.EnterDrive).</summary>
+        public const float SpawnGroundOffset = 0.12f;
+
+        /// <summary>
+        /// Lowest allowed gap between the carpet top and the road/terrain surface. Low eye anchors
+        /// (the Sports-car has EyeLocal.y = 0.70 m) would otherwise put the -0.79 m floor almost at
+        /// road height, so the world ground draws over the carpet inside the cabin.
+        /// </summary>
+        public const float MinFloorClearance = 0.24f;
+
         public GameObject Root;
         public Transform WheelSpin;
         public Transform SpeedNeedle;
@@ -80,9 +93,22 @@ namespace CityHorizon
             // toward the rig; either can pull nearby parts inside the near plane. Push the whole
             // rig forward just enough to keep the clearance.
             float push = ModelClearance + Mathf.Max(0f, EyeClearance * (1f - sc) + seatOffsetZ);
-            Root.transform.localPosition = new Vector3(eyeLocal.x, eyeLocal.y + bodyOffsetY, eyeLocal.z + push);
+            float lift = CockpitLiftFor(eyeLocal, sc);
+            Root.transform.localPosition = new Vector3(eyeLocal.x, eyeLocal.y + bodyOffsetY + lift, eyeLocal.z + push);
             Root.transform.localRotation = Quaternion.identity;
             Root.transform.localScale = Vector3.one * sc;
+        }
+
+        /// <summary>
+        /// Vertical offset shared by the cockpit rig and the cockpit camera. Lifting both by the
+        /// same amount leaves the view through the cabin unchanged while keeping the carpet above
+        /// the road for low-slung vehicles (e.g. Sports-car, EyeLocal.y 0.70 m).
+        /// </summary>
+        public static float CockpitLiftFor(Vector3 eyeLocal, float cockpitScale)
+        {
+            float sc = Mathf.Max(0.3f, cockpitScale);
+            float floorAboveGround = SpawnGroundOffset + eyeLocal.y + FloorLocalY * sc;
+            return Mathf.Max(0f, MinFloorClearance - floorAboveGround);
         }
 
         public void UpdateGauges(float steerAngleRad, float speedKmh, float rpm)
@@ -231,7 +257,8 @@ namespace CityHorizon
             CockpitVisual vis = new CockpitVisual();
             GameObject root = new GameObject("CockpitOverlay");
             root.transform.SetParent(vehicleRoot, false);
-            root.transform.localPosition = spec.EyeLocal;
+            root.transform.localPosition = new Vector3(spec.EyeLocal.x,
+                spec.EyeLocal.y + CockpitVisual.CockpitLiftFor(spec.EyeLocal, 1f), spec.EyeLocal.z);
             root.transform.localRotation = Quaternion.identity;
             vis.Root = root;
             vis.MaxSpeedKmh = spec.BaseMaxSpeed * 3.6f;
