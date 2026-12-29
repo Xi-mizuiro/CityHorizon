@@ -78,12 +78,16 @@ namespace CityHorizon
                     Quaternion.identity, 0.110f, 0.090f, 0.095f, 0.028f, 0.010f, s_satinBlack);
                 AddRoundedBox(root, "RailRoofCorner", new Vector3(side * 0.885f, 0.585f, 0.900f),
                     Quaternion.identity, 0.100f, 0.070f, 0.090f, 0.020f, 0.008f, s_satinBlack);
-                AddRoundedBox(root, "RailRoofRail", new Vector3(side * 0.905f, 0.596f, 0.440f),
-                    Quaternion.identity, 0.068f, 0.058f, 0.96f, 0.020f, 0.008f, s_satinBlack);
-                AddRoundedBox(root, "RailSideSill", new Vector3(side * 0.905f, -0.330f, 0.430f),
-                    Quaternion.identity, 0.070f, 0.048f, 1.04f, 0.020f, 0.008f, s_satinBlack);
-                AddRoundedBox(root, "RailBPillar", new Vector3(side * 0.925f, 0.135f, -0.075f),
-                    Quaternion.identity, 0.060f, 0.88f, 0.070f, 0.020f, 0.008f, s_satinBlack);
+                // Roof rail and side sill run past the B pillar so the rounded ends of all
+                // three members overlap instead of meeting at a bevel-only butt joint.
+                AddRoundedBox(root, "RailRoofRail", new Vector3(side * 0.905f, 0.596f, 0.375f),
+                    Quaternion.identity, 0.068f, 0.058f, 1.09f, 0.020f, 0.008f, s_satinBlack);
+                AddRoundedBox(root, "RailSideSill", new Vector3(side * 0.905f, -0.330f, 0.375f),
+                    Quaternion.identity, 0.070f, 0.048f, 1.15f, 0.020f, 0.008f, s_satinBlack);
+                // B pillar extends into both the roof slab (top) and the side sill/door lower
+                // (bottom), so no visible gap opens up after the edge bevels.
+                AddRoundedBox(root, "RailBPillar", new Vector3(side * 0.905f, 0.134f, -0.075f),
+                    Quaternion.identity, 0.060f, 0.968f, 0.070f, 0.020f, 0.008f, s_satinBlack);
                 AddRoundedBox(root, "RailDoorLower", new Vector3(side * 0.950f, -0.705f, 0.360f),
                     Quaternion.identity, 0.050f, 0.73f, 1.12f, 0.020f, 0.008f, s_charcoal);
                 AddRoundedBox(root, "RailDoorCard", new Vector3(side * 0.920f, -0.555f, 0.400f),
@@ -296,15 +300,19 @@ namespace CityHorizon
             }
 
             // Left wing: short master controller lever on a low plinth, with a few soft keys.
-            AddRoundedBox(leftWing, "RailMasterBase", new Vector3(0f, 0.040f, -0.010f),
+            // Offset outboard/forward of the left pod so the plinth no longer clips into the
+            // display housing and the lever stays clear of the screen from the driver's view.
+            Transform master = RailGroup(leftWing, "RailMasterRig",
+                new Vector3(-0.100f, 0f, 0.010f), Quaternion.identity).transform;
+            AddRoundedBox(master, "RailMasterBase", new Vector3(0f, 0.040f, -0.010f),
                 Quaternion.Euler(90f, 0f, 0f), 0.105f, 0.150f, 0.022f, 0.030f, 0.010f, s_satinBlack);
-            AddCylinder(leftWing, "RailMasterStem", new Vector3(0f, 0.048f, 0.015f),
+            AddCylinder(master, "RailMasterStem", new Vector3(0f, 0.048f, 0.015f),
                 new Vector3(0f, 0.132f, -0.020f), 0.0115f, RailAlu);
-            AddCylinder(leftWing, "RailMasterCollar", new Vector3(0f, 0.127f, -0.017f),
+            AddCylinder(master, "RailMasterCollar", new Vector3(0f, 0.127f, -0.017f),
                 new Vector3(0f, 0.138f, -0.023f), 0.0255f, s_satinBlack);
-            AddCylinder(leftWing, "RailMasterGrip", new Vector3(0f, 0.136f, -0.022f),
+            AddCylinder(master, "RailMasterGrip", new Vector3(0f, 0.136f, -0.022f),
                 new Vector3(0f, 0.194f, -0.049f), 0.0220f, s_rubber);
-            AddSphere(leftWing, "RailMasterCap", new Vector3(0f, 0.198f, -0.051f),
+            AddSphere(master, "RailMasterCap", new Vector3(0f, 0.198f, -0.051f),
                 0.043f, s_satinBlack, 0.65f);
 
             for (int i = 0; i < 3; i++)

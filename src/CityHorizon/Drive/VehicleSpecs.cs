@@ -91,6 +91,12 @@ namespace CityHorizon
         /// <summary>Tall van-based vehicles (ambulance, campers, high-roof vans) whose high CG needs
         /// the same rollover protection as heavy trucks.</summary>
         public bool IsHighCgVan;
+        /// <summary>Heavy road vehicles that use the lower CG height, stiffer anti-roll setup and
+        /// rollover-safe lateral acceleration cap: trucks, buses and tall high-CG vans.</summary>
+        public bool UsesHeavyRollStability
+        {
+            get { return Class == VehicleClass.Truck || Class == VehicleClass.Bus || IsHighCgVan; }
+        }
         /// <summary>Stock center-of-mass height as a fraction of vehicle height (used by the live CG slider).</summary>
         public float ComFrac;
         /// <summary>Emergency-vehicle preset identity and its stock (before the settings slider) top speed.</summary>
@@ -129,7 +135,7 @@ namespace CityHorizon
         public float DownforceCoeff;  // F = DownforceCoeff * v^2
         public float RollingCoeff;    // F = RollingCoeff * Fz
         public float MaxLeanRad;      // two-wheelers: visual/dynamic cornering lean limit
-        public float MaxLatAccel;     // three-wheelers / heavy trucks: rollover-safe lateral acceleration cap (m/s^2)
+        public float MaxLatAccel;     // trikes: rollover-safe lateral cap; heavy road vehicles: 100% static rollover threshold (m/s^2)
 
         // Drivetrain
         public float IdleRpm;
@@ -680,8 +686,11 @@ namespace CityHorizon
                     break;
 
                 case VehicleClass.Bus:
+                    // Low-floor chassis, engine and batteries sit low in a bus, so its effective CG
+                    // is no higher relative to the body than a tall van's. The old 42% value put
+                    // the CG far above the rollover-safe envelope for narrow tracks / double-deckers.
                     mass = Mathf.Clamp(vol * 150f, 6500f, 24000f);
-                    freq = 1.35f; travel = 0.25f; comFrac = 0.42f;
+                    freq = 1.35f; travel = 0.25f; comFrac = 0.32f;
                     vmaxKmh = 90f; accel = 1.65f; brake = 5.8f; steerDeg = 39f;
                     gripF = 0.95f; gripR = 1.00f; driveBias = 0.08f; brakeBias = 0.62f;
                     idle = 650f; redline = 2900f; shiftUp = 2600f; shiftDown = 1350f; peakRpm = 1600f;
@@ -790,18 +799,18 @@ namespace CityHorizon
                 float halfTrack = Mathf.Max(0.25f, s.Track * 0.5f);
                 s.MaxLatAccel = 0.60f * 9.81f * halfTrack / comHeight;
             }
-            else if ((s.Class == VehicleClass.Truck || s.IsHighCgVan) && wheelCount == 4)
+            else if (s.UsesHeavyRollStability && wheelCount == 4)
             {
-                // Heavy trucks and tall high-CG vans (ambulance/campers) have a high CG and often
-                // a narrow rear track, so their static rollover threshold is below the ~1 g
-                // lateral grip the tyres can generate. Cap normal cornering at 75% of that
-                // threshold (using the narrower axle as the conservative support width);
-                // deliberate aggressive input can still push past.
+                // Heavy trucks, buses and tall high-CG vans (ambulance/campers) have a high CG
+                // and often a narrow rear track, so their static rollover threshold is below the
+                // ~1 g lateral grip the tyres can generate. Store the full static threshold here
+                // (using the narrower axle as the conservative support width); PlayerVehicle
+                // applies the live class-specific percentage cap at runtime (truck 80%, bus 85%).
                 float frontHalfTrack = Mathf.Abs(s.WheelLocal[0].x - s.WheelLocal[1].x) * 0.5f;
                 float rearHalfTrack = Mathf.Abs(s.WheelLocal[2].x - s.WheelLocal[3].x) * 0.5f;
                 float halfTrack = Mathf.Min(frontHalfTrack, rearHalfTrack);
                 float comHeight = Mathf.Max(0.35f, s.ComLocal.y - minY);
-                s.MaxLatAccel = halfTrack > 0.2f ? 0.75f * 9.81f * halfTrack / comHeight : 0f;
+                s.MaxLatAccel = halfTrack > 0.2f ? 9.81f * halfTrack / comHeight : 0f;
             }
             else s.MaxLatAccel = 0f;
 

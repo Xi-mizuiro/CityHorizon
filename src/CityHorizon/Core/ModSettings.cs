@@ -44,14 +44,17 @@ namespace CityHorizon
         public float TcStrength = 0.6f;
         public float EscStrength = 0.35f;
 
-        // ---- Per-vehicle tuning (defaults match the shipped 0.12.2-0.12.4 tuning) ----
-        // Heavy trucks and tall high-CG vans (ambulance/camper): percent of stock CG height,
+        // ---- Per-vehicle tuning (defaults match the shipped 0.12.2-0.12.8 tuning) ----
+        // Heavy trucks, buses and tall high-CG vans: percent of stock CG height,
         // percent of static rollover threshold used as the cornering lateral-accel cap,
         // anti-roll bar stiffness as a multiple of springK, and roll angular damping.
         public float HeavyCgHeightPercent = 100f;     // 80 .. 120
-        public float HeavyLateralCapPercent = 75f;    // 50 .. 90
+        public float HeavyLateralCapPercent = 80f;    // 50 .. 90 (trucks / tall vans)
+        public float BusLateralCapPercent = 85f;      // 50 .. 90 (buses: slightly less intervention)
         public float HeavyAntiRollStiffness = 0.75f;  // 0.45 .. 1.20
         public float HeavyRollDamping = 2.10f;        // 1.35 .. 3.50
+        // Bumped when a heavy-vehicle stock default changes so an untouched old default migrates once.
+        public int HeavyTuningDefaultsVersion = 0;
         // Relative to the stock class power factors (Truck 2.40x, Bus 1.85x).
         public float TruckPowerPercent = 100f;        // 60 .. 160
         public float BusPowerPercent = 100f;          // 70 .. 150
@@ -219,6 +222,18 @@ namespace CityHorizon
                     migrated = true;
                     CHLog.Info("Migrated camera shake to the rebased scale (old 0.5 = new 1.0, max 4).");
                 }
+                if (s.HeavyTuningDefaultsVersion < 1)
+                {
+                    // Heavy-vehicle lateral cap stock moved from 75% to 80% of the static
+                    // rollover threshold (slightly less intrusive, more natural cornering).
+                    // Migrate untouched old stock values only; custom values stay intact.
+                    float v = s.HeavyLateralCapPercent;
+                    if (!float.IsNaN(v) && !float.IsInfinity(v) && Math.Abs(v - 75f) < 0.01f)
+                        s.HeavyLateralCapPercent = 80f;
+                    s.HeavyTuningDefaultsVersion = 1;
+                    migrated = true;
+                    CHLog.Info("Migrated heavy-vehicle lateral stability cap stock value (75% -> 80%).");
+                }
                 if (migrated) s.Dirty = true;
             }
             s.Sanitize();
@@ -226,6 +241,7 @@ namespace CityHorizon
             {
                 s.CollisionDefaultsVersion = 2;
                 s.CameraDefaultsVersion = 2;
+                s.HeavyTuningDefaultsVersion = 1;
             }
             return s;
         }
@@ -255,7 +271,8 @@ namespace CityHorizon
             EscStrength = Clamp(EscStrength, 0f, 1f, 0.35f);
 
             HeavyCgHeightPercent = Clamp(HeavyCgHeightPercent, 80f, 120f, 100f);
-            HeavyLateralCapPercent = Clamp(HeavyLateralCapPercent, 50f, 90f, 75f);
+            HeavyLateralCapPercent = Clamp(HeavyLateralCapPercent, 50f, 90f, 80f);
+            BusLateralCapPercent = Clamp(BusLateralCapPercent, 50f, 90f, 85f);
             HeavyAntiRollStiffness = Clamp(HeavyAntiRollStiffness, 0.45f, 1.20f, 0.75f);
             HeavyRollDamping = Clamp(HeavyRollDamping, 1.35f, 3.50f, 2.10f);
             TruckPowerPercent = Clamp(TruckPowerPercent, 60f, 160f, 100f);
@@ -355,8 +372,10 @@ namespace CityHorizon
             EscStrength = d.EscStrength;
             HeavyCgHeightPercent = d.HeavyCgHeightPercent;
             HeavyLateralCapPercent = d.HeavyLateralCapPercent;
+            BusLateralCapPercent = d.BusLateralCapPercent;
             HeavyAntiRollStiffness = d.HeavyAntiRollStiffness;
             HeavyRollDamping = d.HeavyRollDamping;
+            HeavyTuningDefaultsVersion = 1;
             TruckPowerPercent = d.TruckPowerPercent;
             BusPowerPercent = d.BusPowerPercent;
             RailSpeedPercent = d.RailSpeedPercent;

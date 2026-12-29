@@ -347,21 +347,26 @@ namespace CityHorizon
             }
         }
 
-        /// <summary>Live lateral-cap scale relative to the stock 75% rollover-threshold factor.</summary>
+        /// <summary>Live lateral-cap fraction of the static rollover threshold. Trucks / tall vans
+        /// default to 80%; buses use their own default 85% so the assist intervenes slightly less.</summary>
         private float HeavyLatCapScale
         {
             get
             {
-                float percent = Settings != null ? Settings.HeavyLateralCapPercent : 75f;
-                if (float.IsNaN(percent) || float.IsInfinity(percent)) percent = 75f;
-                return Mathf.Clamp(percent, 50f, 90f) / 75f;
+                bool bus = Spec != null && Spec.Class == VehicleClass.Bus;
+                float stockPercent = bus ? 85f : 80f;
+                float percent = Settings != null
+                    ? (bus ? Settings.BusLateralCapPercent : Settings.HeavyLateralCapPercent)
+                    : stockPercent;
+                if (float.IsNaN(percent) || float.IsInfinity(percent)) percent = stockPercent;
+                return Mathf.Clamp(percent, 50f, 90f) / 100f;
             }
         }
 
         private Vector3 ComputeComLocal()
         {
             Vector3 c = Spec.ComLocal;
-            if (Spec.WheelCount == 4 && (Spec.Class == VehicleClass.Truck || Spec.IsHighCgVan))
+            if (Spec.WheelCount == 4 && Spec.UsesHeavyRollStability)
                 c.y = Spec.BoundsMin.y + Spec.Height * Spec.ComFrac * HeavyCgScale;
             return c;
         }
@@ -718,10 +723,11 @@ namespace CityHorizon
             steerTarget = Mathf.Clamp(steerTarget, -hardMax, hardMax);
             float maxLatAccel = Spec.MaxLatAccel;
             if (maxLatAccel > 0.1f && Spec.WheelCount == 4
-                && (Spec.Class == VehicleClass.Truck || Spec.IsHighCgVan))
+                && Spec.UsesHeavyRollStability)
             {
-                // Live heavy-vehicle tuning: lowering the CG raises the rollover threshold;
-                // HeavyLateralCapPercent is a percentage of the static threshold (stock 75%).
+                // Live heavy-vehicle tuning: Spec.MaxLatAccel is the full static rollover threshold;
+                // apply the class-specific percentage cap (truck/van 80%, bus 85%) and adjust for
+                // the live CG-height slider.
                 maxLatAccel = maxLatAccel * HeavyLatCapScale / HeavyCgScale;
             }
             if (maxLatAccel > 0.1f && absFwd > 0.5f)
@@ -890,7 +896,7 @@ namespace CityHorizon
             // Per-wheel force ceiling. Four-wheelers keep the historical 0.80 mg cap; lighter
             // multi-wheel layouts need a slightly larger cap because there are fewer contact springs.
             float maxSpringF = mass * g * (wc == 4 ? 0.80f : (wc == 3 ? 1.00f : 1.15f));
-            bool stiffRoll = Spec.Class == VehicleClass.Truck || Spec.IsHighCgVan;
+            bool stiffRoll = Spec.UsesHeavyRollStability;
             float arbK = springK * (stiffRoll ? Settings.HeavyAntiRollStiffness : 0.45f);
             float muSurface = m_centerOnRoad ? 1.0f : 0.78f;
             Vector3 n = m_groundNormal;
