@@ -88,7 +88,7 @@ namespace CityHorizon
                 if (l < -0.25f) le = l;
                 if (r > 0.60f) re = r;
             }
-            left = -Mathf.Clamp(-le, 0.56f, 0.74f);
+            left = -Mathf.Clamp(-le, 0.60f, 0.74f);
             right = Mathf.Clamp(re, 1.25f, 2.05f);
         }
 
@@ -130,9 +130,9 @@ namespace CityHorizon
             // the default 62 degree view stays completely open above the dashboard.
             AddRoundedBox(root, "HeavyCowl", new Vector3(mid, -0.342f, 0.940f), Quaternion.Euler(5f, 0f, 0f),
                 width, 0.070f, 0.085f, 0.025f, 0.010f, s_satinBlack);
-            AddRoundedBox(root, "HeavyHeader", new Vector3(mid, 0.602f, 0.935f), Quaternion.identity,
+            AddRoundedBox(root, "HeavyHeader", new Vector3(mid, 0.755f, 0.935f), Quaternion.identity,
                 width, 0.055f, 0.075f, 0.022f, 0.009f, s_satinBlack);
-            AddRoundedBox(root, "HeavyRoof", new Vector3(mid, 0.616f, 0.025f), Quaternion.identity,
+            AddRoundedBox(root, "HeavyRoof", new Vector3(mid, 0.768f, 0.025f), Quaternion.identity,
                 Mathf.Max(1.0f, width - 0.02f), 0.035f, 1.86f, 0.020f, 0.008f, s_charcoal);
 
             for (int side = -1; side <= 1; side += 2)
@@ -140,30 +140,36 @@ namespace CityHorizon
                 float wallX = side < 0 ? wallL : wallR;
                 float innerX = wallX - side * 0.025f;
                 float pilX = side < 0 ? left + 0.040f : right - 0.040f;
-                float footX = side < 0 ? left + 0.046f : right - 0.046f;
+                float footX = side < 0 ? left + 0.036f : right - 0.040f;
 
-                AddRoundedBox(root, "HeavyAPillar", new Vector3(pilX, 0.135f, 0.922f),
+                AddRoundedBox(root, "HeavyAPillar", new Vector3(pilX, 0.208f, 0.922f),
                     Quaternion.Euler(0f, side * -2.5f, side * 3.0f),
-                    0.050f, 0.92f, 0.060f, 0.018f, 0.008f, s_satinBlack);
+                    0.050f, 1.105f, 0.060f, 0.018f, 0.008f, s_satinBlack);
                 AddRoundedBox(root, "HeavyPillarFoot", new Vector3(footX, -0.315f, 0.918f),
                     Quaternion.identity, 0.100f, 0.090f, 0.095f, 0.028f, 0.010f, s_satinBlack);
-                AddRoundedBox(root, "HeavyRoofCorner", new Vector3(pilX, 0.585f, 0.900f),
+                AddRoundedBox(root, "HeavyRoofCorner", new Vector3(pilX, 0.752f, 0.900f),
                     Quaternion.identity, 0.100f, 0.070f, 0.090f, 0.020f, 0.008f, s_satinBlack);
                 // Roof rail and side sill run past the B pillar so the rounded ends of all
                 // three members overlap instead of meeting at a bevel-only butt joint.
-                AddRoundedBox(root, "HeavyRoofRail", new Vector3(wallX, 0.596f, 0.375f),
+                AddRoundedBox(root, "HeavyRoofRail", new Vector3(wallX, 0.754f, 0.375f),
                     Quaternion.identity, 0.065f, 0.055f, 1.14f, 0.020f, 0.008f, s_satinBlack);
                 AddRoundedBox(root, "HeavySideSill", new Vector3(wallX, -0.330f, 0.375f),
                     Quaternion.identity, 0.065f, 0.045f, 1.15f, 0.020f, 0.008f, s_satinBlack);
                 // B pillar extends into both the roof slab (top) and the side sill (bottom),
                 // so no visible gap opens up after the edge bevels.
-                AddRoundedBox(root, "HeavyBPillar", new Vector3(wallX, 0.135f, -0.100f),
-                    Quaternion.identity, 0.055f, 0.966f, 0.065f, 0.020f, 0.008f, s_satinBlack);
+                AddRoundedBox(root, "HeavyBPillar", new Vector3(wallX, 0.208f, -0.100f),
+                    Quaternion.identity, 0.055f, 1.113f, 0.065f, 0.020f, 0.008f, s_satinBlack);
                 AddRoundedBox(root, "HeavyDoorLower", new Vector3(wallX, -0.705f, 0.360f),
                     Quaternion.identity, 0.050f, 0.73f, 1.12f, 0.020f, 0.008f, s_charcoal);
                 AddRoundedBox(root, "HeavyDoorCard", new Vector3(innerX - side * 0.008f, -0.555f, 0.400f),
                     Quaternion.identity, 0.016f, 0.28f, 0.76f, 0.030f, 0.004f, s_charcoal);
 
+                // Rear lower quarter panel and sill extension tie the door lower to the rear
+                // bulkhead; above the beltline stays open as the side window.
+                AddRoundedBox(root, "HeavyRearQuarter", new Vector3(wallX, -0.690f, -0.415f),
+                    Quaternion.identity, 0.065f, 0.780f, 0.650f, 0.026f, 0.009f, s_charcoal);
+                AddRoundedBox(root, "HeavyRearSideSill", new Vector3(wallX, -0.330f, -0.415f),
+                    Quaternion.identity, 0.065f, 0.045f, 0.650f, 0.020f, 0.008f, s_satinBlack);
                 // Slim satin pull bar on the door card; reads as a grab handle without a bright slab.
                 AddRoundedBox(root, "HeavyDoorPull",
                     new Vector3(innerX - side * 0.020f, -0.455f, 0.610f), Quaternion.identity,
@@ -204,8 +210,22 @@ namespace CityHorizon
                 Mathf.Max(1.0f, width - 0.02f), 0.075f, 0.250f, 0.030f, 0.012f, s_satinBlack);
             AddRoundedBox(root, "HeavyFirewall", new Vector3(mid, -0.940f, 0.770f), Quaternion.identity,
                 width, 1.04f, 0.080f, 0.045f, 0.018f, s_satinBlack);
-            AddRoundedBox(root, "HeavyFloor", new Vector3(mid, -1.080f, 0.245f), Quaternion.identity,
-                Mathf.Max(1.0f, width - 0.02f), 0.040f, 1.130f, 0.030f, 0.012f, s_rubber);
+            AddRoundedBox(root, "HeavyFloor", new Vector3(mid, -1.080f, 0.005f), Quaternion.identity,
+                Mathf.Max(1.0f, width - 0.02f), 0.040f, 1.610f, 0.030f, 0.012f, s_rubber);
+
+            // Rear bulkhead closes the cab behind the driver.  It sits 0.68 m behind the eye so
+            // looking back never reaches into the 0.5 m near-clip hole, and it joins the roof,
+            // floor and rear quarter panels into one sealed shell.
+            float rearW = Mathf.Max(1.0f, width - 0.04f);
+            AddRoundedBox(root, "HeavyRearBulkhead", new Vector3(mid, -0.154f, -0.720f), Quaternion.identity,
+                rearW, 1.832f, 0.070f, 0.040f, 0.014f, s_charcoal);
+            float rearWinW = Mathf.Min(Mathf.Max(0.86f, rearW * 0.62f), 1.46f);
+            AddRoundedBox(root, "HeavyRearWindowFrame", new Vector3(mid, 0.215f, -0.677f), Quaternion.identity,
+                rearWinW + 0.060f, 0.510f, 0.018f, 0.045f, 0.008f, s_satinBlack);
+            AddRoundedBox(root, "HeavyRearWindow", new Vector3(mid, 0.215f, -0.671f), Quaternion.identity,
+                rearWinW, 0.450f, 0.012f, 0.036f, 0.004f, s_glass);
+            AddRoundedBox(root, "HeavyRearTrim", new Vector3(mid, -0.305f, -0.683f), Quaternion.identity,
+                Mathf.Max(0.50f, rearWinW - 0.10f), 0.010f, 0.014f, 0.0035f, 0.0012f, HeavyAlu);
 
             float pfLeft = Mathf.Max(left + 0.08f, -0.50f);
             float pfRight = Mathf.Min(right - 0.10f, 0.95f);
@@ -238,7 +258,7 @@ namespace CityHorizon
             {
                 // Cab assist handle bolted to the left A-pillar: slim satin bar, rubber grip and
                 // two angled stand-offs that disappear into the pillar so it never floats.
-                float ghX = left + 0.090f, ghZ = 0.868f;
+                float ghX = left + 0.072f, ghZ = 0.868f;
                 AddCylinder(root, "TruckGrabHandle",
                     new Vector3(ghX, -0.100f, ghZ),
                     new Vector3(ghX, 0.260f, ghZ), 0.0135f, s_charcoal);
@@ -249,10 +269,10 @@ namespace CityHorizon
                     0.030f, s_charcoal, 0.80f);
                 AddCylinder(root, "TruckGrabBracketTop",
                     new Vector3(ghX, 0.245f, ghZ),
-                    new Vector3(left + 0.058f, 0.245f, 0.906f), 0.0095f, HeavyAlu);
+                    new Vector3(left + 0.044f, 0.245f, 0.906f), 0.0095f, HeavyAlu);
                 AddCylinder(root, "TruckGrabBracketBottom",
                     new Vector3(ghX, -0.085f, ghZ),
-                    new Vector3(left + 0.058f, -0.085f, 0.906f), 0.0095f, HeavyAlu);
+                    new Vector3(left + 0.044f, -0.085f, 0.906f), 0.0095f, HeavyAlu);
             }
         }
 

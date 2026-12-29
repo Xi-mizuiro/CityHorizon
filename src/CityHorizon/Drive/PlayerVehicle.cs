@@ -598,10 +598,11 @@ namespace CityHorizon
 
             int steps = Mathf.Clamp(Mathf.CeilToInt(frameDt / 0.0045f), 1, 12);
             float h = frameDt / steps;
+            bool panelHold = input != null && input.PanelHold;
             m_liftBudget = 0.45f;
             for (int i = 0; i < steps; i++)
             {
-                SubStep(h, inSteer, ThrottleInput, BrakeInput, HandbrakeInput);
+                SubStep(h, inSteer, ThrottleInput, BrakeInput, HandbrakeInput, panelHold);
             }
 
             // Post-step: obstacle resolution (horizontal only, never adds vertical velocity)
@@ -675,7 +676,7 @@ namespace CityHorizon
             BodyOffsetY = m_bodyOffset;
         }
 
-        private void SubStep(float h, float steerInput, float throttle, float brake, bool handbrake)
+        private void SubStep(float h, float steerInput, float throttle, float brake, bool handbrake, bool panelHold = false)
         {
             float mass = Spec.Mass;
             float g = 9.81f;
@@ -743,45 +744,60 @@ namespace CityHorizon
 
             // ---------------- Drivetrain ----------------
             float drivePedal, brakePedal;
-            if (DriveDir > 0) { drivePedal = throttle; brakePedal = brake; }
-            else { drivePedal = brake; brakePedal = throttle; }
-
-            // Auto reverse / drive direction switching
-            if (DriveDir > 0)
+            if (panelHold)
             {
-                m_forwardTimer = 0f;
-                if (brake > 0.35f && throttle < 0.08f && forwardSpeed < 0.75f)
-                {
-                    m_reverseTimer += h;
-                    if (m_reverseTimer > 0.30f)
-                    {
-                        DriveDir = -1;
-                        m_gear = 1;
-                        m_shiftTimer = 0f;
-                        m_reverseTimer = 0f;
-                        drivePedal = brake;
-                        brakePedal = throttle;
-                    }
-                }
-                else m_reverseTimer = 0f;
+                // Modal panel auto-hold: apply the service brake and handbrake without any drive
+                // pedal. Treating the held pedal as "brake" must not trigger the stationary
+                // auto-reverse switch (which would interpret full brake as full reverse throttle
+                // and flare the clutch-slip launch RPM) or fight the handbrake in reverse.
+                throttle = 0f;
+                brake = 0f;
+                drivePedal = 0f;
+                brakePedal = 1f;
+                handbrake = true;
             }
             else
             {
-                m_reverseTimer = 0f;
-                if (throttle > 0.35f && brake < 0.08f && forwardSpeed > -0.75f)
+                if (DriveDir > 0) { drivePedal = throttle; brakePedal = brake; }
+                else { drivePedal = brake; brakePedal = throttle; }
+
+                // Auto reverse / drive direction switching
+                if (DriveDir > 0)
                 {
-                    m_forwardTimer += h;
-                    if (m_forwardTimer > 0.30f)
+                    m_forwardTimer = 0f;
+                    if (brake > 0.35f && throttle < 0.08f && forwardSpeed < 0.75f)
                     {
-                        DriveDir = 1;
-                        m_gear = 1;
-                        m_shiftTimer = 0f;
-                        m_forwardTimer = 0f;
-                        drivePedal = throttle;
-                        brakePedal = brake;
+                        m_reverseTimer += h;
+                        if (m_reverseTimer > 0.30f)
+                        {
+                            DriveDir = -1;
+                            m_gear = 1;
+                            m_shiftTimer = 0f;
+                            m_reverseTimer = 0f;
+                            drivePedal = brake;
+                            brakePedal = throttle;
+                        }
                     }
+                    else m_reverseTimer = 0f;
                 }
-                else m_forwardTimer = 0f;
+                else
+                {
+                    m_reverseTimer = 0f;
+                    if (throttle > 0.35f && brake < 0.08f && forwardSpeed > -0.75f)
+                    {
+                        m_forwardTimer += h;
+                        if (m_forwardTimer > 0.30f)
+                        {
+                            DriveDir = 1;
+                            m_gear = 1;
+                            m_shiftTimer = 0f;
+                            m_forwardTimer = 0f;
+                            drivePedal = throttle;
+                            brakePedal = brake;
+                        }
+                    }
+                    else m_forwardTimer = 0f;
+                }
             }
 
             // Brake overrides throttle while both pressed

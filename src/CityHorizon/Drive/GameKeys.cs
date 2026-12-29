@@ -31,6 +31,7 @@ namespace CityHorizon
         ViewWheel,
         ViewOrbit,
         Map,
+        ToggleClock,
         Count
     }
 
@@ -58,6 +59,7 @@ namespace CityHorizon
                 k[(int)GameAction.ViewCockpit + i] = (int)(KeyCode.Keypad1 + i);
             k[(int)GameAction.ViewCockpit + 9] = (int)KeyCode.Keypad0;
             k[(int)GameAction.Map] = (int)KeyCode.N;
+            k[(int)GameAction.ToggleClock] = (int)KeyCode.T;
             return k;
         }
 
@@ -191,6 +193,7 @@ namespace CityHorizon
                 case GameAction.Garage: return I18n.T("打开 / 关闭车库", "Garage panel");
                 case GameAction.Settings: return I18n.T("打开 / 关闭设置", "Settings panel");
                 case GameAction.Map: return I18n.T("打开 / 关闭地图", "Map panel");
+                case GameAction.ToggleClock: return I18n.T("切换中控屏时间来源", "Toggle screen clock source");
                 default:
                     int vi = (int)action - (int)GameAction.ViewCockpit;
                     if (vi >= 0 && vi < DriveCamera.ViewCount)

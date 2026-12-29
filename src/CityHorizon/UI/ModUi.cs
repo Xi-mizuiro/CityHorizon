@@ -2625,7 +2625,7 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("追尾高度", "Chase height"), I18n.T("追尾类视角的机位高度倍率", "Height multiplier for chase-family views"), ref s.ChaseHeight, 0.7f, 1.5f, "0.00", "x", ModSettings.Default.ChaseHeight, s);
                     ToggleRow(rowW, y, I18n.T("入弯视线：转向时追尾镜头自动看向弯内", "Look into turn: chase cameras lean toward the corner"), ref s.LookIntoTurn, ModSettings.Default.LookIntoTurn, s);
                     y += 34f;
-                    Slider(rowW, ref y, I18n.T("速度感 FOV", "Speed FOV boost"), I18n.T("越快视野越广，增加速度感", "Wider FOV at high speed"), ref s.SpeedFov, 0f, 30f, "0.0", "°", ModSettings.Default.SpeedFov, s);
+                    Slider(rowW, ref y, I18n.T("速度感 FOV", "Speed FOV boost"), I18n.T("越快视野越广，增加速度感", "Wider FOV at high speed"), ref s.SpeedFov, 0f, 40f, "0.0", "°", ModSettings.Default.SpeedFov, s);
                     Slider(rowW, ref y, I18n.T("镜头颠簸", "Camera shake"), I18n.T("路面与高速震动强度（1 = 旧版 0.5 的手感）", "Road/speed vibration (1 = old 0.5 feel)"), ref s.CameraShake, 0f, 4f, "0.0", "", ModSettings.Default.CameraShake, s);
                     Slider(rowW, ref y, I18n.T("加减速俯仰", "Accel pitch effect"), I18n.T("加速抬头/刹车点头幅度", "Nose lift/dive feel"), ref s.CameraPitchEffect, 0f, 2.5f, "0.00", "", ModSettings.Default.CameraPitchEffect, s);
                     Slider(rowW, ref y, I18n.T("过弯侧倾", "Cornering roll"), I18n.T("过弯时镜头额外倾斜", "Extra camera lean in turns"), ref s.CameraRollEffect, 0f, 2.5f, "0.00", "", ModSettings.Default.CameraRollEffect, s);
@@ -2640,10 +2640,46 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("座椅前后", "Seat fore/aft"), I18n.T("正值向后挪，看清仪表台", "Positive moves camera back"), ref s.SeatOffsetZ, -0.6f, 0.6f, "0.00", "m", ModSettings.Default.SeatOffsetZ, s);
                     Slider(rowW, ref y, I18n.T("座椅高度", "Seat height"), I18n.T("调整驾驶员视点高度", "Eye height offset"), ref s.SeatOffsetY, -0.35f, 0.35f, "0.00", "m", ModSettings.Default.SeatOffsetY, s);
                     Slider(rowW, ref y, I18n.T("座椅左右", "Seat lateral"), I18n.T("左右微调视点", "Eye lateral offset"), ref s.SeatOffsetX, -0.5f, 0.5f, "0.00", "m", ModSettings.Default.SeatOffsetX, s);
-                    Slider(rowW, ref y, I18n.T("座舱缩放", "Cockpit scale"), I18n.T("整体放大/缩小座舱模型", "Scale the cockpit model"), ref s.CockpitScale, 0.65f, 1.4f, "0.00", "x", ModSettings.Default.CockpitScale, s);
+                    Slider(rowW, ref y, I18n.T("座舱缩放", "Cockpit scale"), I18n.T("整体放大座舱模型（1.0 为原始比例）", "Scale the cockpit model up from its original 1.0 size"), ref s.CockpitScale, CockpitVisual.MinCockpitScale, 1.4f, "0.00", "x", ModSettings.Default.CockpitScale, s);
                     ToggleRow(rowW, y, I18n.T("隐藏驾驶 HUD（只保留纯视角画面）", "Hide driving HUD (clean view)"), ref s.HideHud, ModSettings.Default.HideHud, s);
                     y += 34f;
                     y += 10f;
+                    y = Section(y, I18n.T("中控屏时钟", "Center Screen Clock"));
+                    GUI.Label(new Rect(12f, y, 296f, 32f), I18n.T("时间来源", "Time source"), m_lbl);
+                    string[] clockNames = {
+                        I18n.T("现实时间", "Real time"),
+                        I18n.T("游戏世界时间", "City time")
+                    };
+                    for (int i = 0; i < 2; i++)
+                    {
+                        bool selected = s.ScreenClockGameTime == (i == 1);
+                        float cw = Mathf.Floor((rowW - ResetSlotW - 316f - 8f) / 2f);
+                        if (AnimButton(new Rect(316f + i * (cw + 4f), y, cw, 28f), clockNames[i], selected ? m_btnAccentSmall : m_btnSmall))
+                        {
+                            bool next = i == 1;
+                            if (s.ScreenClockGameTime != next)
+                            {
+                                s.ScreenClockGameTime = next;
+                                s.Dirty = true;
+                                CockpitBuilder.RefreshCenterScreen();
+                            }
+                        }
+                    }
+                    if (ResetButton(ResetButtonRect(rowW, y + 14f), s.ScreenClockGameTime != ModSettings.Default.ScreenClockGameTime, 0x51D71A04) && s.ScreenClockGameTime != ModSettings.Default.ScreenClockGameTime)
+                    {
+                        s.ScreenClockGameTime = ModSettings.Default.ScreenClockGameTime;
+                        s.Dirty = true;
+                        CockpitBuilder.RefreshCenterScreen();
+                        ClearSliderEdit();
+                    }
+                    y += 34f;
+                    string clockNote = string.Format(
+                        I18n.T("驾驶时按 {0} 可快速切换；中控屏与数字仪表时钟会同步更新。现实时间取电脑本地时间，游戏世界时间取当前城市的游戏内时钟。",
+                               "Press {0} while driving to toggle; the centre screen and digital cluster clock follow it. Real time uses your PC clock; city time uses the in-game clock of the current city."),
+                        GameKeys.Display(GameKeys.Get(s, GameAction.ToggleClock)));
+                    float clockNoteH = Mathf.Max(18f, m_noteWrap.CalcHeight(new GUIContent(clockNote), rowW - 30f));
+                    GUI.Label(new Rect(14f, y, rowW - 30f, clockNoteH + 2f), clockNote, m_noteWrap);
+                    y += clockNoteH + 14f;
                     y = Section(y, I18n.T("HUD 动画", "HUD Motion"));
                     ToggleRow(rowW, y, I18n.T("速度数字切换动画（增大下滑淡入，减小上滑淡入）", "Speed digits: slide + fade (down when increasing, up when decreasing)"), ref s.SpeedNumberAnim, ModSettings.Default.SpeedNumberAnim, s);
                     y += 34f;

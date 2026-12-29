@@ -98,7 +98,7 @@ namespace CityHorizon
         private float m_flipTimer;
         private float m_lastDt;
         private DriveInput m_lastInput = new DriveInput();
-        private readonly DriveInput m_holdInput = new DriveInput { Brake = 1f, Handbrake = true };
+        private readonly DriveInput m_holdInput = new DriveInput { Brake = 1f, Handbrake = true, PanelHold = true };
         private bool m_uiHooked;
         private bool m_shieldHeld;
 
@@ -419,6 +419,14 @@ namespace CityHorizon
                         m_ui.SetToast(S.CollisionEnabled
                             ? I18n.T("碰撞：开启", "Collision: ON")
                             : I18n.T("碰撞：关闭（穿行模式）", "Collision: OFF"), 1.6f);
+                    }
+                    if (inp.ToggleClock)
+                    {
+                        CockpitClock.Toggle();
+                        CockpitBuilder.RefreshCenterScreen();
+                        m_ui.SetToast(S.ScreenClockGameTime
+                            ? I18n.T("中控屏时间：游戏世界时间", "Screen clock: city time")
+                            : I18n.T("中控屏时间：现实时间", "Screen clock: real time"), 1.6f);
                     }
                     if (inp.ResetVehicle)
                         ResetVehicle(I18n.T("车辆已复位", "Vehicle reset"));

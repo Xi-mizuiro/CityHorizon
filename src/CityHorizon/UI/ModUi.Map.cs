@@ -86,8 +86,9 @@ namespace CityHorizon
         // or the road snapshot changes.
         private const float MapTexel = NavMap.WorldSize / NavMap.MapTexSize;
         private const int MapLayerMaxTexels = 1920;    // resting vector layer long side (1.25x overscan keeps a 1536 px visible core)
-        private const int MapFullscreenLayerMaxTexels = 2560; // larger fullscreen viewport keeps its own crisp cache budget
-        private const float MapLayerOverscan = 1.25f;  // cached margin around the viewport for zero-rebuild panning
+        private const int MapFullscreenLayerMaxTexels = 2560; // base fullscreen texel budget; expanded only when needed for 1:1 physical pixels
+        private const int MapLayerHardTexelCap = 4096; // keeps 4K crisp without letting huge displays allocate unbounded layers
+        private const float MapLayerOverscan = 1.25f;  // maximum cached pan margin; shrinks first on large viewports so visible pixels stay 1:1
         private static readonly int[] DetailFillOrder = { 3, 0, 1, 2 }; // paths, local, arterial, highway
         private Texture2D m_detailTex;
         private byte[] m_detailRaw;
@@ -134,23 +135,23 @@ namespace CityHorizon
         // muted dark fills with equally bright type-tinted hairlines).
         private static readonly Color32[] BuildingFills =
         {
-            new Color32(77, 108, 92, 255),    // Residential
-            new Color32(71, 102, 135, 255),   // Commercial
-            new Color32(110, 99, 71, 255),    // Industrial
-            new Color32(115, 86, 113, 255),   // Office (dark pink)
-            new Color32(115, 71, 71, 255),    // Public service (dark red)
-            new Color32(90, 105, 71, 255),    // Park (olive)
-            new Color32(79, 98, 114, 255),    // Other (neutral slate)
+            new Color32(100, 136, 116, 255),  // Residential
+            new Color32(92, 128, 164, 255),   // Commercial
+            new Color32(136, 122, 89, 255),   // Industrial
+            new Color32(142, 109, 139, 255),  // Office (dark pink)
+            new Color32(142, 90, 89, 255),    // Public service (dark red)
+            new Color32(113, 130, 90, 255),   // Park (olive)
+            new Color32(100, 121, 139, 255),  // Other (neutral slate)
         };
         private static readonly Color32[] BuildingLines =
         {
-            new Color32(134, 170, 147, 255),
-            new Color32(122, 162, 196, 255),
-            new Color32(171, 157, 120, 255),
-            new Color32(180, 141, 171, 255),
-            new Color32(194, 139, 129, 255),
-            new Color32(150, 167, 129, 255),
-            new Color32(139, 161, 182, 255),
+            new Color32(155, 192, 168, 255),
+            new Color32(140, 181, 215, 255),
+            new Color32(190, 175, 137, 255),
+            new Color32(199, 161, 191, 255),
+            new Color32(212, 158, 148, 255),
+            new Color32(168, 187, 146, 255),
+            new Color32(158, 181, 203, 255),
         };
 
         private struct BuildingFoot { public float x, z, cos, sin, hw, hl; public BuildingKind kind; }
@@ -1518,6 +1519,27 @@ namespace CityHorizon
             m_mapHoverPickZoom = -1f;
         }
 
+        /// <summary>
+        /// Chooses the cached world footprint and texel density for a vector layer. The long-side
+        /// texel budget stays at its base value on normal displays; when a viewport's physical
+        /// long side exceeds it (e.g. 2560 px wide at UI scale 1.75), the budget expands just
+        /// enough for one texel per physical pixel, up to the hard cap, while the overscan pan
+        /// margin shrinks first. Small footprints therefore remain crisp at rest without growing
+        /// the texture budget on 1080p or on smaller windowed map panels.
+        /// </summary>
+        private void ResolveVectorLayerCover(Rect canvas, int baseMaxTexels,
+                                             out float coverW, out float coverH, out float texelScale)
+        {
+            float viewLongPhys = Mathf.Max(canvas.width, canvas.height) * m_scale;
+            float budget = baseMaxTexels;
+            if (viewLongPhys > budget)
+                budget = Mathf.Min(viewLongPhys, MapLayerHardTexelCap);
+            float overscan = Mathf.Clamp(budget / Mathf.Max(1f, viewLongPhys), 1f, MapLayerOverscan);
+            coverW = canvas.width * overscan;
+            coverH = canvas.height * overscan;
+            texelScale = Mathf.Min(m_scale, budget / Mathf.Max(coverW, coverH));
+        }
+
         /// <summary>True when a cached layer's covered world rectangle still contains the whole viewport.</summary>
         private bool LayerCoversViewport(Vector2 cacheCenter, float cacheZoom, float cacheW, float cacheH, Rect canvas)
         {
@@ -1625,10 +1647,9 @@ namespace CityHorizon
             // ---- building footprints: vector overlay between the base map and the vector roads ----
             if (m_bldAlpha > 0.004f && m_bFootCount > 0)
             {
-                float bCoverW = canvas.width * MapLayerOverscan;
-                float bCoverH = canvas.height * MapLayerOverscan;
-                float layerMaxTexels = m_mapFullscreen ? MapFullscreenLayerMaxTexels : MapLayerMaxTexels;
-                float bScale = Mathf.Min(m_scale, layerMaxTexels / Mathf.Max(bCoverW, bCoverH));
+                float bCoverW, bCoverH, bScale;
+                ResolveVectorLayerCover(canvas, m_mapFullscreen ? MapFullscreenLayerMaxTexels : MapLayerMaxTexels,
+                                        out bCoverW, out bCoverH, out bScale);
                 float bPhys = m_mapZoom * bScale;
                 int btw = Mathf.Max(1, Mathf.CeilToInt(bCoverW * bScale));
                 int bth = Mathf.Max(1, Mathf.CeilToInt(bCoverH * bScale));
@@ -1668,10 +1689,9 @@ namespace CityHorizon
             // never block on rasterisation; a crisp rebuild runs once the view has settled.
             if (Nav.Map != null && Nav.Map.Edges != null && Nav.Map.Edges.Length > 0)
             {
-                float dCoverW = canvas.width * MapLayerOverscan;
-                float dCoverH = canvas.height * MapLayerOverscan;
-                float layerMaxTexels = m_mapFullscreen ? MapFullscreenLayerMaxTexels : MapLayerMaxTexels;
-                float dScale = Mathf.Min(m_scale, layerMaxTexels / Mathf.Max(dCoverW, dCoverH));
+                float dCoverW, dCoverH, dScale;
+                ResolveVectorLayerCover(canvas, m_mapFullscreen ? MapFullscreenLayerMaxTexels : MapLayerMaxTexels,
+                                        out dCoverW, out dCoverH, out dScale);
                 float dPhys = m_mapZoom * dScale;
                 int tw = Mathf.Max(1, Mathf.CeilToInt(dCoverW * dScale));
                 int th = Mathf.Max(1, Mathf.CeilToInt(dCoverH * dScale));

@@ -985,7 +985,7 @@ namespace CityHorizon
                             eye.z + s.SeatOffsetZ);
                         if (m_cockpit != null)
                         {
-                            m_cockpit.UpdatePose(eye, v.BodyOffsetY, s.CockpitScale, s.SeatOffsetX, s.SeatOffsetY, s.SeatOffsetZ);
+                            m_cockpit.UpdatePose(eye, v.BodyOffsetY, s.CockpitScale, s.SeatOffsetX, s.SeatOffsetY, s.SeatOffsetZ, shakeX, shakeY);
                             m_cockpit.MaxSpeedKmh = v.MaxSpeedNow * 3.6f;
                             m_cockpit.UpdateGauges(v.SteerAngle, v.SpeedKmh, v.Rpm, v.GearText, dt);
                         }
@@ -993,7 +993,11 @@ namespace CityHorizon
                         camPos += rot * new Vector3(shakeX, shakeY, 0f);
                         float pitchUp = -m_lookPitch + effectPitchDeg;
                         camRot = rot * Quaternion.Euler(-pitchUp, m_lookYaw, effectRollDeg + shakeRoll);
+                        Vector3 beforeGroundClamp = camPos;
                         camPos = ClampAboveGround(camPos, rootPos.y, RigidClearance, inTunnel);
+                        Vector3 groundLift = camPos - beforeGroundClamp;
+                        if (m_cockpit != null && m_cockpit.Root != null && groundLift.sqrMagnitude > 1e-10f)
+                            m_cockpit.Root.transform.position += groundLift;
                         baseFov = s.CockpitFov;
                         speedFovMul = 1f;
                         break;

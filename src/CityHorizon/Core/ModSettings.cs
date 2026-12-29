@@ -44,7 +44,7 @@ namespace CityHorizon
         public float TcStrength = 0.6f;
         public float EscStrength = 0.35f;
 
-        // ---- Per-vehicle tuning (defaults match the shipped 0.12.2-0.12.8 tuning) ----
+        // ---- Per-vehicle tuning (defaults match the shipped 0.12.2-0.12.9 tuning) ----
         // Heavy trucks, buses and tall high-CG vans: percent of stock CG height,
         // percent of static rollover threshold used as the cornering lateral-accel cap,
         // anti-roll bar stiffness as a multiple of springK, and roll angular damping.
@@ -73,7 +73,7 @@ namespace CityHorizon
         public float ChaseDistance = 1f;  // chase-family distance multiplier
         public float ChaseHeight = 1f;    // chase-family height multiplier
         public bool LookIntoTurn = true;  // chase camera leans toward the corner
-        public float SpeedFov = 10f;
+        public float SpeedFov = 15f;
         public float MouseSensitivity = 2.0f;
         public float GamepadLookSensitivity = 150f;
         public float ArrowLookSensitivity = 120f;
@@ -88,6 +88,8 @@ namespace CityHorizon
         public float SeatOffsetY = 0f;
         public float SeatOffsetZ = 0f;
         public float CockpitScale = 1.0f;
+        // Centre screen + digital cluster clock source: false = local PC time, true = city game time.
+        public bool ScreenClockGameTime = false;
         public bool HideHud = false;
         public bool SpeedNumberAnim = true;
         public bool GearNumberAnim = true;
@@ -222,6 +224,17 @@ namespace CityHorizon
                     migrated = true;
                     CHLog.Info("Migrated camera shake to the rebased scale (old 0.5 = new 1.0, max 4).");
                 }
+                if (s.CameraDefaultsVersion < 3)
+                {
+                    // Speed FOV boost stock default raised from 10 to 15 degrees (max 40).
+                    // Migrate untouched old stock value only; custom values stay intact.
+                    float v = s.SpeedFov;
+                    if (!float.IsNaN(v) && !float.IsInfinity(v) && Math.Abs(v - 10f) < 0.01f)
+                        s.SpeedFov = 15f;
+                    s.CameraDefaultsVersion = 3;
+                    migrated = true;
+                    CHLog.Info("Migrated speed FOV boost stock value (10 -> 15 degrees).");
+                }
                 if (s.HeavyTuningDefaultsVersion < 1)
                 {
                     // Heavy-vehicle lateral cap stock moved from 75% to 80% of the static
@@ -240,7 +253,7 @@ namespace CityHorizon
             if (!loaded)
             {
                 s.CollisionDefaultsVersion = 2;
-                s.CameraDefaultsVersion = 2;
+                s.CameraDefaultsVersion = 3;
                 s.HeavyTuningDefaultsVersion = 1;
             }
             return s;
@@ -288,7 +301,7 @@ namespace CityHorizon
             ExternalFov = Clamp(ExternalFov, 45f, 100f, 62f);
             ChaseDistance = Clamp(ChaseDistance, 0.7f, 1.5f, 1f);
             ChaseHeight = Clamp(ChaseHeight, 0.7f, 1.5f, 1f);
-            SpeedFov = Clamp(SpeedFov, 0f, 30f, 10f);
+            SpeedFov = Clamp(SpeedFov, 0f, 40f, 15f);
             MouseSensitivity = Clamp(MouseSensitivity, 0.2f, 8f, 2.0f);
             GamepadLookSensitivity = Clamp(GamepadLookSensitivity, 30f, 360f, 150f);
             ArrowLookSensitivity = Clamp(ArrowLookSensitivity, 30f, 360f, 120f);
@@ -299,7 +312,7 @@ namespace CityHorizon
             SeatOffsetX = Clamp(SeatOffsetX, -0.5f, 0.5f, 0f);
             SeatOffsetY = Clamp(SeatOffsetY, -0.35f, 0.35f, 0f);
             SeatOffsetZ = Clamp(SeatOffsetZ, -0.6f, 0.6f, 0f);
-            CockpitScale = Clamp(CockpitScale, 0.65f, 1.4f, 1.0f);
+            CockpitScale = Clamp(CockpitScale, CockpitVisual.MinCockpitScale, 1.4f, 1.0f);
             SkidMarkStrength = Clamp(SkidMarkStrength, 20f, 100f, 70f);
             if (ExitViewMode < 0 || ExitViewMode > 2) ExitViewMode = 0;
             MinimapScale = Clamp(MinimapScale, 0.8f, 1.4f, 1.0f);
@@ -350,7 +363,7 @@ namespace CityHorizon
             CollideVehicles = d.CollideVehicles;
             CollidePedestrians = d.CollidePedestrians;
             CollisionDefaultsVersion = 2;
-            CameraDefaultsVersion = 2;
+            CameraDefaultsVersion = 3;
             SteeringSensitivity = d.SteeringSensitivity;
             SteeringMaxAngle = d.SteeringMaxAngle;
             SteeringSpeedFactor = d.SteeringSpeedFactor;
@@ -401,6 +414,7 @@ namespace CityHorizon
             SeatOffsetY = d.SeatOffsetY;
             SeatOffsetZ = d.SeatOffsetZ;
             CockpitScale = d.CockpitScale;
+            ScreenClockGameTime = d.ScreenClockGameTime;
             HideHud = d.HideHud;
             SpeedNumberAnim = d.SpeedNumberAnim;
             GearNumberAnim = d.GearNumberAnim;

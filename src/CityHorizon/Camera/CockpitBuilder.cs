@@ -95,7 +95,7 @@ namespace CityHorizon
             }
         }
 
-        public void UpdatePose(Vector3 eyeLocal, float bodyOffsetY, float cockpitScale, float seatOffsetX, float seatOffsetY, float seatOffsetZ)
+        public void UpdatePose(Vector3 eyeLocal, float bodyOffsetY, float cockpitScale, float seatOffsetX, float seatOffsetY, float seatOffsetZ, float cameraShakeX = 0f, float cameraShakeY = 0f)
         {
             BodyOffsetY = bodyOffsetY;
             if (Root == null) return;
@@ -104,8 +104,8 @@ namespace CityHorizon
                 // Heavy-vehicle / rail cab overlay is authored around the driver eye and follows
                 // the seat offsets directly (no near-plane scaling/lift).
                 Root.transform.localPosition = new Vector3(
-                    eyeLocal.x + seatOffsetX,
-                    eyeLocal.y + bodyOffsetY + seatOffsetY,
+                    eyeLocal.x + seatOffsetX + cameraShakeX,
+                    eyeLocal.y + bodyOffsetY + seatOffsetY + cameraShakeY,
                     eyeLocal.z + seatOffsetZ);
                 Root.transform.localRotation = Quaternion.identity;
                 Root.transform.localScale = Vector3.one;
@@ -120,23 +120,37 @@ namespace CityHorizon
                 // a backward offset leaves the rig ahead of the near plane.
                 float followZ = Mathf.Max(0f, seatOffsetZ);
                 Root.transform.localPosition = new Vector3(
-                    eyeLocal.x + seatOffsetX,
-                    eyeLocal.y + bodyOffsetY + seatOffsetY,
+                    eyeLocal.x + seatOffsetX + cameraShakeX,
+                    eyeLocal.y + bodyOffsetY + seatOffsetY + cameraShakeY,
                     eyeLocal.z + followZ);
                 Root.transform.localRotation = Quaternion.identity;
                 Root.transform.localScale = Vector3.one;
                 return;
             }
-            float sc = Mathf.Max(0.3f, cockpitScale);
-            // Scaling shrinks the rig toward the eye and sliding the seat forward moves the eye
-            // toward the rig; either can pull nearby parts inside the near plane. Push the whole
-            // rig forward just enough to keep the clearance.
-            float push = ModelClearance + Mathf.Max(0f, EyeClearance * (1f - sc) + seatOffsetZ);
+            // The cabin is authored around a fixed eye point with barely 1-2 cm of clearance
+            // beyond the 0.5 m near plane on every side (roof, rear bulkhead, left door backing).
+            // Keep the camera locked to that eye point: any lateral / vertical / fore-aft seat
+            // offset and camera shake moves the whole rig with the eye instead of sliding the eye
+            // through the dashboard, door trim or rear wall (which let the near plane cut geometry
+            // open). Scaling down is disallowed for the same reason: a shrunken cabin is narrower
+            // than the near plane can cover in every direction at once.
+            float sc = Mathf.Max(MinCockpitScale, cockpitScale);
+            float push = ModelClearance + Mathf.Max(0f, EyeClearance * (1f - sc));
             float lift = CockpitLiftFor(eyeLocal, sc);
-            Root.transform.localPosition = new Vector3(eyeLocal.x, eyeLocal.y + bodyOffsetY + lift, eyeLocal.z + push);
+            Root.transform.localPosition = new Vector3(
+                eyeLocal.x + seatOffsetX + cameraShakeX,
+                eyeLocal.y + bodyOffsetY + lift + seatOffsetY + cameraShakeY,
+                eyeLocal.z + seatOffsetZ + push);
             Root.transform.localRotation = Quaternion.identity;
             Root.transform.localScale = Vector3.one * sc;
         }
+
+        /// <summary>
+        /// Smallest cockpit scale that keeps every enclosing cabin surface outside the 0.5 m near
+        /// plane from the authored eye point. Shrinking below 1.0 makes the roof, left door
+        /// backing and rear bulkhead enter the near plane (total cabin depth at 0.65 is &lt; 1 m).
+        /// </summary>
+        public const float MinCockpitScale = 1.0f;
 
         /// <summary>
         /// Vertical offset shared by the cockpit rig and the cockpit camera. Lifting both by the
@@ -145,7 +159,7 @@ namespace CityHorizon
         /// </summary>
         public static float CockpitLiftFor(Vector3 eyeLocal, float cockpitScale)
         {
-            float sc = Mathf.Max(0.3f, cockpitScale);
+            float sc = Mathf.Max(MinCockpitScale, cockpitScale);
             float floorAboveGround = SpawnGroundOffset + eyeLocal.y + FloorLocalY * sc;
             return Mathf.Max(0f, MinFloorClearance - floorAboveGround);
         }
@@ -162,6 +176,8 @@ namespace CityHorizon
 
         public void UpdateGauges(float steerAngleRad, float speedKmh, float rpm, string gearText, float dt)
         {
+            if (!IsCab && !IsRider)
+                CockpitBuilder.UpdateCenterScreen();
             if (IsCab)
             {
                 if (m_lcd != null) m_lcd.Update(speedKmh, rpm, gearText);
@@ -326,6 +342,7 @@ namespace CityHorizon
         private static Texture2D[] s_textures;
         private static Dictionary<string, GroupDef> s_groups;
         private static ClusterLcdController s_lcd;
+        private static CenterScreenClockController s_centerScreen;
 
         public static CockpitVisual Build(Transform vehicleRoot, VehicleSpec spec)
         {
@@ -397,6 +414,7 @@ namespace CityHorizon
             vis.BindLcd(s_lcd);
             if (s_lcd != null)
                 s_lcd.UpdateFromCockpit(0f, spec.IdleRpm, "D1", true);
+            UpdateCenterScreen(true);
             return vis;
         }
 
@@ -482,6 +500,7 @@ namespace CityHorizon
             try
             {
                 s_lcd = new ClusterLcdController(512, 344);
+                s_centerScreen = new CenterScreenClockController(512, 288);
                 LoadEmbeddedCockpit();
                 s_loaded = true;
                 CHLog.Info("Cockpit asset loaded: " + s_materials.Length + " materials, " + s_groups.Count + " groups");
@@ -491,6 +510,19 @@ namespace CityHorizon
                 s_failed = true;
                 CHLog.Error("Cockpit asset load failed", e);
             }
+        }
+
+        internal static void UpdateCenterScreen(bool force = false)
+        {
+            if (s_centerScreen != null)
+                s_centerScreen.Update(force);
+        }
+
+        /// <summary>Redraws the centre screen immediately after the time source is switched.</summary>
+        internal static void RefreshCenterScreen()
+        {
+            if (s_centerScreen != null)
+                s_centerScreen.Update(true);
         }
 
         private static void LoadEmbeddedCockpit()
@@ -532,18 +564,20 @@ namespace CityHorizon
                         s_textures[i] = LoadEmbeddedTexture(asm, texName);
                     }
 
-                    // Register the shared dynamic LCD texture as the cluster screen texture.
+                    // Register the shared dynamic textures as the cluster LCD and centre screen.
                     int lcdTexIndex = -1;
+                    int centerTexIndex = -1;
                     for (int i = 0; i < matCount; i++)
                     {
                         if (mats[i].Name == "CH_ClusterLCD")
-                        {
                             lcdTexIndex = mats[i].TextureIndex;
-                            break;
-                        }
+                        else if (mats[i].Name == "CH_CenterScreen")
+                            centerTexIndex = mats[i].TextureIndex;
                     }
                     if (lcdTexIndex >= 0 && lcdTexIndex < s_textures.Length)
                         s_textures[lcdTexIndex] = s_lcd.Texture;
+                    if (centerTexIndex >= 0 && centerTexIndex < s_textures.Length && s_centerScreen != null)
+                        s_textures[centerTexIndex] = s_centerScreen.Texture;
 
                     for (int i = 0; i < matCount; i++)
                         mats[i].UnityMaterial = BuildMaterial(mats[i]);
@@ -838,7 +872,7 @@ namespace CityHorizon
         {
             int speed = Mathf.Clamp(Mathf.RoundToInt(Mathf.Abs(speedKmh)), 0, 999);
             string gear = string.IsNullOrEmpty(gearText) ? "D1" : gearText;
-            int minute = DateTime.Now.Hour * 60 + DateTime.Now.Minute;
+            int minute = CockpitClock.MinuteOfDay;
             if (!force && speed == m_lastSpeed && gear == m_lastGear && minute == m_lastMinute)
                 return;
             float now = Time.realtimeSinceStartup;
@@ -999,7 +1033,7 @@ namespace CityHorizon
         private void DrawGlyph(char ch, int x, int y, int scale, int spacing, Color32 c)
         {
             string[] rows;
-            if (!s_glyphs.TryGetValue(ch, out rows))
+            if (!TryGetGlyph(ch, out rows))
                 return;
             for (int gy = 0; gy < 7; gy++)
             {
@@ -1029,6 +1063,12 @@ namespace CityHorizon
         {
             int w = MeasureText(text, scale, spacing);
             DrawText(text, rightX - w, y, scale, spacing, c);
+        }
+
+        internal static bool TryGetGlyph(char ch, out string[] rows)
+        {
+            EnsureGlyphs();
+            return s_glyphs.TryGetValue(ch, out rows);
         }
 
         private static void EnsureGlyphs()

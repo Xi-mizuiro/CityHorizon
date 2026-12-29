@@ -64,30 +64,30 @@ namespace CityHorizon
             // view cone, while the low cowl leaves the rails ahead visible.
             AddRoundedBox(root, "RailCowl", new Vector3(0f, -0.345f, 0.940f), Quaternion.Euler(6f, 0f, 0f),
                 1.90f, 0.075f, 0.085f, 0.025f, 0.010f, s_satinBlack);
-            AddRoundedBox(root, "RailHeader", new Vector3(0f, 0.595f, 0.925f), Quaternion.identity,
+            AddRoundedBox(root, "RailHeader", new Vector3(0f, 0.755f, 0.925f), Quaternion.identity,
                 1.90f, 0.060f, 0.075f, 0.022f, 0.009f, s_satinBlack);
-            AddRoundedBox(root, "RailRoof", new Vector3(0f, 0.610f, 0.000f), Quaternion.identity,
+            AddRoundedBox(root, "RailRoof", new Vector3(0f, 0.768f, 0.000f), Quaternion.identity,
                 1.86f, 0.035f, 1.80f, 0.020f, 0.008f, s_charcoal);
 
             for (int side = -1; side <= 1; side += 2)
             {
-                AddRoundedBox(root, "RailAPillar", new Vector3(side * 0.885f, 0.110f, 0.920f),
+                AddRoundedBox(root, "RailAPillar", new Vector3(side * 0.885f, 0.202f, 0.920f),
                     Quaternion.Euler(0f, side * -4f, side * 4f),
-                    0.055f, 0.93f, 0.065f, 0.020f, 0.009f, s_satinBlack);
+                    0.055f, 1.115f, 0.065f, 0.020f, 0.009f, s_satinBlack);
                 AddRoundedBox(root, "RailPillarFoot", new Vector3(side * 0.890f, -0.315f, 0.918f),
                     Quaternion.identity, 0.110f, 0.090f, 0.095f, 0.028f, 0.010f, s_satinBlack);
-                AddRoundedBox(root, "RailRoofCorner", new Vector3(side * 0.885f, 0.585f, 0.900f),
+                AddRoundedBox(root, "RailRoofCorner", new Vector3(side * 0.885f, 0.752f, 0.900f),
                     Quaternion.identity, 0.100f, 0.070f, 0.090f, 0.020f, 0.008f, s_satinBlack);
                 // Roof rail and side sill run past the B pillar so the rounded ends of all
                 // three members overlap instead of meeting at a bevel-only butt joint.
-                AddRoundedBox(root, "RailRoofRail", new Vector3(side * 0.905f, 0.596f, 0.375f),
+                AddRoundedBox(root, "RailRoofRail", new Vector3(side * 0.905f, 0.754f, 0.375f),
                     Quaternion.identity, 0.068f, 0.058f, 1.09f, 0.020f, 0.008f, s_satinBlack);
                 AddRoundedBox(root, "RailSideSill", new Vector3(side * 0.905f, -0.330f, 0.375f),
                     Quaternion.identity, 0.070f, 0.048f, 1.15f, 0.020f, 0.008f, s_satinBlack);
                 // B pillar extends into both the roof slab (top) and the side sill/door lower
                 // (bottom), so no visible gap opens up after the edge bevels.
-                AddRoundedBox(root, "RailBPillar", new Vector3(side * 0.905f, 0.134f, -0.075f),
-                    Quaternion.identity, 0.060f, 0.968f, 0.070f, 0.020f, 0.008f, s_satinBlack);
+                AddRoundedBox(root, "RailBPillar", new Vector3(side * 0.905f, 0.208f, -0.075f),
+                    Quaternion.identity, 0.060f, 1.115f, 0.070f, 0.020f, 0.008f, s_satinBlack);
                 AddRoundedBox(root, "RailDoorLower", new Vector3(side * 0.950f, -0.705f, 0.360f),
                     Quaternion.identity, 0.050f, 0.73f, 1.12f, 0.020f, 0.008f, s_charcoal);
                 AddRoundedBox(root, "RailDoorCard", new Vector3(side * 0.920f, -0.555f, 0.400f),
@@ -123,8 +123,26 @@ namespace CityHorizon
             // looking down never reveals the track or terrain through the dashboard.
             AddRoundedBox(root, "RailFirewall", new Vector3(0f, -0.940f, 0.690f), Quaternion.identity,
                 1.92f, 1.04f, 0.080f, 0.045f, 0.018f, s_satinBlack);
-            AddRoundedBox(root, "RailFloor", new Vector3(0f, -1.080f, 0.180f), Quaternion.identity,
-                1.90f, 0.040f, 0.990f, 0.030f, 0.012f, s_rubber);
+            AddRoundedBox(root, "RailFloor", new Vector3(0f, -1.080f, -0.0425f), Quaternion.identity,
+                1.90f, 0.040f, 1.435f, 0.030f, 0.012f, s_rubber);
+
+            // Rear bulkhead seals the cab behind the driver (0.66 m behind the eye, outside the
+            // 0.5 m near clip), with the same dark glass / aluminium language as the cab front.
+            AddRoundedBox(root, "RailRearBulkhead", new Vector3(0f, -0.154f, -0.700f), Quaternion.identity,
+                1.84f, 1.832f, 0.070f, 0.040f, 0.014f, s_charcoal);
+            AddRoundedBox(root, "RailRearWindowFrame", new Vector3(0f, 0.215f, -0.657f), Quaternion.identity,
+                1.440f, 0.510f, 0.018f, 0.045f, 0.008f, s_satinBlack);
+            AddRoundedBox(root, "RailRearWindow", new Vector3(0f, 0.215f, -0.651f), Quaternion.identity,
+                1.380f, 0.450f, 0.012f, 0.036f, 0.004f, s_glass);
+            AddRoundedBox(root, "RailRearTrim", new Vector3(0f, -0.305f, -0.663f), Quaternion.identity,
+                1.180f, 0.010f, 0.014f, 0.0035f, 0.0012f, RailAlu);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                AddRoundedBox(root, "RailRearQuarter", new Vector3(side * 0.925f, -0.690f, -0.405f),
+                    Quaternion.identity, 0.060f, 0.780f, 0.630f, 0.026f, 0.009f, s_charcoal);
+                AddRoundedBox(root, "RailRearSideSill", new Vector3(side * 0.905f, -0.330f, -0.405f),
+                    Quaternion.identity, 0.070f, 0.048f, 0.630f, 0.020f, 0.008f, s_satinBlack);
+            }
             AddRoundedBox(root, "RailLowerFascia", new Vector3(0f, -0.700f, 0.646f), Quaternion.identity,
                 1.24f, 0.42f, 0.024f, 0.030f, 0.010f, s_charcoal);
             AddRoundedBox(root, "RailLowerTrim", new Vector3(0f, -0.494f, 0.632f), Quaternion.identity,

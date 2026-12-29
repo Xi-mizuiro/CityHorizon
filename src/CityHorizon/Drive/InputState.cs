@@ -8,6 +8,9 @@ namespace CityHorizon
         public float Brake;      // 0..1 pedal (S / LT)
         public float Steer;      // -1..1, +1 = right
         public bool Handbrake;
+        // True when a modal panel (map / garage / settings) holds the controls: the car should
+        // brake to a stop and stay put, never auto-engage reverse or flare launch RPM.
+        public bool PanelHold;
         public bool FreeLook;
         public float LookMouseX;
         public float LookMouseY;
@@ -25,6 +28,7 @@ namespace CityHorizon
         public bool ExitVehicle;
         public bool ResetVehicle;
         public bool ToggleCollision;
+        public bool ToggleClock;
 
         public void ClearDriving()
         {
@@ -32,6 +36,7 @@ namespace CityHorizon
             Brake = 0f;
             Steer = 0f;
             Handbrake = false;
+            PanelHold = false;
             FreeLook = false;
             LookMouseX = 0f;
             LookMouseY = 0f;
@@ -53,6 +58,7 @@ namespace CityHorizon
             ExitVehicle = false;
             ResetVehicle = false;
             ToggleCollision = false;
+            ToggleClock = false;
         }
     }
 
@@ -153,12 +159,14 @@ namespace CityHorizon
                     inp.ExitVehicle = GameKeys.Pressed(s, GameAction.ExitVehicle) || padExit;
                     inp.ResetVehicle = GameKeys.Pressed(s, GameAction.ResetVehicle) || padReset;
                     inp.ToggleCollision = GameKeys.Pressed(s, GameAction.ToggleCollision) || padCollision;
+                    inp.ToggleClock = GameKeys.Pressed(s, GameAction.ToggleClock);
                 }
                 else
                 {
                     inp.ToggleGarage = GameKeys.Pressed(s, GameAction.Garage);
                     inp.ToggleSettings = GameKeys.Pressed(s, GameAction.Settings);
                     inp.ToggleMap = GameKeys.Pressed(s, GameAction.Map);
+                    inp.ToggleClock = GameKeys.Pressed(s, GameAction.ToggleClock);
                 }
             }
             m_prevButtons = m_buttons;
