@@ -125,7 +125,8 @@ namespace CityHorizon
         // on a layer excluded from the main world camera. The world camera keeps DriveNearClip
         // (0.5 m) so CS1's deferred lighting stays stable at night, while free-look can rotate the
         // eye inside the cabin without the near plane slicing open the door, side walls, rear
-        // bulkhead or roof. Cockpit materials are self-lit (baked ramp + _Lighting = 1) and both
+        // bulkhead or roof. Cockpit materials are isolated under m_cockpit.Root (with Theme Mixer
+        // exposure compensation applied before rendering). Both
         // car and heavy/rider/rail cockpits live under m_cockpit.Root, so one overlay camera
         // covers every cockpit type. Layer 31 is unused in CS1's layer table.
         private const int CockpitLayer = 31;
@@ -647,6 +648,15 @@ namespace CityHorizon
                 if (m_cockpitCam.rect != r) m_cockpitCam.rect = r;
                 float d = m_cam.depth + 100f;
                 if (m_cockpitCam.depth != d) m_cockpitCam.depth = d;
+                float exposure = 1f;
+                try
+                {
+                    DayNightProperties dnp = DayNightProperties.instance;
+                    if (dnp != null) exposure = Mathf.Clamp(dnp.m_Exposure, 0.05f, 20f);
+                }
+                catch { }
+                CockpitBuilder.ApplyExposureCompensation(exposure);
+                RiderCockpitBuilder.ApplyExposureCompensation(exposure);
                 if (m_overlayLut != null && m_mainLut != null)
                 {
                     m_overlayLut.m_Shader = m_mainLut.m_Shader;

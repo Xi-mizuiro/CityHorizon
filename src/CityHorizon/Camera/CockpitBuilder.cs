@@ -339,6 +339,38 @@ namespace CityHorizon
         private static ClusterLcdController s_lcd;
         private static CenterScreenClockController s_centerScreen;
 
+        private struct TintEntry
+        {
+            public Material Mat;
+            public string Property;
+            public Color Base;
+        }
+
+        private static readonly List<TintEntry> s_tintedMaterials = new List<TintEntry>();
+
+        /// <summary>
+        /// Compensates Theme Mixer 2's global exposure for the car cabin. The game scales both
+        /// ambient sky light and the sun/moon light intensity by DayNightProperties.m_Exposure;
+        /// the particle body shader is lit by those values, so raising exposure beyond 1 would
+        /// wash the calibrated cabin out. Dividing the material tint by exposure keeps the
+        /// default (exposure = 1) cabin look unchanged and independent of the world exposure.
+        /// </summary>
+        public static void ApplyExposureCompensation(float exposure)
+        {
+            float e = Mathf.Clamp(exposure, 0.05f, 20f);
+            float inv = 1f / e;
+            for (int i = 0; i < s_tintedMaterials.Count; i++)
+            {
+                TintEntry entry = s_tintedMaterials[i];
+                if (entry.Mat == null || string.IsNullOrEmpty(entry.Property)) continue;
+                try
+                {
+                    entry.Mat.SetColor(entry.Property, new Color(entry.Base.r * inv, entry.Base.g * inv, entry.Base.b * inv, entry.Base.a));
+                }
+                catch { }
+            }
+        }
+
         public static CockpitVisual Build(Transform vehicleRoot, VehicleSpec spec)
         {
             if (spec != null && spec.IsRail)
@@ -705,9 +737,10 @@ namespace CityHorizon
 
             switch (m.Name)
             {
-                // Gains are calibrated for the self-lit particle pass (Custom/Particles/Alpha Tested with
-                // _Lighting = 1): the ramp is shown directly, so the cabin looks identical at noon,
-                // dusk and midnight. Body panels stay dark charcoal/navy; satin trims stay restrained.
+                // Gains are calibrated for the particle pass (Custom/Particles/Alpha Tested) at the
+                // default theme exposure (DayNightProperties.m_Exposure = 1). DriveCamera cancels
+                // Theme Mixer exposure scaling on the material tint before the overlay renders, so
+                // the cabin keeps this calibrated charcoal/navy look at any world exposure.
                 case "CH_RoofFabric": m.Gain = 3.6f; break;
                 case "CH_Pillar": m.Gain = 2.8f; break;
                 case "CH_Carpet": m.Gain = 2.4f; break;
@@ -785,10 +818,10 @@ namespace CityHorizon
                 return um;
             }
 
-            // Body panels: an opaque, depth-writing self-lit pass. Unlit/Transparent lacks ZWrite and
+            // Body panels: an opaque, depth-writing pass. Unlit/Transparent lacks ZWrite and
             // sorts by object centre (which let dash panels paint over the gauges); the game's
-            // alpha-tested particle pass writes depth and, with _Lighting = 1, shows the baked
-            // ramp directly, so the cabin keeps the same look at noon, dusk and midnight.
+            // alpha-tested particle pass writes depth and samples the baked ramp. Its lighting
+            // response is cancelled against Theme Mixer exposure via the material tint.
             ConfigureRamp(m);
             m.RampTexture = BuildRampTexture(m);
             Shader matShader = FindShader("Custom/Particles/Alpha Tested", "Legacy Shaders/Diffuse");
@@ -799,6 +832,15 @@ namespace CityHorizon
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
             if (mat.HasProperty("_TintColor")) mat.SetColor("_TintColor", Color.white);
             if (mat.HasProperty("_Lighting")) mat.SetFloat("_Lighting", 1f);
+            string tintProp = mat.HasProperty("_TintColor") ? "_TintColor" : (mat.HasProperty("_Color") ? "_Color" : null);
+            if (tintProp != null)
+            {
+                TintEntry entry = new TintEntry();
+                entry.Mat = mat;
+                entry.Property = tintProp;
+                entry.Base = Color.white;
+                s_tintedMaterials.Add(entry);
+            }
             return mat;
         }
     }

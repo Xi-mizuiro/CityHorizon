@@ -29,6 +29,37 @@ namespace CityHorizon
         private static Material s_railAccent, s_railAmber, s_railRed, s_railKey, s_railAlu, s_railAuxL, s_railAuxR;
         private static bool s_railMaterialsTried;
 
+        private struct AlbedoEntry
+        {
+            public Material Mat;
+            public Color Base;
+        }
+
+        private static readonly List<AlbedoEntry> s_litAlbedoMaterials = new List<AlbedoEntry>();
+
+        /// <summary>
+        /// Cancels Theme Mixer 2's global exposure scaling on the Standard/Diffuse lit cab and
+        /// rider materials. Ambient sky colour and directional light intensity both scale with
+        /// DayNightProperties.m_Exposure, so scaling the albedo by the inverse restores the
+        /// calibrated default look at exposure = 1 while leaving emission untouched.
+        /// </summary>
+        internal static void ApplyExposureCompensation(float exposure)
+        {
+            float e = Mathf.Clamp(exposure, 0.05f, 20f);
+            float inv = 1f / e;
+            for (int i = 0; i < s_litAlbedoMaterials.Count; i++)
+            {
+                AlbedoEntry entry = s_litAlbedoMaterials[i];
+                if (entry.Mat == null) continue;
+                try
+                {
+                    if (entry.Mat.HasProperty("_Color"))
+                        entry.Mat.SetColor("_Color", new Color(entry.Base.r * inv, entry.Base.g * inv, entry.Base.b * inv, entry.Base.a));
+                }
+                catch { }
+            }
+        }
+
         // 0 = bicycle, 1 = scooter / e-moped, 2 = auto-rickshaw trike.
         private const int KindBike = 0;
         private const int KindScooter = 1;
@@ -568,7 +599,14 @@ namespace CityHorizon
                 col = new Color(Mathf.Clamp01(baseColor.r * 1.8f + 0.05f),
                     Mathf.Clamp01(baseColor.g * 1.8f + 0.05f), Mathf.Clamp01(baseColor.b * 1.8f + 0.05f), 1f);
             m.color = col;
-            if (m.HasProperty("_Color")) m.SetColor("_Color", col);
+            if (m.HasProperty("_Color"))
+            {
+                m.SetColor("_Color", col);
+                AlbedoEntry entry = new AlbedoEntry();
+                entry.Mat = m;
+                entry.Base = col;
+                s_litAlbedoMaterials.Add(entry);
+            }
             if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", smoothness);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
             if (standard && m.HasProperty("_EmissionColor"))
