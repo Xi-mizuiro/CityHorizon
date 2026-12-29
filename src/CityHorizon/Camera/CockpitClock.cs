@@ -5,8 +5,10 @@ namespace CityHorizon
     /// <summary>
     /// Single time source for every cockpit clock (centre screen + digital clusters).
     /// Defaults to the player's local PC clock; when ScreenClockGameTime is enabled it follows
-    /// the current city's simulation clock instead. Falls back to the local clock whenever the
-    /// simulation clock is not available (e.g. while a city is still loading).
+    /// the current city's day/night clock (SimulationManager.m_currentDayTimeHour, the clock
+    /// that drives sunrise/sunset and street lights). m_currentGameTime is the simulation's
+    /// calendar DateTime and its time-of-day is unrelated to the visible sky, so it must not be
+    /// used here. Falls back to the local clock whenever the simulation clock is not available.
     /// </summary>
     internal static class CockpitClock
     {
@@ -36,7 +38,6 @@ namespace CityHorizon
         {
             ModSettings s = ModSettings.Current;
             gameTime = s != null && s.ScreenClockGameTime;
-            DateTime t = DateTime.Now;
             if (gameTime)
             {
                 try
@@ -44,8 +45,14 @@ namespace CityHorizon
                     SimulationManager sim = SimulationManager.instance;
                     if (sim != null)
                     {
-                        DateTime game = sim.m_currentGameTime;
-                        if (game.Year >= 2) t = game;
+                        float hour = sim.m_currentDayTimeHour;
+                        if (!float.IsNaN(hour) && !float.IsInfinity(hour) && hour >= 0f && hour < 24f)
+                        {
+                            int total = (int)(hour * 60f);
+                            if (total < 0) total = 0;
+                            else if (total > 1439) total = 1439;
+                            return total;
+                        }
                     }
                 }
                 catch
@@ -53,7 +60,8 @@ namespace CityHorizon
                     // Keep the local clock if the simulation is not ready yet.
                 }
             }
-            return t.Hour * 60 + t.Minute;
+            DateTime now = DateTime.Now;
+            return now.Hour * 60 + now.Minute;
         }
 
         public static void Toggle()

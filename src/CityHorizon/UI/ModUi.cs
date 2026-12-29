@@ -2674,8 +2674,8 @@ namespace CityHorizon
                     }
                     y += 34f;
                     string clockNote = string.Format(
-                        I18n.T("驾驶时按 {0} 可快速切换；中控屏与数字仪表时钟会同步更新。现实时间取电脑本地时间，游戏世界时间取当前城市的游戏内时钟。",
-                               "Press {0} while driving to toggle; the centre screen and digital cluster clock follow it. Real time uses your PC clock; city time uses the in-game clock of the current city."),
+                        I18n.T("驾驶时按 {0} 可快速切换；中控屏与数字仪表时钟会同步更新。现实时间取电脑本地时间，游戏世界时间取当前城市昼夜循环的实际时刻（关闭昼夜循环时为固定正午 12:00）。",
+                               "Press {0} while driving to toggle; the centre screen and digital cluster clock follow it. Real time uses your PC clock; city time uses the current city's day/night clock (fixed at 12:00 when the day/night cycle is disabled)."),
                         GameKeys.Display(GameKeys.Get(s, GameAction.ToggleClock)));
                     float clockNoteH = Mathf.Max(18f, m_noteWrap.CalcHeight(new GUIContent(clockNote), rowW - 30f));
                     GUI.Label(new Rect(14f, y, rowW - 30f, clockNoteH + 2f), clockNote, m_noteWrap);
