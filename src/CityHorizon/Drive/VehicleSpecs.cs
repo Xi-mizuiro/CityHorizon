@@ -26,6 +26,14 @@ namespace CityHorizon
         CableCar = 5
     }
 
+    public enum EmergencyVehicleKind
+    {
+        None = 0,
+        FireTruck = 1,
+        Ambulance = 2,
+        PoliceCar = 3
+    }
+
     public class VehicleEntry
     {
         public int Index;
@@ -83,6 +91,11 @@ namespace CityHorizon
         /// <summary>Tall van-based vehicles (ambulance, campers, high-roof vans) whose high CG needs
         /// the same rollover protection as heavy trucks.</summary>
         public bool IsHighCgVan;
+        /// <summary>Stock center-of-mass height as a fraction of vehicle height (used by the live CG slider).</summary>
+        public float ComFrac;
+        /// <summary>Emergency-vehicle preset identity and its stock (before the settings slider) top speed.</summary>
+        public EmergencyVehicleKind EmergencyKind;
+        public float EmergencyBaseSpeedKmh;
 
         // Inertia / mass
         public float Mass;
@@ -706,10 +719,29 @@ namespace CityHorizon
             }
 
             // Emergency vehicles get a modest top-speed boost over their base class ceiling.
+            // The settings sliders adjust these values live (via EmergencyBaseSpeedKmh and
+            // EmergencyKind), so the stock defaults below stay exactly as shipped.
+            s.EmergencyKind = EmergencyVehicleKind.None;
+            s.EmergencyBaseSpeedKmh = 0f;
             string dn = s.DisplayName;
-            if (string.Equals(dn, "Fire Truck", StringComparison.OrdinalIgnoreCase)) vmaxKmh = 110f;
-            else if (string.Equals(dn, "Ambulance", StringComparison.OrdinalIgnoreCase)) vmaxKmh = 145f;
-            else if (string.Equals(dn, "Police Car", StringComparison.OrdinalIgnoreCase)) vmaxKmh = 200f;
+            if (string.Equals(dn, "Fire Truck", StringComparison.OrdinalIgnoreCase))
+            {
+                vmaxKmh = 110f;
+                s.EmergencyKind = EmergencyVehicleKind.FireTruck;
+                s.EmergencyBaseSpeedKmh = 110f;
+            }
+            else if (string.Equals(dn, "Ambulance", StringComparison.OrdinalIgnoreCase))
+            {
+                vmaxKmh = 145f;
+                s.EmergencyKind = EmergencyVehicleKind.Ambulance;
+                s.EmergencyBaseSpeedKmh = 145f;
+            }
+            else if (string.Equals(dn, "Police Car", StringComparison.OrdinalIgnoreCase))
+            {
+                vmaxKmh = 200f;
+                s.EmergencyKind = EmergencyVehicleKind.PoliceCar;
+                s.EmergencyBaseSpeedKmh = 200f;
+            }
 
             // Tall van-based bodies (ambulance, camper vans, high-roof delivery/food vans) carry
             // their mass much higher than a passenger car while riding on a narrow track. Give
@@ -745,6 +777,7 @@ namespace CityHorizon
             // multi-wheel layouts use the actual wheel centroid so single-front trikes and
             // two-wheelers naturally carry their mass between the real contact patches.
             float comZ = wheelCount < 4 ? wheelCenterZ : 0f;
+            s.ComFrac = comFrac;
             s.ComLocal = new Vector3(wheelCenterX, minY + height * comFrac, comZ);
             s.MaxLeanRad = maxLeanDeg * Mathf.Deg2Rad;
             if (wheelCount == 3)

@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.12.5%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.12.6%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -104,7 +104,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 - The `F9` garage adds a Rail filter covering the 11 rail vehicles actually loaded by the game: metro trains (01–04, including long and short variants), the intercity train, cargo trains (including 02) and the classic train; each train's full consist is pulled from the head prefab's vanilla trailer chain, so individual coaches and wagons never show up as separate garage entries.
 - In placement mode the whole consist previews translucently snapped to the centreline of a matching track; `Q`/`E` turns it around, and a spot with no matching track nearby is refused with a notice.
 - Rail vehicles follow the game's real track lane graph: at switches, crossings and parallel double tracks they choose the smoothest legal continuation instead of jumping between tracks. Every car in the consist rides one shared trail sampled by true arc length, so coaches hold steady spacing through junctions and curves without hitching or teleporting.
-- `W`/`S` drive and brake, `Space` applies the handbrake, and the automatic gearbox plus `F10` speed/acceleration multipliers still apply. Rail stock stays on its rails, the city map only shows its position (road navigation is not available and the map says so), and the HUD shows a highlighted BRAKE badge while the handbrake is held.
+- `W`/`S` drive and brake, `Space` applies the handbrake, and the automatic gearbox plus `F10` speed/acceleration multipliers still apply. Rail stock stays on its rails, the city map only shows its position (road navigation is not available and the map says so), and the HUD shows a highlighted EMERGENCY BRAKE badge while the handbrake is held.
 
 </details>
 
@@ -141,6 +141,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 - `Esc` always peels one layer: cancel rebinding → close the open panel/map → exit driving — it never drags the vanilla pause menu along. `F7` still opens the vanilla Debug Output window.
 - `F10` has six pages: Driving, Physics & Grip, Camera, Keys, General & Collision, Navigation & Map. Changes apply live and auto-save to `CityHorizon.xml`; every slider, toggle, segmented choice and key that differs from its default fades in a circular-arrow reset button at the end of its row, restoring only that item; "Reset to defaults" still asks for confirmation; while a panel is open the mouse wheel only scrolls its list and never zooms the camera behind it.
 - Top-speed scale defaults to 1.0× (about 160 km/h for sedans, 90 km/h for buses, 85 km/h for trucks) and is adjustable from 0.4× to 4×.
+- `F10` → Physics & Grip adds two live-tuning sections, **Heavy Vehicles** and **Rail & Emergency Vehicles**, with 11 sliders: heavy CG height (80–120%), heavy lateral stability cap (50–90%), anti-roll bar strength (0.45–1.20×), roll damping (1.35–3.50), truck power (60–160%), bus power (70–150%), rail top speed (50–150%), rail emergency brake (1.20–3.00×), fire truck top speed (85–140 km/h), ambulance top speed (125–180 km/h) and police car top speed (160–240 km/h). Defaults match 0.12.5 exactly; the global speed and acceleration scales still stack.
 
 </details>
 

@@ -2560,6 +2560,21 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("悬挂刚度", "Suspension stiffness"), I18n.T("越高越硬朗、侧倾越小", "Firmer = less body roll"), ref s.SuspensionStiffness, 0.4f, 2.5f, "0.00", "x", ModSettings.Default.SuspensionStiffness, s);
                     Slider(rowW, ref y, I18n.T("悬挂阻尼", "Suspension damping"), I18n.T("抑制多余弹跳", "Controls bounce"), ref s.SuspensionDamping, 0.4f, 2.5f, "0.00", "x", ModSettings.Default.SuspensionDamping, s);
                     Slider(rowW, ref y, I18n.T("下压力", "Downforce"), I18n.T("高速时增加贴地力", "Extra grip at speed"), ref s.Downforce, 0f, 2.5f, "0.00", "", ModSettings.Default.Downforce, s);
+                    y += 10f;
+                    y = Section(y, I18n.T("重型车辆", "Heavy Vehicles"));
+                    Slider(rowW, ref y, I18n.T("重型车重心高度", "Heavy vehicle CG height"), I18n.T("100% 为当前调校（货车 30%、高重心厢式车 32% 车高）；越低越稳", "100% = stock (truck 30%, tall van 32% of height); lower is more stable"), ref s.HeavyCgHeightPercent, 80f, 120f, "0", "%", ModSettings.Default.HeavyCgHeightPercent, s);
+                    Slider(rowW, ref y, I18n.T("重型车过弯稳定上限", "Heavy lateral stability cap"), I18n.T("占静态翻车阈值的百分比；越低越稳，越高过弯越快", "Percent of static rollover threshold; lower = safer, higher = faster cornering"), ref s.HeavyLateralCapPercent, 50f, 90f, "0", "%", ModSettings.Default.HeavyLateralCapPercent, s);
+                    Slider(rowW, ref y, I18n.T("重型车防倾杆强度", "Heavy anti-roll bar strength"), I18n.T("相对悬架弹簧刚度的倍率；0.45x 等于普通车，越高侧倾越小", "Multiple of spring stiffness; 0.45x = normal car, higher = less roll"), ref s.HeavyAntiRollStiffness, 0.45f, 1.20f, "0.00", "x", ModSettings.Default.HeavyAntiRollStiffness, s);
+                    Slider(rowW, ref y, I18n.T("重型车侧倾阻尼", "Heavy roll damping"), I18n.T("1.35 等于普通车，越高侧倾收敛越快", "1.35 = normal car, higher settles roll faster"), ref s.HeavyRollDamping, 1.35f, 3.50f, "0.00", "", ModSettings.Default.HeavyRollDamping, s);
+                    Slider(rowW, ref y, I18n.T("货车动力", "Truck power"), I18n.T("相对当前默认（2.40x）的百分比；全局加速缩放仍会叠加", "Percent of stock tuning (2.40x); global acceleration scale still applies"), ref s.TruckPowerPercent, 60f, 160f, "0", "%", ModSettings.Default.TruckPowerPercent, s);
+                    Slider(rowW, ref y, I18n.T("公交动力", "Bus power"), I18n.T("相对当前默认（1.85x）的百分比；全局加速缩放仍会叠加", "Percent of stock tuning (1.85x); global acceleration scale still applies"), ref s.BusPowerPercent, 70f, 150f, "0", "%", ModSettings.Default.BusPowerPercent, s);
+                    y += 10f;
+                    y = Section(y, I18n.T("轨道与特种车辆", "Rail & Emergency Vehicles"));
+                    Slider(rowW, ref y, I18n.T("轨道极速倍率", "Rail top speed"), I18n.T("按比例调整地铁/城际/经典/货运极速；全局极速缩放仍会叠加", "Scales metro, intercity, classic and freight tops together; global top speed scale still applies"), ref s.RailSpeedPercent, 50f, 150f, "0", "%", ModSettings.Default.RailSpeedPercent, s);
+                    Slider(rowW, ref y, I18n.T("轨道紧急制动倍率", "Rail emergency brake"), I18n.T("相对常用制动减速度的倍率；1.20x 略强于普通制动", "Multiple of service brake decel; 1.20x is slightly stronger than normal braking"), ref s.RailEmergencyBrake, 1.20f, 3.00f, "0.00", "x", ModSettings.Default.RailEmergencyBrake, s);
+                    Slider(rowW, ref y, I18n.T("消防车极速", "Fire truck top speed"), I18n.T("最终极速仍会乘以全局极速缩放", "Final top speed is still multiplied by global top speed scale"), ref s.FireTruckTopSpeedKmh, 85f, 140f, "0", "km/h", ModSettings.Default.FireTruckTopSpeedKmh, s);
+                    Slider(rowW, ref y, I18n.T("救护车极速", "Ambulance top speed"), I18n.T("最终极速仍会乘以全局极速缩放", "Final top speed is still multiplied by global top speed scale"), ref s.AmbulanceTopSpeedKmh, 125f, 180f, "0", "km/h", ModSettings.Default.AmbulanceTopSpeedKmh, s);
+                    Slider(rowW, ref y, I18n.T("警车极速", "Police car top speed"), I18n.T("最终极速仍会乘以全局极速缩放", "Final top speed is still multiplied by global top speed scale"), ref s.PoliceCarTopSpeedKmh, 160f, 240f, "0", "km/h", ModSettings.Default.PoliceCarTopSpeedKmh, s);
                 }
                 else if (m_tabIndex == 2)
                 {

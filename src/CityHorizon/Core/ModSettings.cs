@@ -44,6 +44,25 @@ namespace CityHorizon
         public float TcStrength = 0.6f;
         public float EscStrength = 0.35f;
 
+        // ---- Per-vehicle tuning (defaults match the shipped 0.12.2-0.12.4 tuning) ----
+        // Heavy trucks and tall high-CG vans (ambulance/camper): percent of stock CG height,
+        // percent of static rollover threshold used as the cornering lateral-accel cap,
+        // anti-roll bar stiffness as a multiple of springK, and roll angular damping.
+        public float HeavyCgHeightPercent = 100f;     // 80 .. 120
+        public float HeavyLateralCapPercent = 75f;    // 50 .. 90
+        public float HeavyAntiRollStiffness = 0.75f;  // 0.45 .. 1.20
+        public float HeavyRollDamping = 2.10f;        // 1.35 .. 3.50
+        // Relative to the stock class power factors (Truck 2.40x, Bus 1.85x).
+        public float TruckPowerPercent = 100f;        // 60 .. 160
+        public float BusPowerPercent = 100f;          // 70 .. 150
+        // Rail stock top-speed multiplier and emergency (Space) brake strength vs service brake.
+        public float RailSpeedPercent = 100f;         // 50 .. 150
+        public float RailEmergencyBrake = 2.0f;       // 1.20 .. 3.00
+        // Emergency vehicle top speeds in km/h.
+        public float FireTruckTopSpeedKmh = 110f;     // 85 .. 140
+        public float AmbulanceTopSpeedKmh = 145f;     // 125 .. 180
+        public float PoliceCarTopSpeedKmh = 200f;     // 160 .. 240
+
         // ---- Camera ----
         public int DefaultView = 0; // 0 cockpit, 1 hood, 2 bumper, 3 chase, 4 roof, 5 close chase, 6 drone, 7 side, 8 wheel, 9 orbit
         public float CockpitFov = 62f;
@@ -235,6 +254,18 @@ namespace CityHorizon
             TcStrength = Clamp(TcStrength, 0f, 1f, 0.6f);
             EscStrength = Clamp(EscStrength, 0f, 1f, 0.35f);
 
+            HeavyCgHeightPercent = Clamp(HeavyCgHeightPercent, 80f, 120f, 100f);
+            HeavyLateralCapPercent = Clamp(HeavyLateralCapPercent, 50f, 90f, 75f);
+            HeavyAntiRollStiffness = Clamp(HeavyAntiRollStiffness, 0.45f, 1.20f, 0.75f);
+            HeavyRollDamping = Clamp(HeavyRollDamping, 1.35f, 3.50f, 2.10f);
+            TruckPowerPercent = Clamp(TruckPowerPercent, 60f, 160f, 100f);
+            BusPowerPercent = Clamp(BusPowerPercent, 70f, 150f, 100f);
+            RailSpeedPercent = Clamp(RailSpeedPercent, 50f, 150f, 100f);
+            RailEmergencyBrake = Clamp(RailEmergencyBrake, 1.20f, 3.00f, 2.0f);
+            FireTruckTopSpeedKmh = Clamp(FireTruckTopSpeedKmh, 85f, 140f, 110f);
+            AmbulanceTopSpeedKmh = Clamp(AmbulanceTopSpeedKmh, 125f, 180f, 145f);
+            PoliceCarTopSpeedKmh = Clamp(PoliceCarTopSpeedKmh, 160f, 240f, 200f);
+
             if (DefaultView < 0 || DefaultView >= DriveCamera.ViewCount) DefaultView = 0;
             CockpitFov = Clamp(CockpitFov, 45f, 105f, 62f);
             ExternalFov = Clamp(ExternalFov, 45f, 100f, 62f);
@@ -322,6 +353,17 @@ namespace CityHorizon
             AbsStrength = d.AbsStrength;
             TcStrength = d.TcStrength;
             EscStrength = d.EscStrength;
+            HeavyCgHeightPercent = d.HeavyCgHeightPercent;
+            HeavyLateralCapPercent = d.HeavyLateralCapPercent;
+            HeavyAntiRollStiffness = d.HeavyAntiRollStiffness;
+            HeavyRollDamping = d.HeavyRollDamping;
+            TruckPowerPercent = d.TruckPowerPercent;
+            BusPowerPercent = d.BusPowerPercent;
+            RailSpeedPercent = d.RailSpeedPercent;
+            RailEmergencyBrake = d.RailEmergencyBrake;
+            FireTruckTopSpeedKmh = d.FireTruckTopSpeedKmh;
+            AmbulanceTopSpeedKmh = d.AmbulanceTopSpeedKmh;
+            PoliceCarTopSpeedKmh = d.PoliceCarTopSpeedKmh;
             DefaultView = d.DefaultView;
             CockpitFov = d.CockpitFov;
             ExternalFov = d.ExternalFov;

@@ -33,7 +33,9 @@ namespace CityHorizon
         {
             get
             {
-                float scale = Settings != null ? Settings.SpeedScale : 1f;
+                float scale = 1f;
+                if (Settings != null)
+                    scale = Settings.SpeedScale * (Settings.RailSpeedPercent / 100f);
                 return Mathf.Max(2f, (Spec != null ? Spec.BaseMaxSpeed : 10f) * Mathf.Max(0.1f, scale));
             }
         }
@@ -195,7 +197,7 @@ namespace CityHorizon
                 {
                     // Emergency / holding brake: clearly stronger than service braking and does not reverse.
                     // dv is an acceleration (m/s^2); the substep integration below multiplies by h.
-                    dv = -Mathf.Sign(v) * brakeDecel * 2.0f;
+                    dv = -Mathf.Sign(v) * brakeDecel * Settings.RailEmergencyBrake;
                     if (Mathf.Abs(v) < 0.05f) { m_speed = 0f; m_reverseHold = 0f; continue; }
                 }
                 else if (v > 0.12f)

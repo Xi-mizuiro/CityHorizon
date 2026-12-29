@@ -79,7 +79,10 @@ namespace CityHorizon
         public Vector3 OmegaWorld { get { return Rot(Rotation, OmegaLocal); } }
 
         // Root origin (ground-center reference used by visuals / cameras / probes)
-        public Vector3 Position { get { return ComPosition - Rot(Rotation, Spec.ComLocal); } }
+        public Vector3 Position { get { return ComPosition - Rot(Rotation, m_comLocal); } }
+        // Local COM offset currently applied to ComPosition; refreshed live when the heavy-CG
+        // height slider changes so the body keeps its pose while the physical COM moves.
+        private Vector3 m_comLocal;
 
         // Stats
         public float SpeedKmh;
@@ -216,7 +219,36 @@ namespace CityHorizon
 
         public float MaxSpeedNow
         {
-            get { return Mathf.Max(5f, Spec.BaseMaxSpeed * Settings.SpeedScale); }
+            get { return Mathf.Max(5f, Spec.BaseMaxSpeed * TopSpeedScale); }
+        }
+
+        /// <summary>
+        /// Global SpeedScale plus the stock-top-speed ratio for emergency vehicles (fire truck /
+        /// ambulance / police car sliders). At stock settings every factor is exactly 1.0, so
+        /// all existing vehicles keep their original top speed and gearing.
+        /// </summary>
+        private float TopSpeedScale
+        {
+            get
+            {
+                float speedSetting = Settings != null ? Settings.SpeedScale : 1f;
+                float scale = Mathf.Clamp(speedSetting, 0.4f, 4f);
+                if (Settings != null && Spec != null
+                    && Spec.EmergencyKind != EmergencyVehicleKind.None && Spec.EmergencyBaseSpeedKmh > 0.01f)
+                {
+                    float targetKmh;
+                    switch (Spec.EmergencyKind)
+                    {
+                        case EmergencyVehicleKind.FireTruck: targetKmh = Settings.FireTruckTopSpeedKmh; break;
+                        case EmergencyVehicleKind.Ambulance: targetKmh = Settings.AmbulanceTopSpeedKmh; break;
+                        case EmergencyVehicleKind.PoliceCar: targetKmh = Settings.PoliceCarTopSpeedKmh; break;
+                        default: targetKmh = Spec.EmergencyBaseSpeedKmh; break;
+                    }
+                    if (targetKmh > 0.01f && !float.IsNaN(targetKmh) && !float.IsInfinity(targetKmh))
+                        scale *= targetKmh / Spec.EmergencyBaseSpeedKmh;
+                }
+                return scale;
+            }
         }
 
         public string GearText
@@ -304,10 +336,53 @@ namespace CityHorizon
             m_isTwoWheeler = wc == 2;
         }
 
+        /// <summary>Live CG-height multiplier for heavy trucks / tall vans (stock = 1.0).</summary>
+        private float HeavyCgScale
+        {
+            get
+            {
+                float percent = Settings != null ? Settings.HeavyCgHeightPercent : 100f;
+                if (float.IsNaN(percent) || float.IsInfinity(percent)) percent = 100f;
+                return Mathf.Clamp(percent, 80f, 120f) / 100f;
+            }
+        }
+
+        /// <summary>Live lateral-cap scale relative to the stock 75% rollover-threshold factor.</summary>
+        private float HeavyLatCapScale
+        {
+            get
+            {
+                float percent = Settings != null ? Settings.HeavyLateralCapPercent : 75f;
+                if (float.IsNaN(percent) || float.IsInfinity(percent)) percent = 75f;
+                return Mathf.Clamp(percent, 50f, 90f) / 75f;
+            }
+        }
+
+        private Vector3 ComputeComLocal()
+        {
+            Vector3 c = Spec.ComLocal;
+            if (Spec.WheelCount == 4 && (Spec.Class == VehicleClass.Truck || Spec.IsHighCgVan))
+                c.y = Spec.BoundsMin.y + Spec.Height * Spec.ComFrac * HeavyCgScale;
+            return c;
+        }
+
+        private void RefreshComLocal()
+        {
+            if (Spec == null) return;
+            Vector3 target = ComputeComLocal();
+            if ((target - m_comLocal).sqrMagnitude > 1e-10f)
+            {
+                // Keep the visible body/root pose fixed while the effective center of mass moves.
+                ComPosition += Rot(Rotation, target - m_comLocal);
+                m_comLocal = target;
+            }
+        }
+
         public void SetRootPose(Vector3 rootPosition, Quaternion rotation)
         {
             Rotation = rotation;
-            ComPosition = rootPosition + Rot(rotation, Spec.ComLocal);
+            m_comLocal = ComputeComLocal();
+            ComPosition = rootPosition + Rot(rotation, m_comLocal);
         }
 
         public void ResetOnGround(Vector3 rootPosition, Quaternion rotation)
@@ -498,6 +573,7 @@ namespace CityHorizon
         public void Step(float frameDt, DriveInput input)
         {
             if (Spec == null || Settings == null) return;
+            RefreshComLocal();
             if (float.IsNaN(ComPosition.x) || float.IsNaN(ComPosition.y) || float.IsNaN(ComPosition.z) ||
                 float.IsNaN(Rotation.x) || float.IsNaN(Rotation.y) || float.IsNaN(Rotation.z) || float.IsNaN(Rotation.w) ||
                 float.IsNaN(Velocity.x) || float.IsNaN(Velocity.y) || float.IsNaN(Velocity.z))
@@ -616,7 +692,8 @@ namespace CityHorizon
             float speed = Velocity.magnitude;
             float v2 = speed * speed;
 
-            float maxSpeed = Mathf.Max(5f, Spec.BaseMaxSpeed * Settings.SpeedScale);
+            float speedScale = TopSpeedScale;
+            float maxSpeed = Mathf.Max(5f, Spec.BaseMaxSpeed * speedScale);
 
             // ---------------- Steering ----------------
             float steerLockScale = Mathf.Clamp(Settings.SteeringMaxAngle / 35f, 0.3f, 2f);
@@ -639,11 +716,19 @@ namespace CityHorizon
             float steerTarget = steerInput * steerLimit * Settings.SteeringSensitivity;
             float hardMax = maxSteerAngle * 1.05f;
             steerTarget = Mathf.Clamp(steerTarget, -hardMax, hardMax);
-            if (Spec.MaxLatAccel > 0.1f && absFwd > 0.5f)
+            float maxLatAccel = Spec.MaxLatAccel;
+            if (maxLatAccel > 0.1f && Spec.WheelCount == 4
+                && (Spec.Class == VehicleClass.Truck || Spec.IsHighCgVan))
+            {
+                // Live heavy-vehicle tuning: lowering the CG raises the rollover threshold;
+                // HeavyLateralCapPercent is a percentage of the static threshold (stock 75%).
+                maxLatAccel = maxLatAccel * HeavyLatCapScale / HeavyCgScale;
+            }
+            if (maxLatAccel > 0.1f && absFwd > 0.5f)
             {
                 // Non-leaning trikes and heavy trucks: cap steady-state curvature so full lock at
                 // speed cannot ask for more lateral acceleration than the rollover margin supports.
-                float latCap = Mathf.Atan(Spec.MaxLatAccel * Mathf.Max(0.4f, Spec.WheelBase) / (absFwd * absFwd));
+                float latCap = Mathf.Atan(maxLatAccel * Mathf.Max(0.4f, Spec.WheelBase) / (absFwd * absFwd));
                 latCap = Mathf.Min(latCap, hardMax);
                 steerTarget = Mathf.Clamp(steerTarget, -latCap, latCap);
             }
@@ -700,7 +785,6 @@ namespace CityHorizon
             // BaseMaxSpeed * SpeedScale), torque multiplied by the same factor so wheel force and
             // low-speed acceleration are unchanged, and aero loads scaled by 1/scale^2 so the
             // scaled top speed is physically reachable instead of just moving a soft cap.
-            float speedScale = Mathf.Clamp(Settings.SpeedScale, 0.4f, 4f);
             float effFinalDrive = Spec.FinalDrive / speedScale;
             float aeroScale = 1f / (speedScale * speedScale);
             float radiusAvg = Mathf.Max(0.1f, Spec.AvgRadius);
@@ -770,7 +854,13 @@ namespace CityHorizon
 
             // Acceleration scale multiplies engine torque (0.3x .. 3.0x). Speed scale multiplies
             // torque too, cancelling the taller final drive, so the two sliders stay independent.
-            float engineTorque = Spec.PeakTorque * speedScale * torqueFactor * Mathf.Clamp01(drivePedal) * Settings.AccelerationScale;
+            // Per-class power sliders are relative to the stock classPowerScale (Truck/Bus).
+            float classPowerMul = 1f;
+            if (Spec.Class == VehicleClass.Truck) classPowerMul = Settings.TruckPowerPercent / 100f;
+            else if (Spec.Class == VehicleClass.Bus) classPowerMul = Settings.BusPowerPercent / 100f;
+            if (float.IsNaN(classPowerMul) || float.IsInfinity(classPowerMul) || classPowerMul <= 0f) classPowerMul = 1f;
+            float engineTorque = Spec.PeakTorque * speedScale * torqueFactor * Mathf.Clamp01(drivePedal)
+                * Settings.AccelerationScale * classPowerMul;
             float axleDriveTorque = engineTorque * ratio * effFinalDrive * 0.90f * DriveDir;
             float speedLimit = DriveDir > 0 ? maxSpeed : maxSpeed * Spec.ReverseSpeedFactor;
             if (forwardSpeed * DriveDir > speedLimit) axleDriveTorque = 0f;
@@ -801,7 +891,7 @@ namespace CityHorizon
             // multi-wheel layouts need a slightly larger cap because there are fewer contact springs.
             float maxSpringF = mass * g * (wc == 4 ? 0.80f : (wc == 3 ? 1.00f : 1.15f));
             bool stiffRoll = Spec.Class == VehicleClass.Truck || Spec.IsHighCgVan;
-            float arbK = springK * (stiffRoll ? 0.75f : 0.45f);
+            float arbK = springK * (stiffRoll ? Settings.HeavyAntiRollStiffness : 0.45f);
             float muSurface = m_centerOnRoad ? 1.0f : 0.78f;
             Vector3 n = m_groundNormal;
             if (n.y < 0.35f) n = Vector3.up;
@@ -826,7 +916,7 @@ namespace CityHorizon
                     // numbers). Building it from world Position and subtracting ComPosition
                     // quantises the left/right arms differently at large world coordinates
                     // and injects a spurious yaw torque, which becomes a pull under lockup.
-                    Vector3 anchorRel = Rot(Rotation, anchorLocal - Spec.ComLocal);
+                    Vector3 anchorRel = Rot(Rotation, anchorLocal - m_comLocal);
                     anchors[i] = anchorRel;
                     Vector3 aw = com + anchorRel;
                     float gy = GroundPlaneY(aw.x, aw.z);
@@ -1160,7 +1250,7 @@ if (Spec.IsRiderVehicle && (wheelLocked || brakePedal > 0.05f) && grounded >= 1
             OmegaLocal += angAcc * h;
             // Body damping: pitch/roll settle quickly when the wheels are loaded; yaw stays free enough to steer.
             float rpDamp = grounded > 0 ? 1.35f : 0.2f;
-            float rollDamp = grounded > 0 ? (stiffRoll ? 2.10f : 1.35f) : 0.2f;
+            float rollDamp = grounded > 0 ? (stiffRoll ? Settings.HeavyRollDamping : 1.35f) : 0.2f;
             OmegaLocal.x *= Mathf.Clamp01(1f - rpDamp * h);
             OmegaLocal.z *= Mathf.Clamp01(1f - rollDamp * h);
             OmegaLocal.y *= Mathf.Clamp01(1f - 0.35f * h);
