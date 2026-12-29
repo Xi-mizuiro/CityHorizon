@@ -53,7 +53,10 @@ namespace CityHorizon
         private int m_tabIndex;
         private readonly TabAnimState m_settingsTabAnim = new TabAnimState();
         private readonly TabAnimState m_garageTabAnim = new TabAnimState();
-        private const float TabAnimDuration = 0.22f;
+        // Critically damped spring rates for the tab underline. Starts from rest, accelerates
+        // smoothly and settles without overshoot; retargets keep their current velocity.
+        private const float TabMoveOmega = 21f;
+        private const float TabWeightOmega = 24f;
         private List<VehicleEntry> m_entries;
         private bool m_catalogLoaded;
         private float m_resetConfirmUntil;
@@ -204,7 +207,7 @@ namespace CityHorizon
 
         // Box / panel styles
         private GUIStyle m_boxWindow, m_boxShadow, m_boxDeep, m_boxHud;
-        private GUIStyle m_boxRowHover, m_boxRowSel, m_boxTrack, m_boxChip, m_boxResetHover;
+        private GUIStyle m_boxRowHover, m_boxRowSel, m_boxTrack, m_boxChip;
         private GUIStyle m_boxToggle, m_boxToggleOn;
 
         // Controls
@@ -440,7 +443,6 @@ namespace CityHorizon
             m_boxRowHover = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.055f), clear, 0, 4), 6);
             m_boxRowSel = BoxStyle(RoundTex(new Color(accent.r, accent.g, accent.b, 0.16f), new Color(accent.r, accent.g, accent.b, 0.16f), clear, 0, 4), 6);
             m_boxChip = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.095f), 1, 4), 6);
-            m_boxResetHover = BoxStyle(RoundTex(new Color(accent.r, accent.g, accent.b, 0.14f), new Color(accent.r, accent.g, accent.b, 0.16f), accent, 1, 4), 6);
             // 9-sliced 1px solid accent outline for the active slider value field. The 8px
             // slice border keeps all four edges exactly 1px instead of stretching the texture.
             m_sliderFieldFrame = BoxStyle(RoundTex(clear, clear, accent, 1, 4), 8);
@@ -1028,19 +1030,20 @@ namespace CityHorizon
         private sealed class TabAnimState
         {
             public int Active = -1;
-            public bool Animating;
-            public float X, W;
-            public float FromX, FromW, ToX, ToW;
-            public float StartTime;
-            public float LastTime = -1f;
-            public float[] FromWeights = new float[0];
+            public int Frame = -1;
+            public float X, VX, W, VW;
+            public float TargetX, TargetW;
+            public float[] Weights = new float[0];
+            public float[] WeightV = new float[0];
 
             public void Reset()
             {
                 Active = -1;
-                Animating = false;
-                LastTime = -1f;
-                X = W = 0f;
+                Frame = -1;
+                X = VX = W = VW = 0f;
+                TargetX = TargetW = 0f;
+                Weights = new float[0];
+                WeightV = new float[0];
             }
         }
 
@@ -1049,6 +1052,27 @@ namespace CityHorizon
             t = Mathf.Clamp01(t);
             float inv = 1f - t;
             return 1f - inv * inv * inv;
+        }
+
+        /// <summary>Exact step of a critically damped spring (x'' + 2ωx' + ω²x = 0).
+        /// Keeps position and velocity continuous across per-frame steps and target changes.</summary>
+        private static void StepTabSpring(ref float x, ref float v, float target, float omega, float dt, float snapDist)
+        {
+            float d = x - target;
+            float a = v + omega * d;
+            float e = Mathf.Exp(-omega * dt);
+            float nd = (d + a * dt) * e;
+            float nv = (v - omega * a * dt) * e;
+            if (Mathf.Abs(nd) < snapDist && Mathf.Abs(nv) < snapDist * omega * 2f)
+            {
+                x = target;
+                v = 0f;
+            }
+            else
+            {
+                x = target + nd;
+                v = nv;
+            }
         }
 
         private int TextTabs(float x, float y, float w, string[] labels, int active, TabAnimState anim)
@@ -1077,105 +1101,66 @@ namespace CityHorizon
                 cx += tw + 27f;
             }
 
-            float now = Time.unscaledTime;
             float targetX = xs[active];
             float targetW = ws[active] + 2f;
-            bool resizeBreak = anim.FromWeights == null || anim.FromWeights.Length != n || anim.Active < 0 || anim.Active >= n;
-            bool continuityBreak = anim.LastTime < 0f || now - anim.LastTime > 0.25f;
-
-            if (continuityBreak || resizeBreak || !m_animEnabled)
+            bool needInit = anim.Active < 0 || anim.Active >= n
+                || anim.Weights == null || anim.Weights.Length != n
+                || anim.WeightV == null || anim.WeightV.Length != n;
+            // Resolution / font metrics changed while the same tab stays selected: land cleanly
+            // on the new rect instead of animating from stale coordinates.
+            bool layoutShift = !needInit && active == anim.Active
+                && (Mathf.Abs(targetX - anim.TargetX) > 0.5f || Mathf.Abs(targetW - anim.TargetW) > 0.5f);
+            if (needInit || layoutShift || !m_animEnabled)
             {
-                // First frame of a panel open (or a layout change): sit directly on the active tab.
-                anim.Active = active;
-                anim.Animating = false;
-                anim.FromX = anim.ToX = anim.X = targetX;
-                anim.FromW = anim.ToW = anim.W = targetW;
-                anim.FromWeights = new float[n];
-                anim.FromWeights[active] = 1f;
-            }
-            else if (active != anim.Active)
-            {
-                // Re-target from the bar's current (possibly mid-flight) position and colour
-                // weights so rapid clicks keep gliding instead of snapping back.
-                float curX, curW;
-                float[] curWeights = new float[n];
-                if (anim.Animating)
+                if (needInit || anim.Weights == null || anim.Weights.Length != n)
                 {
-                    float eCur = TabEaseOut((now - anim.StartTime) / TabAnimDuration);
-                    curX = Mathf.Lerp(anim.FromX, anim.ToX, eCur);
-                    curW = Mathf.Lerp(anim.FromW, anim.ToW, eCur);
+                    anim.Weights = new float[n];
+                    anim.WeightV = new float[n];
+                }
+                anim.Active = active;
+                anim.Frame = Time.frameCount;
+                anim.X = anim.TargetX = targetX;
+                anim.W = anim.TargetW = targetW;
+                anim.VX = anim.VW = 0f;
+                for (int i = 0; i < n; i++)
+                {
+                    anim.Weights[i] = i == active ? 1f : 0f;
+                    anim.WeightV[i] = 0f;
+                }
+            }
+            else
+            {
+                // Re-target in place: position, width and colour weights keep their current
+                // spring velocity, so rapid tab clicks glide through instead of snapping.
+                anim.Active = active;
+                anim.TargetX = targetX;
+                anim.TargetW = targetW;
+                if (anim.Frame != Time.frameCount)
+                {
+                    anim.Frame = Time.frameCount;
+                    float dt = Mathf.Clamp(m_animDt, 0.001f, 0.05f);
+                    StepTabSpring(ref anim.X, ref anim.VX, targetX, TabMoveOmega, dt, 0.02f);
+                    StepTabSpring(ref anim.W, ref anim.VW, targetW, TabMoveOmega, dt, 0.02f);
                     for (int i = 0; i < n; i++)
                     {
-                        float oldW = i < anim.FromWeights.Length ? anim.FromWeights[i] : 0f;
-                        float newW = i == anim.Active ? 1f : 0f;
-                        curWeights[i] = Mathf.Lerp(oldW, newW, eCur);
+                        float wt = i == active ? 1f : 0f;
+                        float wc = anim.Weights[i];
+                        float wv = anim.WeightV[i];
+                        StepTabSpring(ref wc, ref wv, wt, TabWeightOmega, dt, 0.002f);
+                        anim.Weights[i] = wc;
+                        anim.WeightV[i] = wv;
                     }
                 }
-                else
-                {
-                    curX = anim.X;
-                    curW = anim.W;
-                    for (int i = 0; i < n; i++) curWeights[i] = i == anim.Active ? 1f : 0f;
-                }
-                anim.FromX = curX;
-                anim.FromW = curW;
-                anim.FromWeights = curWeights;
-                anim.ToX = targetX;
-                anim.ToW = targetW;
-                anim.StartTime = now;
-                anim.Animating = true;
-                anim.Active = active;
             }
-            else if (anim.Animating)
-            {
-                // Resolution / font metrics changed mid-flight: land cleanly on the new rect.
-                if (Mathf.Abs(targetX - anim.ToX) > 0.5f || Mathf.Abs(targetW - anim.ToW) > 0.5f)
-                {
-                    anim.Animating = false;
-                    anim.FromX = anim.ToX = anim.X = targetX;
-                    anim.FromW = anim.ToW = anim.W = targetW;
-                    anim.FromWeights = new float[n];
-                    anim.FromWeights[active] = 1f;
-                }
-            }
-            else if (Mathf.Abs(targetX - anim.X) > 0.5f || Mathf.Abs(targetW - anim.W) > 0.5f)
-            {
-                anim.FromX = anim.ToX = anim.X = targetX;
-                anim.FromW = anim.ToW = anim.W = targetW;
-            }
-            anim.LastTime = now;
 
             float barX = anim.X;
             float barW = anim.W;
-            float eDraw = 1f;
-            if (anim.Animating)
-            {
-                float t = (now - anim.StartTime) / TabAnimDuration;
-                if (t >= 1f)
-                {
-                    anim.Animating = false;
-                    anim.X = anim.ToX;
-                    anim.W = anim.ToW;
-                    barX = anim.X;
-                    barW = anim.W;
-                }
-                else
-                {
-                    eDraw = TabEaseOut(t);
-                    barX = Mathf.Lerp(anim.FromX, anim.ToX, eDraw);
-                    barW = Mathf.Lerp(anim.FromW, anim.ToW, eDraw);
-                    anim.X = barX;
-                    anim.W = barW;
-                }
-            }
 
             for (int i = 0; i < n; i++)
             {
                 bool isActiveTab = i == active;
                 GUIStyle st = isActiveTab ? m_tabActive : m_tab;
-                float oldW = i < anim.FromWeights.Length ? anim.FromWeights[i] : 0f;
-                float targetWt = isActiveTab ? 1f : 0f;
-                float weight = anim.Animating ? Mathf.Lerp(oldW, targetWt, eDraw) : targetWt;
+                float weight = i < anim.Weights.Length ? anim.Weights[i] : 0f;
                 Color tabCol = Color.Lerp(m_tabColor, m_tabActiveColor, Mathf.Clamp01(weight));
                 // Track hover for every tab (including the active one) so its hover weight
                 // never goes stale while active and lingers after switching away.
@@ -3077,17 +3062,9 @@ namespace CityHorizon
             }
             if (rv <= 0.002f) return clicked;
 
-            Color old = GUI.color;
-            GUI.color = PageColor(1f, 1f, 1f, rv);
-            GUI.Box(r, GUIContent.none, m_boxChip);
-            if (hv > 0.002f)
-            {
-                GUI.color = PageColor(1f, 1f, 1f, rv * hv);
-                GUI.Box(r, GUIContent.none, m_boxResetHover);
-            }
-            GUI.color = old;
-            Color iconCol = Color.Lerp(new Color(0.722f, 0.788f, 0.824f, 1f), new Color(0.510f, 0.878f, 0.988f, 1f), hv);
-            iconCol.a = rv;
+            Color iconCol = Color.Lerp(new Color(0.76f, 0.82f, 0.86f, 0.55f),
+                                       new Color(0.88f, 0.93f, 0.96f, 1f), hv);
+            iconCol.a *= rv;
             DrawIcon(m_iconReset, r.center, 16f, PageColor(iconCol));
             return clicked;
         }

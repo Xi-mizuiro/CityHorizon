@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.12.6%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.12.7%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -139,7 +139,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 - The idle entry button defaults to the right-hand native mod button column below `Esc`, automatically avoiding buttons already there, and can be dragged freely with its position remembered. With "Fold launcher button into the Unified UI panel" enabled, it registers into the UUI panel when UnifiedUILib is present and collapses with the panel; otherwise it falls back to the standalone button automatically. Toggling applies live.
 - Every driving key is rebindable on `F10` → Keys with conflict detection (names the owner and rejects) and one-click defaults; each changed key also gets its own circular-arrow reset icon that restores only that binding (a default key held by another action swaps automatically with a toast); XInput gamepad auto-detection works alongside keyboard and mouse.
 - `Esc` always peels one layer: cancel rebinding → close the open panel/map → exit driving — it never drags the vanilla pause menu along. `F7` still opens the vanilla Debug Output window.
-- `F10` has six pages: Driving, Physics & Grip, Camera, Keys, General & Collision, Navigation & Map. Changes apply live and auto-save to `CityHorizon.xml`; every slider, toggle, segmented choice and key that differs from its default fades in a circular-arrow reset button at the end of its row, restoring only that item; "Reset to defaults" still asks for confirmation; while a panel is open the mouse wheel only scrolls its list and never zooms the camera behind it.
+- `F10` has six pages: Driving, Physics & Grip, Camera, Keys, General & Collision, Navigation & Map. Changes apply live and auto-save to `CityHorizon.xml`; every slider, toggle, segmented choice and key that differs from its default fades in a circular-arrow reset button at the end of its row, restoring only that item; "Reset to defaults" still asks for confirmation; while a panel is open the mouse wheel only scrolls its list and never zooms the camera behind it. Row reset buttons use a continuous circular-arrow icon with no backing box — translucent at rest and smoothly solid on hover — and tab underlines glide on a critically damped spring.
 - Top-speed scale defaults to 1.0× (about 160 km/h for sedans, 90 km/h for buses, 85 km/h for trucks) and is adjustable from 0.4× to 4×.
 - `F10` → Physics & Grip adds two live-tuning sections, **Heavy Vehicles** and **Rail & Emergency Vehicles**, with 11 sliders: heavy CG height (80–120%), heavy lateral stability cap (50–90%), anti-roll bar strength (0.45–1.20×), roll damping (1.35–3.50), truck power (60–160%), bus power (70–150%), rail top speed (50–150%), rail emergency brake (1.20–3.00×), fire truck top speed (85–140 km/h), ambulance top speed (125–180 km/h) and police car top speed (160–240 km/h). Defaults match 0.12.5 exactly; the global speed and acceleration scales still stack.
 
