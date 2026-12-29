@@ -616,6 +616,7 @@ namespace CityHorizon
                     m_mainLutSuspended = false;
                 }
                 m_cockpitCam = cam;
+                CockpitLighting.Reset();
             }
             catch (Exception e)
             {
@@ -624,7 +625,7 @@ namespace CityHorizon
             }
         }
 
-        private void UpdateCockpitOverlay(bool visible)
+        private void UpdateCockpitOverlay(bool visible, float dt)
         {
             if (m_cockpitCam == null || m_cam == null) return;
             try
@@ -648,15 +649,7 @@ namespace CityHorizon
                 if (m_cockpitCam.rect != r) m_cockpitCam.rect = r;
                 float d = m_cam.depth + 100f;
                 if (m_cockpitCam.depth != d) m_cockpitCam.depth = d;
-                float exposure = 1f;
-                try
-                {
-                    DayNightProperties dnp = DayNightProperties.instance;
-                    if (dnp != null) exposure = Mathf.Clamp(dnp.m_Exposure, 0.05f, 20f);
-                }
-                catch { }
-                CockpitBuilder.ApplyExposureCompensation(exposure);
-                RiderCockpitBuilder.ApplyExposureCompensation(exposure);
+                CockpitLighting.Update(dst.position, dt);
                 if (m_overlayLut != null && m_mainLut != null)
                 {
                     m_overlayLut.m_Shader = m_mainLut.m_Shader;
@@ -1412,7 +1405,7 @@ namespace CityHorizon
                     if (mainCam != null && mainCam != m_cam && mainCam.rect != fullRect) mainCam.rect = fullRect;
                 }
                 catch { }
-                UpdateCockpitOverlay(cockpitVisible);
+                UpdateCockpitOverlay(cockpitVisible, dt);
             }
             catch (Exception e)
             {

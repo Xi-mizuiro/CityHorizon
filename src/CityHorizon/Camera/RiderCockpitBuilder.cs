@@ -38,15 +38,14 @@ namespace CityHorizon
         private static readonly List<AlbedoEntry> s_litAlbedoMaterials = new List<AlbedoEntry>();
 
         /// <summary>
-        /// Cancels Theme Mixer 2's global exposure scaling on the Standard/Diffuse lit cab and
-        /// rider materials. Ambient sky colour and directional light intensity both scale with
-        /// DayNightProperties.m_Exposure, so scaling the albedo by the inverse restores the
-        /// calibrated default look at exposure = 1 while leaving emission untouched.
+        /// Applies the shared cockpit lighting gain (exposure follow + sun-shadow dimming +
+        /// baseline calibration, see CockpitLighting) to the lit cab/rider albedo only.
+        /// Emission (button backlights, displays, indicator colours) is left untouched so those
+        /// elements keep reading as self-lit at night and in shadow.
         /// </summary>
-        internal static void ApplyExposureCompensation(float exposure)
+        internal static void ApplyCockpitLighting(float scale)
         {
-            float e = Mathf.Clamp(exposure, 0.05f, 20f);
-            float inv = 1f / e;
+            float s = Mathf.Clamp(scale, 0.05f, 4f);
             for (int i = 0; i < s_litAlbedoMaterials.Count; i++)
             {
                 AlbedoEntry entry = s_litAlbedoMaterials[i];
@@ -54,7 +53,7 @@ namespace CityHorizon
                 try
                 {
                     if (entry.Mat.HasProperty("_Color"))
-                        entry.Mat.SetColor("_Color", new Color(entry.Base.r * inv, entry.Base.g * inv, entry.Base.b * inv, entry.Base.a));
+                        entry.Mat.SetColor("_Color", new Color(entry.Base.r * s, entry.Base.g * s, entry.Base.b * s, entry.Base.a));
                 }
                 catch { }
             }
