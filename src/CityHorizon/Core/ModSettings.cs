@@ -79,6 +79,8 @@ namespace CityHorizon
         public float ArrowLookSensitivity = 120f;
         // Rescaled so the old 0.5 feel is now 1.0 (new value = old value * 2, internal amplitude halved).
         public float CameraShake = 1.0f;
+        // Standalone switch for the camera / cabin micro-vibration; keeps existing shake feel when on.
+        public bool CameraShakeEnabled = true;
         // Bumped when camera defaults change so old XML configs migrate once.
         public int CameraDefaultsVersion = 0;
         public float CameraPitchEffect = 1.0f;
@@ -407,6 +409,7 @@ namespace CityHorizon
             GamepadLookSensitivity = d.GamepadLookSensitivity;
             ArrowLookSensitivity = d.ArrowLookSensitivity;
             CameraShake = d.CameraShake;
+            CameraShakeEnabled = d.CameraShakeEnabled;
             CameraPitchEffect = d.CameraPitchEffect;
             CameraRollEffect = d.CameraRollEffect;
             LookRecenterTime = d.LookRecenterTime;

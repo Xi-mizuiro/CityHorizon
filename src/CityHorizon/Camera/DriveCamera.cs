@@ -1104,7 +1104,7 @@ namespace CityHorizon
                 // Shake: road surface + speed, stronger off-road.
                 // Scale: new 1.0 == old 0.5 feel; the settings value is doubled and the
                 // internal amplitude is halved so the slider reads 1.0 for the old 0.5 shake.
-                float shakeScale = s.CameraShake * 0.5f;
+                float shakeScale = s.CameraShakeEnabled ? s.CameraShake * 0.5f : 0f;
                 float shakeAmp = 0f;
                 if (shakeScale > 0.0005f)
                 {

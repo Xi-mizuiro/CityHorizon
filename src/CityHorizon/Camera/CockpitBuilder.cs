@@ -127,13 +127,10 @@ namespace CityHorizon
                 Root.transform.localScale = Vector3.one;
                 return;
             }
-            // The cabin is authored around a fixed eye point with barely 1-2 cm of clearance
-            // beyond the 0.5 m near plane on every side (roof, rear bulkhead, left door backing).
-            // Keep the camera locked to that eye point: any lateral / vertical / fore-aft seat
-            // offset and camera shake moves the whole rig with the eye instead of sliding the eye
-            // through the dashboard, door trim or rear wall (which let the near plane cut geometry
-            // open). Scaling down is disallowed for the same reason: a shrunken cabin is narrower
-            // than the near plane can cover in every direction at once.
+            // The cabin is authored around a fixed eye point: lateral / vertical / fore-aft seat
+            // offset and camera shake move the whole rig with the eye instead of sliding the eye
+            // through the dashboard, door trim or rear wall. Scaling down is allowed again
+            // (0.65-1.4) and push below compensates by moving the rig forward.
             float sc = Mathf.Max(MinCockpitScale, cockpitScale);
             float push = ModelClearance + Mathf.Max(0f, EyeClearance * (1f - sc));
             float lift = CockpitLiftFor(eyeLocal, sc);
@@ -146,11 +143,9 @@ namespace CityHorizon
         }
 
         /// <summary>
-        /// Smallest cockpit scale that keeps every enclosing cabin surface outside the 0.5 m near
-        /// plane from the authored eye point. Shrinking below 1.0 makes the roof, left door
-        /// backing and rear bulkhead enter the near plane (total cabin depth at 0.65 is &lt; 1 m).
+        /// Smallest cockpit scale offered in settings (1.0 is the authored original size).
         /// </summary>
-        public const float MinCockpitScale = 1.0f;
+        public const float MinCockpitScale = 0.65f;
 
         /// <summary>
         /// Vertical offset shared by the cockpit rig and the cockpit camera. Lifting both by the

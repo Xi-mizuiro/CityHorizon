@@ -2626,6 +2626,8 @@ namespace CityHorizon
                     ToggleRow(rowW, y, I18n.T("入弯视线：转向时追尾镜头自动看向弯内", "Look into turn: chase cameras lean toward the corner"), ref s.LookIntoTurn, ModSettings.Default.LookIntoTurn, s);
                     y += 34f;
                     Slider(rowW, ref y, I18n.T("速度感 FOV", "Speed FOV boost"), I18n.T("越快视野越广，增加速度感", "Wider FOV at high speed"), ref s.SpeedFov, 0f, 40f, "0.0", "°", ModSettings.Default.SpeedFov, s);
+                    ToggleRow(rowW, y, I18n.T("开启镜头微振动（关闭后镜头与座舱保持平稳）", "Enable camera shake (off = steady camera and cabin)"), ref s.CameraShakeEnabled, ModSettings.Default.CameraShakeEnabled, s);
+                    y += 34f;
                     Slider(rowW, ref y, I18n.T("镜头颠簸", "Camera shake"), I18n.T("路面与高速震动强度（1 = 旧版 0.5 的手感）", "Road/speed vibration (1 = old 0.5 feel)"), ref s.CameraShake, 0f, 4f, "0.0", "", ModSettings.Default.CameraShake, s);
                     Slider(rowW, ref y, I18n.T("加减速俯仰", "Accel pitch effect"), I18n.T("加速抬头/刹车点头幅度", "Nose lift/dive feel"), ref s.CameraPitchEffect, 0f, 2.5f, "0.00", "", ModSettings.Default.CameraPitchEffect, s);
                     Slider(rowW, ref y, I18n.T("过弯侧倾", "Cornering roll"), I18n.T("过弯时镜头额外倾斜", "Extra camera lean in turns"), ref s.CameraRollEffect, 0f, 2.5f, "0.00", "", ModSettings.Default.CameraRollEffect, s);
@@ -2640,7 +2642,7 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("座椅前后", "Seat fore/aft"), I18n.T("正值向后挪，看清仪表台", "Positive moves camera back"), ref s.SeatOffsetZ, -0.6f, 0.6f, "0.00", "m", ModSettings.Default.SeatOffsetZ, s);
                     Slider(rowW, ref y, I18n.T("座椅高度", "Seat height"), I18n.T("调整驾驶员视点高度", "Eye height offset"), ref s.SeatOffsetY, -0.35f, 0.35f, "0.00", "m", ModSettings.Default.SeatOffsetY, s);
                     Slider(rowW, ref y, I18n.T("座椅左右", "Seat lateral"), I18n.T("左右微调视点", "Eye lateral offset"), ref s.SeatOffsetX, -0.5f, 0.5f, "0.00", "m", ModSettings.Default.SeatOffsetX, s);
-                    Slider(rowW, ref y, I18n.T("座舱缩放", "Cockpit scale"), I18n.T("整体放大座舱模型（1.0 为原始比例）", "Scale the cockpit model up from its original 1.0 size"), ref s.CockpitScale, CockpitVisual.MinCockpitScale, 1.4f, "0.00", "x", ModSettings.Default.CockpitScale, s);
+                    Slider(rowW, ref y, I18n.T("座舱缩放", "Cockpit scale"), I18n.T("整体放大/缩小座舱模型", "Scale the cockpit model"), ref s.CockpitScale, CockpitVisual.MinCockpitScale, 1.4f, "0.00", "x", ModSettings.Default.CockpitScale, s);
                     ToggleRow(rowW, y, I18n.T("隐藏驾驶 HUD（只保留纯视角画面）", "Hide driving HUD (clean view)"), ref s.HideHud, ModSettings.Default.HideHud, s);
                     y += 34f;
                     y += 10f;
