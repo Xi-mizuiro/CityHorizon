@@ -1758,7 +1758,11 @@ namespace CityHorizon
             Color old = GUI.color;
             GUI.color = Color.white;
             GUI.Box(new Rect(px - 8f, py - 5f, pw + 16f, ph + 16f), GUIContent.none, m_boxShadow);
-            GUI.Box(new Rect(px, py, pw, ph), GUIContent.none, m_boxHud);
+            // Same glass surface as the settings/garage panels, dialled a bit more see-through
+            // so the road stays visible behind the driving readout.
+            GUI.color = new Color(1f, 1f, 1f, 0.72f);
+            GUI.Box(new Rect(px, py, pw, ph), GUIContent.none, m_boxWindow);
+            GUI.color = Color.white;
 
             float speedVal = Mathf.Abs(h.SpeedKmh);
             int speedTarget = Mathf.RoundToInt(speedVal);
