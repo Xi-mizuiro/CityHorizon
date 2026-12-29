@@ -123,6 +123,7 @@ namespace CityHorizon
         private const float AnimToggleTau = 0.055f;
         private const float AnimPlaceTau = 0.09f;
         private const float AnimFieldTau = 0.065f;
+        private const float AnimDisabledTau = 0.12f;
         // Every settings row reserves this right-hand gutter so the per-option reset button
         // can fade in/out without ever shifting the label, track or value field.
         private const float ResetSlotW = 30f;
@@ -3265,8 +3266,14 @@ namespace CityHorizon
             float hintH = !hasHint ? 0f : (wrapHint ? Mathf.Max(16f, m_hintWrap.CalcHeight(new GUIContent(hint), labelW - 4f)) : 16f);
             float h = wrapHint ? Mathf.Max(40f, 24f + hintH + 6f) : 40f;
 
+            string key = label + "|" + min.ToString(CultureInfo.InvariantCulture) + "|" + max.ToString(CultureInfo.InvariantCulture);
+            int sKey = unchecked(key.GetHashCode() ^ 0x51F15E00);
+            float disabledF = StepKeyed(sKey ^ 0x3B619A57, disabled ? 1f : 0f, AnimDisabledTau, true);
+
             Color oldGui = GUI.color;
-            if (disabled) GUI.color = new Color(1f, 1f, 1f, 0.42f);
+            float labelFade = Mathf.Lerp(1f, 0.42f, disabledF);
+            if (labelFade < 0.999f)
+                GUI.color = new Color(oldGui.r, oldGui.g, oldGui.b, oldGui.a * labelFade);
             GUI.Label(new Rect(labelX, y, labelW, 20f), label, m_lbl);
             if (hasHint)
             {
@@ -3284,7 +3291,6 @@ namespace CityHorizon
             bool modified = Mathf.Abs(value - defaultValue) > 0.0001f;
             Event e = Event.current;
             bool drawOnly = m_pageDrawOnly;
-            string key = label + "|" + min.ToString(CultureInfo.InvariantCulture) + "|" + max.ToString(CultureInfo.InvariantCulture);
             bool allowNegative = min < 0f;
 
             // Disabled sliders stay visible as read-only controls: finish any in-progress edit
@@ -3352,7 +3358,6 @@ namespace CityHorizon
             float unitW = hasUnit ? Mathf.Ceil(m_valueUnit.CalcSize(new GUIContent(unitText)).x) + 0.5f : 0f;
             float numX = valRect.x + 2f;
             float numRight = valRect.xMax - valuePad - unitW - (hasUnit ? unitGap : 0f);
-            int sKey = unchecked(key.GetHashCode() ^ 0x51F15E00);
 
             bool hoverVal = !drawOnly && !disabled && !editing && e != null && valRect.Contains(e.mousePosition);
             float vh = StepHover(sKey ^ 0x7777BEEF, hoverVal, AnimHoverTau);
@@ -3474,37 +3479,40 @@ namespace CityHorizon
             float av = StepHover(sKey ^ 0x1199A3C5, active, AnimPressTau);
             Color oc = GUI.color;
             float trackA = Mathf.Min(0.28f, Mathf.Lerp(0.12f, 0.20f, hv) + 0.06f * av);
-            GUI.color = disabled ? PageColor(0.70f, 0.74f, 0.77f, 0.12f) : PageColor(1f, 1f, 1f, trackA);
+            Color trackCol = Color.Lerp(new Color(1f, 1f, 1f, trackA), new Color(0.70f, 0.74f, 0.77f, 0.12f), disabledF);
+            GUI.color = PageColor(trackCol);
             GUI.DrawTexture(new Rect(sx, cy - 2f, sw, 4f), m_texWhite);
             if (frac > 0.004f)
             {
-                GUI.color = disabled ? PageColor(0.62f, 0.67f, 0.70f, 0.42f) : PageColor(0.286f, 0.776f, 0.933f, 1f);
+                Color fillCol = Color.Lerp(new Color(0.286f, 0.776f, 0.933f, 1f), new Color(0.62f, 0.67f, 0.70f, 0.42f), disabledF);
+                GUI.color = PageColor(fillCol);
                 GUI.DrawTexture(new Rect(sx, cy - 2f, Mathf.Max(2f, sw * frac), 4f), m_texWhite);
             }
-            // Disabled knob is a solid neutral grey: the translucent tint used for the
-            // track/fill would let the bar show through the knob as a bright notch.
-            GUI.color = disabled ? PageColor(0.525f, 0.557f, 0.580f, 1f) : PageColor(Color.white);
+            // Both ends are opaque, so the white -> neutral grey cross-fade never lets the
+            // filled part of the track show through the knob as a bright notch.
+            Color knobCol = Color.Lerp(Color.white, new Color(0.525f, 0.557f, 0.580f, 1f), disabledF);
+            GUI.color = PageColor(knobCol);
             GUI.DrawTexture(new Rect(kx - knobSize * 0.5f, cy - knobSize * 0.5f, knobSize, knobSize),
                 m_texSliderKnob, ScaleMode.StretchToFill, true);
             GUI.color = oc;
 
             Color baseNum = m_valueText.normal.textColor;
             Color baseUnit = m_valueUnit.normal.textColor;
-            float hi = disabled ? 0f : Mathf.Clamp01(Mathf.Max(vh, editF));
+            float hi = Mathf.Clamp01(Mathf.Max(vh, editF));
             if (!editing)
             {
-                m_valueText.normal.textColor = disabled
-                    ? new Color(baseNum.r * 0.74f, baseNum.g * 0.74f, baseNum.b * 0.74f, baseNum.a * 0.42f)
-                    : Color.Lerp(baseNum, new Color(0.929f, 0.953f, 0.965f, 1f), hi);
+                Color numCol = Color.Lerp(baseNum, new Color(0.929f, 0.953f, 0.965f, 1f), hi);
+                Color numDisabled = new Color(baseNum.r * 0.74f, baseNum.g * 0.74f, baseNum.b * 0.74f, baseNum.a * 0.42f);
+                m_valueText.normal.textColor = Color.Lerp(numCol, numDisabled, disabledF);
                 GUI.Label(new Rect(numX, cy - 8f, Mathf.Max(4f, numRight - numX), 16f),
                     FormatSliderValue(value, fmt), m_valueText);
             }
             if (hasUnit)
             {
                 float unitHi = editing ? 0.72f : hi;
-                m_valueUnit.normal.textColor = disabled
-                    ? new Color(baseUnit.r * 0.74f, baseUnit.g * 0.74f, baseUnit.b * 0.74f, baseUnit.a * 0.42f)
-                    : Color.Lerp(baseUnit, new Color(0.72f, 0.78f, 0.81f, 1f), unitHi);
+                Color unitCol = Color.Lerp(baseUnit, new Color(0.72f, 0.78f, 0.81f, 1f), unitHi);
+                Color unitDisabled = new Color(baseUnit.r * 0.74f, baseUnit.g * 0.74f, baseUnit.b * 0.74f, baseUnit.a * 0.42f);
+                m_valueUnit.normal.textColor = Color.Lerp(unitCol, unitDisabled, disabledF);
                 GUI.Label(new Rect(valRect.xMax - valuePad - unitW - 2f, cy - 8f, unitW + 2f, 16f),
                     unitText, m_valueUnit);
             }
