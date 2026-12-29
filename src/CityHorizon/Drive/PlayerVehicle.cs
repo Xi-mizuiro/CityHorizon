@@ -639,10 +639,10 @@ namespace CityHorizon
             float steerTarget = steerInput * steerLimit * Settings.SteeringSensitivity;
             float hardMax = maxSteerAngle * 1.05f;
             steerTarget = Mathf.Clamp(steerTarget, -hardMax, hardMax);
-            if (Spec.WheelCount == 3 && Spec.MaxLatAccel > 0.1f && absFwd > 0.5f)
+            if (Spec.MaxLatAccel > 0.1f && absFwd > 0.5f)
             {
-                // Non-leaning trike: cap steady-state curvature so full lock at speed cannot ask for
-                // more lateral acceleration than its half-track / COM height can support.
+                // Non-leaning trikes and heavy trucks: cap steady-state curvature so full lock at
+                // speed cannot ask for more lateral acceleration than the rollover margin supports.
                 float latCap = Mathf.Atan(Spec.MaxLatAccel * Mathf.Max(0.4f, Spec.WheelBase) / (absFwd * absFwd));
                 latCap = Mathf.Min(latCap, hardMax);
                 steerTarget = Mathf.Clamp(steerTarget, -latCap, latCap);
@@ -800,7 +800,7 @@ namespace CityHorizon
             // Per-wheel force ceiling. Four-wheelers keep the historical 0.80 mg cap; lighter
             // multi-wheel layouts need a slightly larger cap because there are fewer contact springs.
             float maxSpringF = mass * g * (wc == 4 ? 0.80f : (wc == 3 ? 1.00f : 1.15f));
-            float arbK = springK * 0.45f;
+            float arbK = springK * (Spec.Class == VehicleClass.Truck ? 0.75f : 0.45f);
             float muSurface = m_centerOnRoad ? 1.0f : 0.78f;
             Vector3 n = m_groundNormal;
             if (n.y < 0.35f) n = Vector3.up;
@@ -1159,8 +1159,9 @@ if (Spec.IsRiderVehicle && (wheelLocked || brakePedal > 0.05f) && grounded >= 1
             OmegaLocal += angAcc * h;
             // Body damping: pitch/roll settle quickly when the wheels are loaded; yaw stays free enough to steer.
             float rpDamp = grounded > 0 ? 1.35f : 0.2f;
+            float rollDamp = grounded > 0 ? (Spec.Class == VehicleClass.Truck ? 2.10f : 1.35f) : 0.2f;
             OmegaLocal.x *= Mathf.Clamp01(1f - rpDamp * h);
-            OmegaLocal.z *= Mathf.Clamp01(1f - rpDamp * h);
+            OmegaLocal.z *= Mathf.Clamp01(1f - rollDamp * h);
             OmegaLocal.y *= Mathf.Clamp01(1f - 0.35f * h);
             float om = OmegaLocal.magnitude;
             if (om > 12f) OmegaLocal *= 12f / om;

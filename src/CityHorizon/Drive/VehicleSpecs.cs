@@ -113,7 +113,7 @@ namespace CityHorizon
         public float DownforceCoeff;  // F = DownforceCoeff * v^2
         public float RollingCoeff;    // F = RollingCoeff * Fz
         public float MaxLeanRad;      // two-wheelers: visual/dynamic cornering lean limit
-        public float MaxLatAccel;     // three-wheelers: rollover-safe lateral acceleration cap (m/s^2)
+        public float MaxLatAccel;     // three-wheelers / heavy trucks: rollover-safe lateral acceleration cap (m/s^2)
 
         // Drivetrain
         public float IdleRpm;
@@ -674,7 +674,7 @@ namespace CityHorizon
 
                 case VehicleClass.Truck:
                     mass = Mathf.Clamp(vol * 140f, 2500f, 24000f);
-                    freq = 1.35f; travel = 0.25f; comFrac = 0.38f;
+                    freq = 1.35f; travel = 0.25f; comFrac = 0.30f;
                     vmaxKmh = 85f; accel = 1.50f; brake = 5.2f; steerDeg = 36f;
                     gripF = 0.95f; gripR = 1.02f; driveBias = 0.08f; brakeBias = 0.62f;
                     idle = 650f; redline = 2800f; shiftUp = 2500f; shiftDown = 1400f; peakRpm = 1500f;
@@ -743,6 +743,18 @@ namespace CityHorizon
                 float comHeight = Mathf.Max(0.25f, s.ComLocal.y - minY);
                 float halfTrack = Mathf.Max(0.25f, s.Track * 0.5f);
                 s.MaxLatAccel = 0.60f * 9.81f * halfTrack / comHeight;
+            }
+            else if (s.Class == VehicleClass.Truck && wheelCount == 4)
+            {
+                // Heavy trucks have a high CG and a narrow rear track, so their static rollover
+                // threshold is below the ~1 g lateral grip the tyres can generate. Cap normal
+                // cornering well inside that threshold (68%, using the narrower axle as the
+                // conservative support width); deliberate aggressive input can still push past.
+                float frontHalfTrack = Mathf.Abs(s.WheelLocal[0].x - s.WheelLocal[1].x) * 0.5f;
+                float rearHalfTrack = Mathf.Abs(s.WheelLocal[2].x - s.WheelLocal[3].x) * 0.5f;
+                float halfTrack = Mathf.Min(frontHalfTrack, rearHalfTrack);
+                float comHeight = Mathf.Max(0.35f, s.ComLocal.y - minY);
+                s.MaxLatAccel = halfTrack > 0.2f ? 0.68f * 9.81f * halfTrack / comHeight : 0f;
             }
             else s.MaxLatAccel = 0f;
 
