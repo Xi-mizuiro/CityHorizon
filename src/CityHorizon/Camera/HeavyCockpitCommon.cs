@@ -149,12 +149,16 @@ namespace CityHorizon
                     Quaternion.identity, 0.100f, 0.090f, 0.095f, 0.028f, 0.010f, s_satinBlack);
                 AddRoundedBox(root, "HeavyRoofCorner", new Vector3(pilX, 0.585f, 0.900f),
                     Quaternion.identity, 0.100f, 0.070f, 0.090f, 0.020f, 0.008f, s_satinBlack);
-                AddRoundedBox(root, "HeavyRoofRail", new Vector3(wallX, 0.596f, 0.415f),
-                    Quaternion.identity, 0.065f, 0.055f, 1.06f, 0.020f, 0.008f, s_satinBlack);
-                AddRoundedBox(root, "HeavySideSill", new Vector3(wallX, -0.330f, 0.430f),
-                    Quaternion.identity, 0.065f, 0.045f, 1.04f, 0.020f, 0.008f, s_satinBlack);
-                AddRoundedBox(root, "HeavyBPillar", new Vector3(wallX, 0.130f, -0.100f),
-                    Quaternion.identity, 0.055f, 0.90f, 0.065f, 0.020f, 0.008f, s_satinBlack);
+                // Roof rail and side sill run past the B pillar so the rounded ends of all
+                // three members overlap instead of meeting at a bevel-only butt joint.
+                AddRoundedBox(root, "HeavyRoofRail", new Vector3(wallX, 0.596f, 0.375f),
+                    Quaternion.identity, 0.065f, 0.055f, 1.14f, 0.020f, 0.008f, s_satinBlack);
+                AddRoundedBox(root, "HeavySideSill", new Vector3(wallX, -0.330f, 0.375f),
+                    Quaternion.identity, 0.065f, 0.045f, 1.15f, 0.020f, 0.008f, s_satinBlack);
+                // B pillar extends into both the roof slab (top) and the side sill (bottom),
+                // so no visible gap opens up after the edge bevels.
+                AddRoundedBox(root, "HeavyBPillar", new Vector3(wallX, 0.135f, -0.100f),
+                    Quaternion.identity, 0.055f, 0.966f, 0.065f, 0.020f, 0.008f, s_satinBlack);
                 AddRoundedBox(root, "HeavyDoorLower", new Vector3(wallX, -0.705f, 0.360f),
                     Quaternion.identity, 0.050f, 0.73f, 1.12f, 0.020f, 0.008f, s_charcoal);
                 AddRoundedBox(root, "HeavyDoorCard", new Vector3(innerX - side * 0.008f, -0.555f, 0.400f),
