@@ -80,6 +80,9 @@ namespace CityHorizon
         /// <summary>Large road vehicles (bus/truck) and rail stock use the simplified cab overlay
         /// (windshield, dashboard, speed screen) instead of the passenger-car cockpit.</summary>
         public bool IsHeavyVehicle { get { return IsRail || Class == VehicleClass.Bus || Class == VehicleClass.Truck; } }
+        /// <summary>Tall van-based vehicles (ambulance, campers, high-roof vans) whose high CG needs
+        /// the same rollover protection as heavy trucks.</summary>
+        public bool IsHighCgVan;
 
         // Inertia / mass
         public float Mass;
@@ -708,6 +711,16 @@ namespace CityHorizon
             else if (string.Equals(dn, "Ambulance", StringComparison.OrdinalIgnoreCase)) vmaxKmh = 145f;
             else if (string.Equals(dn, "Police Car", StringComparison.OrdinalIgnoreCase)) vmaxKmh = 200f;
 
+            // Tall van-based bodies (ambulance, camper vans, high-roof delivery/food vans) carry
+            // their mass much higher than a passenger car while riding on a narrow track. Give
+            // them the same low-CG / rollover-margin treatment as trucks, without touching normal
+            // low-roof vans, SUVs or cars that happen to share the Van class.
+            if (s.Class == VehicleClass.Van && height >= 2.4f)
+            {
+                s.IsHighCgVan = true;
+                comFrac = 0.32f;
+            }
+
             s.Mass = mass;
             s.InvMass = 1f / mass;
 
@@ -744,17 +757,18 @@ namespace CityHorizon
                 float halfTrack = Mathf.Max(0.25f, s.Track * 0.5f);
                 s.MaxLatAccel = 0.60f * 9.81f * halfTrack / comHeight;
             }
-            else if (s.Class == VehicleClass.Truck && wheelCount == 4)
+            else if ((s.Class == VehicleClass.Truck || s.IsHighCgVan) && wheelCount == 4)
             {
-                // Heavy trucks have a high CG and a narrow rear track, so their static rollover
-                // threshold is below the ~1 g lateral grip the tyres can generate. Cap normal
-                // cornering well inside that threshold (68%, using the narrower axle as the
-                // conservative support width); deliberate aggressive input can still push past.
+                // Heavy trucks and tall high-CG vans (ambulance/campers) have a high CG and often
+                // a narrow rear track, so their static rollover threshold is below the ~1 g
+                // lateral grip the tyres can generate. Cap normal cornering at 75% of that
+                // threshold (using the narrower axle as the conservative support width);
+                // deliberate aggressive input can still push past.
                 float frontHalfTrack = Mathf.Abs(s.WheelLocal[0].x - s.WheelLocal[1].x) * 0.5f;
                 float rearHalfTrack = Mathf.Abs(s.WheelLocal[2].x - s.WheelLocal[3].x) * 0.5f;
                 float halfTrack = Mathf.Min(frontHalfTrack, rearHalfTrack);
                 float comHeight = Mathf.Max(0.35f, s.ComLocal.y - minY);
-                s.MaxLatAccel = halfTrack > 0.2f ? 0.68f * 9.81f * halfTrack / comHeight : 0f;
+                s.MaxLatAccel = halfTrack > 0.2f ? 0.75f * 9.81f * halfTrack / comHeight : 0f;
             }
             else s.MaxLatAccel = 0f;
 

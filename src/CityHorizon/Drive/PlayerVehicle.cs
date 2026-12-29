@@ -800,7 +800,8 @@ namespace CityHorizon
             // Per-wheel force ceiling. Four-wheelers keep the historical 0.80 mg cap; lighter
             // multi-wheel layouts need a slightly larger cap because there are fewer contact springs.
             float maxSpringF = mass * g * (wc == 4 ? 0.80f : (wc == 3 ? 1.00f : 1.15f));
-            float arbK = springK * (Spec.Class == VehicleClass.Truck ? 0.75f : 0.45f);
+            bool stiffRoll = Spec.Class == VehicleClass.Truck || Spec.IsHighCgVan;
+            float arbK = springK * (stiffRoll ? 0.75f : 0.45f);
             float muSurface = m_centerOnRoad ? 1.0f : 0.78f;
             Vector3 n = m_groundNormal;
             if (n.y < 0.35f) n = Vector3.up;
@@ -1159,7 +1160,7 @@ if (Spec.IsRiderVehicle && (wheelLocked || brakePedal > 0.05f) && grounded >= 1
             OmegaLocal += angAcc * h;
             // Body damping: pitch/roll settle quickly when the wheels are loaded; yaw stays free enough to steer.
             float rpDamp = grounded > 0 ? 1.35f : 0.2f;
-            float rollDamp = grounded > 0 ? (Spec.Class == VehicleClass.Truck ? 2.10f : 1.35f) : 0.2f;
+            float rollDamp = grounded > 0 ? (stiffRoll ? 2.10f : 1.35f) : 0.2f;
             OmegaLocal.x *= Mathf.Clamp01(1f - rpDamp * h);
             OmegaLocal.z *= Mathf.Clamp01(1f - rollDamp * h);
             OmegaLocal.y *= Mathf.Clamp01(1f - 0.35f * h);
