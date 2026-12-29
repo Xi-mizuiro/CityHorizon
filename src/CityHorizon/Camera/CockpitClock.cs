@@ -5,10 +5,15 @@ namespace CityHorizon
     /// <summary>
     /// Single time source for every cockpit clock (centre screen + digital clusters).
     /// Defaults to the player's local PC clock; when ScreenClockGameTime is enabled it follows
-    /// the current city's day/night clock (SimulationManager.m_currentDayTimeHour, the clock
-    /// that drives sunrise/sunset and street lights). m_currentGameTime is the simulation's
-    /// calendar DateTime and its time-of-day is unrelated to the visible sky, so it must not be
-    /// used here. Falls back to the local clock whenever the simulation clock is not available.
+    /// the city's displayed game clock, DayNightProperties.m_TimeOfDay. The game computes that
+    /// value every frame from SimulationManager.m_currentDayTimeHour with
+    /// SimulationManager.Lagrange4 (raw 0 -> 0:00, sunrise 5 -> 6:00, sunset 20 -> 18:00,
+    /// 24 -> 24:00), and Play It! displays the same value in its Game clock panel. The raw
+    /// m_currentDayTimeHour is only the internal day/night cycle coordinate and differs from the
+    /// displayed clock by up to ~2 hours, so it must not be shown directly. m_currentGameTime is
+    /// the simulation's calendar DateTime and its time-of-day is unrelated to the visible sky,
+    /// so it must not be used here either. Falls back to the local clock whenever the game
+    /// clock is not available.
     /// </summary>
     internal static class CockpitClock
     {
@@ -42,12 +47,14 @@ namespace CityHorizon
             {
                 try
                 {
-                    SimulationManager sim = SimulationManager.instance;
-                    if (sim != null)
+                    DayNightProperties dayNight = DayNightProperties.instance;
+                    if (dayNight != null)
                     {
-                        float hour = sim.m_currentDayTimeHour;
-                        if (!float.IsNaN(hour) && !float.IsInfinity(hour) && hour >= 0f && hour < 24f)
+                        float hour = dayNight.m_TimeOfDay;
+                        if (!float.IsNaN(hour) && !float.IsInfinity(hour))
                         {
+                            hour %= 24f;
+                            if (hour < 0f) hour += 24f;
                             int total = (int)(hour * 60f);
                             if (total < 0) total = 0;
                             else if (total > 1439) total = 1439;
@@ -57,7 +64,7 @@ namespace CityHorizon
                 }
                 catch
                 {
-                    // Keep the local clock if the simulation is not ready yet.
+                    // Keep the local clock if the game clock is not ready yet.
                 }
             }
             DateTime now = DateTime.Now;

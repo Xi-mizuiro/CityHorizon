@@ -7,8 +7,8 @@ namespace CityHorizon
     /// Live texture for the passenger car's centre infotainment display.
     /// Shows a large HH:MM clock plus whether it is following real time or the city's game clock.
     /// Static content redraws only when the displayed minute/source changes. Switching the time
-    /// source plays a short eased crossfade + slide (capped at ~33 fps) and then returns to
-    /// zero-per-frame idle cost.
+    /// source plays a short eased crossfade (capped at ~33 fps) and then returns to zero-per-frame
+    /// idle cost.
     /// </summary>
     internal class CenterScreenClockController
     {
@@ -23,8 +23,6 @@ namespace CityHorizon
         private const int TimeScale = 12;
         private const int ModeY = 206;
         private const int ModeScale = 2;
-        private const float OutSlidePx = 8f;
-        private const float InSlidePx = 10f;
         private const float OutPortion = 0.42f;
         private const float InStart = 0.30f;
 
@@ -172,30 +170,24 @@ namespace CityHorizon
             DrawBrand();
             DrawAccentLine();
 
-            // Quick, clean hand-off: the old readout lifts slightly and fades out during the first
-            // 42% of the window; the new one slides into place and fades in over the last 70%.
-            // Their alpha only overlaps briefly while both are nearly invisible, so the blocky
-            // digits never turn into an unreadable ghost double-exposure.
+            // Quick, clean hand-off: the old readout fades out during the first 42% of the window and
+            // the new one fades in over the last 70%. Both stay fixed in place so the digits never
+            // move vertically; their alpha only overlaps briefly while both are nearly invisible,
+            // so the blocky digits never turn into an unreadable ghost double-exposure.
             float outP = Mathf.Clamp01(p / OutPortion);
             float inP = Mathf.Clamp01((p - InStart) / (1f - InStart));
             float outAlpha = 1f - SmoothStep01(outP);
             float inAlpha = SmoothStep01(inP);
-            float outSlide = 1f - (1f - outP) * (1f - outP) * (1f - outP);
-            float inSlide = 1f - (1f - inP) * (1f - inP) * (1f - inP);
-            int outDy = -Mathf.RoundToInt(OutSlidePx * outSlide);
-            int inDy = Mathf.RoundToInt(InSlidePx * (1f - inSlide));
-            int outModeDy = -Mathf.RoundToInt(3f * outSlide);
-            int inModeDy = Mathf.RoundToInt(4f * (1f - inSlide));
 
             if (outAlpha > 0.004f)
             {
-                DrawTextCentered(m_animFromClock, TimeY + outDy, TimeScale, 1, TimeCol, outAlpha);
-                DrawMode(m_animFromGame, outAlpha, outModeDy);
+                DrawTextCentered(m_animFromClock, TimeY, TimeScale, 1, TimeCol, outAlpha);
+                DrawMode(m_animFromGame, outAlpha, 0);
             }
             if (inAlpha > 0.004f)
             {
-                DrawTextCentered(m_animToClock, TimeY + inDy, TimeScale, 1, TimeCol, inAlpha);
-                DrawMode(m_animToGame, inAlpha, inModeDy);
+                DrawTextCentered(m_animToClock, TimeY, TimeScale, 1, TimeCol, inAlpha);
+                DrawMode(m_animToGame, inAlpha, 0);
             }
             Present();
         }
