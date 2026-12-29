@@ -2628,7 +2628,7 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("速度感 FOV", "Speed FOV boost"), I18n.T("越快视野越广，增加速度感", "Wider FOV at high speed"), ref s.SpeedFov, 0f, 40f, "0.0", "°", ModSettings.Default.SpeedFov, s);
                     ToggleRow(rowW, y, I18n.T("开启镜头微振动（关闭后镜头与座舱保持平稳）", "Enable camera shake (off = steady camera and cabin)"), ref s.CameraShakeEnabled, ModSettings.Default.CameraShakeEnabled, s);
                     y += 34f;
-                    Slider(rowW, ref y, I18n.T("镜头颠簸", "Camera shake"), I18n.T("路面与高速震动强度（1 = 旧版 0.5 的手感）", "Road/speed vibration (1 = old 0.5 feel)"), ref s.CameraShake, 0f, 4f, "0.0", "", ModSettings.Default.CameraShake, s);
+                    Slider(rowW, ref y, I18n.T("镜头颠簸", "Camera shake"), I18n.T("路面与高速震动强度（1 = 旧版 0.5 的手感）", "Road/speed vibration (1 = old 0.5 feel)"), ref s.CameraShake, 0f, 4f, "0.0", "", ModSettings.Default.CameraShake, s, disabled: !s.CameraShakeEnabled);
                     Slider(rowW, ref y, I18n.T("加减速俯仰", "Accel pitch effect"), I18n.T("加速抬头/刹车点头幅度", "Nose lift/dive feel"), ref s.CameraPitchEffect, 0f, 2.5f, "0.00", "", ModSettings.Default.CameraPitchEffect, s);
                     Slider(rowW, ref y, I18n.T("过弯侧倾", "Cornering roll"), I18n.T("过弯时镜头额外倾斜", "Extra camera lean in turns"), ref s.CameraRollEffect, 0f, 2.5f, "0.00", "", ModSettings.Default.CameraRollEffect, s);
                     y += 10f;
@@ -3254,7 +3254,7 @@ namespace CityHorizon
             ClearSliderEdit();
         }
 
-        private void Slider(float rowW, ref float y, string label, string hint, ref float value, float min, float max, string fmt, string unit, float defaultValue, ModSettings s)
+        private void Slider(float rowW, ref float y, string label, string hint, ref float value, float min, float max, string fmt, string unit, float defaultValue, ModSettings s, bool disabled = false)
         {
             const float labelX = 12f;
             const float labelW = 330f;
@@ -3265,6 +3265,8 @@ namespace CityHorizon
             float hintH = !hasHint ? 0f : (wrapHint ? Mathf.Max(16f, m_hintWrap.CalcHeight(new GUIContent(hint), labelW - 4f)) : 16f);
             float h = wrapHint ? Mathf.Max(40f, 24f + hintH + 6f) : 40f;
 
+            Color oldGui = GUI.color;
+            if (disabled) GUI.color = new Color(1f, 1f, 1f, 0.42f);
             GUI.Label(new Rect(labelX, y, labelW, 20f), label, m_lbl);
             if (hasHint)
             {
@@ -3273,6 +3275,7 @@ namespace CityHorizon
                 else
                     GUI.Label(new Rect(labelX, y + 20f, labelW, 16f), hint, m_hint);
             }
+            GUI.color = oldGui;
 
             float cy = y + 20.5f;
             const float knobSize = 13f;
@@ -3284,7 +3287,16 @@ namespace CityHorizon
             string key = label + "|" + min.ToString(CultureInfo.InvariantCulture) + "|" + max.ToString(CultureInfo.InvariantCulture);
             bool allowNegative = min < 0f;
 
-            if (!drawOnly && m_sliderRestoreKey == key)
+            // Disabled sliders stay visible as read-only controls: finish any in-progress edit
+            // once, drop pending interactions, but never change the stored value here.
+            if (!drawOnly && disabled)
+            {
+                if (m_sliderEditKey == key) CommitSliderEdit(ref value, min, max, s);
+                if (m_sliderPendingKey == key) m_sliderPendingKey = "";
+                if (m_sliderRestoreKey == key) m_sliderRestoreKey = "";
+            }
+
+            if (!drawOnly && !disabled && m_sliderRestoreKey == key)
             {
                 if (Mathf.Abs(value - m_sliderRestoreValue) > 0.00001f)
                 {
@@ -3294,12 +3306,12 @@ namespace CityHorizon
                 m_sliderRestoreKey = "";
             }
 
-            if (!drawOnly && m_sliderPendingKey == key && m_sliderEditKey.Length == 0)
+            if (!drawOnly && !disabled && m_sliderPendingKey == key && m_sliderEditKey.Length == 0)
             {
                 m_sliderPendingKey = "";
                 BeginSliderEdit(key, value, fmt);
             }
-            bool editing = !drawOnly && m_sliderEditKey == key;
+            bool editing = !drawOnly && !disabled && m_sliderEditKey == key;
 
             if (!drawOnly && editing && e != null)
             {
@@ -3316,7 +3328,7 @@ namespace CityHorizon
                 }
             }
 
-            if (!drawOnly && !editing && e != null && e.type == EventType.MouseDown && e.button == 0 && valRect.Contains(e.mousePosition))
+            if (!drawOnly && !disabled && !editing && e != null && e.type == EventType.MouseDown && e.button == 0 && valRect.Contains(e.mousePosition))
             {
                 if (m_sliderEditKey.Length > 0)
                 {
@@ -3342,7 +3354,7 @@ namespace CityHorizon
             float numRight = valRect.xMax - valuePad - unitW - (hasUnit ? unitGap : 0f);
             int sKey = unchecked(key.GetHashCode() ^ 0x51F15E00);
 
-            bool hoverVal = !drawOnly && !editing && e != null && valRect.Contains(e.mousePosition);
+            bool hoverVal = !drawOnly && !disabled && !editing && e != null && valRect.Contains(e.mousePosition);
             float vh = StepHover(sKey ^ 0x7777BEEF, hoverVal, AnimHoverTau);
             float editF = StepKeyed(sKey ^ 0x5E1EC7ED, editing ? 1f : 0f, AnimFieldTau);
             // Cross-fade the neutral chip and the accent frame so entering / leaving edit never dips.
@@ -3431,8 +3443,8 @@ namespace CityHorizon
             float old = value;
             int id = GUIUtility.GetControlID(FocusType.Passive);
             Rect hit = new Rect(sx - knobSize * 0.5f - 1f, cy - 10f, sw + knobSize + 2f, 20f);
-            bool active = !drawOnly && GUIUtility.hotControl == id;
-            if (!drawOnly && e != null)
+            bool active = !drawOnly && !disabled && GUIUtility.hotControl == id;
+            if (!drawOnly && !disabled && e != null)
             {
                 if (e.type == EventType.MouseDown && e.button == 0 && hit.Contains(e.mousePosition))
                 {
@@ -3457,43 +3469,49 @@ namespace CityHorizon
 
             float frac = Mathf.Clamp01((value - min) / Mathf.Max(0.0001f, max - min));
             float kx = sx + sw * frac;
-            bool hoverTrack = !drawOnly && e != null && hit.Contains(e.mousePosition) && !valRect.Contains(e.mousePosition);
+            bool hoverTrack = !drawOnly && !disabled && e != null && hit.Contains(e.mousePosition) && !valRect.Contains(e.mousePosition);
             float hv = StepHover(sKey, hoverTrack || active, AnimHoverTau);
             float av = StepHover(sKey ^ 0x1199A3C5, active, AnimPressTau);
             Color oc = GUI.color;
             float trackA = Mathf.Min(0.28f, Mathf.Lerp(0.12f, 0.20f, hv) + 0.06f * av);
-            GUI.color = PageColor(1f, 1f, 1f, trackA);
+            GUI.color = disabled ? PageColor(0.70f, 0.74f, 0.77f, 0.12f) : PageColor(1f, 1f, 1f, trackA);
             GUI.DrawTexture(new Rect(sx, cy - 2f, sw, 4f), m_texWhite);
             if (frac > 0.004f)
             {
-                GUI.color = PageColor(0.286f, 0.776f, 0.933f, 1f);
+                GUI.color = disabled ? PageColor(0.62f, 0.67f, 0.70f, 0.42f) : PageColor(0.286f, 0.776f, 0.933f, 1f);
                 GUI.DrawTexture(new Rect(sx, cy - 2f, Mathf.Max(2f, sw * frac), 4f), m_texWhite);
             }
-            GUI.color = PageColor(Color.white);
+            // Disabled knob is a solid neutral grey: the translucent tint used for the
+            // track/fill would let the bar show through the knob as a bright notch.
+            GUI.color = disabled ? PageColor(0.525f, 0.557f, 0.580f, 1f) : PageColor(Color.white);
             GUI.DrawTexture(new Rect(kx - knobSize * 0.5f, cy - knobSize * 0.5f, knobSize, knobSize),
                 m_texSliderKnob, ScaleMode.StretchToFill, true);
             GUI.color = oc;
 
             Color baseNum = m_valueText.normal.textColor;
             Color baseUnit = m_valueUnit.normal.textColor;
-            float hi = Mathf.Clamp01(Mathf.Max(vh, editF));
+            float hi = disabled ? 0f : Mathf.Clamp01(Mathf.Max(vh, editF));
             if (!editing)
             {
-                m_valueText.normal.textColor = Color.Lerp(baseNum, new Color(0.929f, 0.953f, 0.965f, 1f), hi);
+                m_valueText.normal.textColor = disabled
+                    ? new Color(baseNum.r * 0.74f, baseNum.g * 0.74f, baseNum.b * 0.74f, baseNum.a * 0.42f)
+                    : Color.Lerp(baseNum, new Color(0.929f, 0.953f, 0.965f, 1f), hi);
                 GUI.Label(new Rect(numX, cy - 8f, Mathf.Max(4f, numRight - numX), 16f),
                     FormatSliderValue(value, fmt), m_valueText);
             }
             if (hasUnit)
             {
                 float unitHi = editing ? 0.72f : hi;
-                m_valueUnit.normal.textColor = Color.Lerp(baseUnit, new Color(0.72f, 0.78f, 0.81f, 1f), unitHi);
+                m_valueUnit.normal.textColor = disabled
+                    ? new Color(baseUnit.r * 0.74f, baseUnit.g * 0.74f, baseUnit.b * 0.74f, baseUnit.a * 0.42f)
+                    : Color.Lerp(baseUnit, new Color(0.72f, 0.78f, 0.81f, 1f), unitHi);
                 GUI.Label(new Rect(valRect.xMax - valuePad - unitW - 2f, cy - 8f, unitW + 2f, 16f),
                     unitText, m_valueUnit);
             }
             m_valueText.normal.textColor = baseNum;
             m_valueUnit.normal.textColor = baseUnit;
 
-            if (ResetButton(ResetButtonRect(rowW, cy), modified, sKey ^ 0x7E5E7A11))
+            if (ResetButton(ResetButtonRect(rowW, cy), modified && !disabled, sKey ^ 0x7E5E7A11))
             {
                 value = defaultValue;
                 s.Dirty = true;
