@@ -50,6 +50,8 @@ namespace CityHorizon
         public bool IsRider;
         /// <summary>True when this visual is the simplified heavy-vehicle / rail cab overlay.</summary>
         public bool IsCab;
+        /// <summary>Rotating steering-wheel transform on bus/truck cabs; null when the cab has no wheel.</summary>
+        public Transform CabSteerWheel;
         public Transform SpeedNeedle;
         public Transform RpmNeedle;
         public float MaxSpeedKmh = 160f;
@@ -163,6 +165,13 @@ namespace CityHorizon
             if (IsCab)
             {
                 if (m_lcd != null) m_lcd.Update(speedKmh, rpm, gearText);
+                if (CabSteerWheel != null)
+                {
+                    // Bus/truck steering wheels turn through the same visual ratio as the car wheel
+                    // and clamp only at extreme steering-angle settings to avoid an impossible spin.
+                    float steerDeg = Mathf.Clamp(-steerAngleRad * Mathf.Rad2Deg * 10f, -480f, 480f);
+                    CabSteerWheel.localRotation = Quaternion.Euler(0f, 0f, steerDeg);
+                }
                 return;
             }
             if (IsRider)
@@ -320,8 +329,12 @@ namespace CityHorizon
 
         public static CockpitVisual Build(Transform vehicleRoot, VehicleSpec spec)
         {
+            if (spec != null && spec.IsRail)
+                return RiderCockpitBuilder.BuildRail(vehicleRoot, spec);
+            if (spec != null && spec.Class == VehicleClass.Bus)
+                return RiderCockpitBuilder.BuildBus(vehicleRoot, spec);
             if (spec != null && spec.IsHeavyVehicle)
-                return RiderCockpitBuilder.BuildHeavy(vehicleRoot, spec);
+                return RiderCockpitBuilder.BuildTruck(vehicleRoot, spec);
             if (spec != null && spec.IsRiderVehicle)
                 return RiderCockpitBuilder.Build(vehicleRoot, spec);
             CockpitVisual vis = new CockpitVisual();

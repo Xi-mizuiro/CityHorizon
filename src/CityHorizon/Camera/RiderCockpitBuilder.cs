@@ -26,6 +26,8 @@ namespace CityHorizon
         private static Material s_screen;
         private static ClusterLcdController s_riderLcd;
         private static bool s_materialsTried;
+        private static Material s_railAccent, s_railAmber, s_railRed, s_railKey, s_railAlu, s_railAuxL, s_railAuxR;
+        private static bool s_railMaterialsTried;
 
         // 0 = bicycle, 1 = scooter / e-moped, 2 = auto-rickshaw trike.
         private const int KindBike = 0;
@@ -370,6 +372,181 @@ namespace CityHorizon
             Shader sh = FindShader("Unlit/Texture", "Unlit/Transparent", "Diffuse");
             Material m = new Material(sh);
             m.name = "RiderMirror";
+            m.mainTexture = tex;
+            if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", tex);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", Color.white);
+            if (m.HasProperty("_TintColor")) m.SetColor("_TintColor", Color.white);
+            return m;
+        }
+
+        private static void EnsureRailMaterials()
+        {
+            if (s_railMaterialsTried) return;
+            s_railMaterialsTried = true;
+            EnsureMaterials();
+            try
+            {
+                s_railAccent = MakeMaterial("RailAmbientAccent", new Color(0.15f, 0.46f, 0.57f), 0.82f, 0.10f, 0.52f);
+                s_railAmber = MakeMaterial("RailAmber", new Color(0.72f, 0.46f, 0.18f), 0.78f, 0.05f, 0.46f);
+                s_railRed = MakeMaterial("RailEmergencyRed", new Color(0.62f, 0.105f, 0.085f), 0.70f, 0.06f, 0.46f);
+                s_railKey = MakeMaterial("RailKeyCap", new Color(0.20f, 0.22f, 0.245f), 0.42f, 0.12f, 0.42f);
+                s_railAlu = MakeMaterial("RailAluTrim", new Color(0.42f, 0.46f, 0.50f), 0.32f, 0.72f, 0.60f);
+                s_railAuxL = MakeRailAuxMaterial("RailAuxLeft", false);
+                s_railAuxR = MakeRailAuxMaterial("RailAuxRight", true);
+            }
+            catch (Exception e)
+            {
+                CHLog.Warn("Rail cockpit materials failed: " + e.Message);
+            }
+        }
+
+        private static float RailSegDistPx(float x, float y, float ax, float ay, float bx, float by)
+        {
+            float vx = bx - ax, vy = by - ay;
+            float wx = x - ax, wy = y - ay;
+            float len2 = vx * vx + vy * vy;
+            float t = len2 > 1e-4f ? Mathf.Clamp01((wx * vx + wy * vy) / len2) : 0f;
+            float dx = x - (ax + vx * t);
+            float dy = y - (ay + vy * t);
+            return Mathf.Sqrt(dx * dx + dy * dy);
+        }
+
+        private static Color RailMix(Color c, Color target, float a)
+        {
+            a = Mathf.Clamp01(a);
+            return new Color(c.r + (target.r - c.r) * a, c.g + (target.g - c.g) * a,
+                c.b + (target.b - c.b) * a, 1f);
+        }
+
+        private static Material MakeRailAuxMaterial(string name, bool right)
+        {
+            // Dim auxiliary cab displays: restrained cyan/amber telemetry shapes, no fake text.
+            const int w = 256, h = 128;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            Color32[] px = new Color32[w * h];
+            Color bg0 = new Color(0.010f, 0.019f, 0.030f);
+            Color bg1 = new Color(0.028f, 0.052f, 0.070f);
+            Color grid = new Color(0.070f, 0.155f, 0.190f);
+            Color cyan = new Color(0.16f, 0.50f, 0.60f);
+            Color cyanDim = new Color(0.065f, 0.20f, 0.255f);
+            Color amber = new Color(0.62f, 0.39f, 0.14f);
+            Color white = new Color(0.58f, 0.66f, 0.69f);
+
+            float[] routeX = right ? null : new float[] { 28f, 82f, 112f, 164f, 190f, 230f };
+            float[] routeY = right ? null : new float[] { 32f, 32f, 62f, 62f, 92f, 92f };
+
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    float fx = x, fy = y;
+                    float u = x / (float)(w - 1);
+                    float v = y / (float)(h - 1);
+                    Color c = Color.Lerp(bg0, bg1, Mathf.Clamp01(v * 0.95f + 0.12f * Mathf.Sin(u * 3.14159f)));
+                    if ((x & 31) == 0 || (y & 31) == 0)
+                        c = RailMix(c, grid, 0.55f);
+
+                    if (!right)
+                    {
+                        float d = float.MaxValue;
+                        for (int i = 0; i < routeX.Length - 1; i++)
+                            d = Mathf.Min(d, RailSegDistPx(fx, fy, routeX[i], routeY[i], routeX[i + 1], routeY[i + 1]));
+                        float band = Mathf.Clamp01((10f - d) / 8f);
+                        c = RailMix(c, cyanDim, band * 0.30f);
+                        float glow = Mathf.Exp(-d / 8.5f);
+                        c = RailMix(c, cyanDim, glow * 0.60f);
+                        float line = Mathf.Clamp01((2.6f - d) / 1.8f);
+                        c = RailMix(c, cyan, line * 0.92f);
+                        for (int i = 0; i < routeX.Length; i++)
+                        {
+                            if (i == 1 || i == 3) continue;
+                            float dx = fx - routeX[i], dy = fy - routeY[i];
+                            float sd = Mathf.Sqrt(dx * dx + dy * dy);
+                            if (sd < 4.6f)
+                            {
+                                c = RailMix(c, new Color(0.018f, 0.032f, 0.045f), Mathf.Clamp01((4.6f - sd) / 1.2f));
+                                if (sd < 3.0f)
+                                    c = RailMix(c, i == 4 ? amber : white, Mathf.Clamp01((3.0f - sd) / 1.2f) * 0.95f);
+                            }
+                        }
+                        // Bottom progress bar and tick marks.
+                        if (fy >= 15f && fy <= 21f)
+                        {
+                            float bx = Mathf.Clamp01((fx - 28f) / 176f);
+                            if (bx > 0f && bx < 1f)
+                            {
+                                c = RailMix(c, cyanDim, 0.70f);
+                                float fill = Mathf.Clamp01((fx - 28f) / 92f);
+                                c = RailMix(c, cyan, fill * 0.80f);
+                            }
+                        }
+                        if (fy >= 10f && fy <= 25f && ((x - 28) % 22) == 0)
+                            c = RailMix(c, grid, 0.85f);
+                        if (Mathf.Abs(fy - 18f) <= 1f && Mathf.Abs(fx - 120f) <= 1f)
+                            c = RailMix(c, white, 0.90f);
+                    }
+                    else
+                    {
+                        // Three horizontal telemetry bars.
+                        float[] barLen = new float[] { 46f, 84f, 60f };
+                        int[] barY = new int[] { 82, 58, 34 };
+                        for (int b = 0; b < 3; b++)
+                        {
+                            float by0 = barY[b], by1 = barY[b] + 8f;
+                            if (fx >= 30f && fx <= 158f && fy >= by0 && fy <= by1)
+                            {
+                                c = RailMix(c, cyanDim, 0.42f);
+                                if (fx <= 30f + barLen[b])
+                                    c = RailMix(c, b == 0 ? amber : cyan, 0.82f);
+                                if (Mathf.Abs(fy - by1) <= 0.7f)
+                                    c = RailMix(c, new Color(0.015f, 0.028f, 0.040f), 0.65f);
+                            }
+                            if (((x - 30) % 16) == 0 && fy >= by0 - 2f && fy <= by1 + 2f && fx >= 28f && fx <= 162f)
+                                c = RailMix(c, grid, 0.75f);
+                        }
+                        // Right-hand status matrix, deliberately sparse and low-luminance.
+                        int col = fx < 194f ? 0 : (fx < 222f ? 1 : -1);
+                        if (col >= 0)
+                        {
+                            float rx = col == 0 ? 180f : 208f;
+                            int row = (int)((fy - 28f) / 18f);
+                            if (row >= 0 && row < 4 && fy >= 28f + row * 18f && fy <= 28f + row * 18f + 9f
+                                && fx >= rx && fx <= rx + 11f)
+                            {
+                                bool lit = (col == 0 && (row == 0 || row == 2)) || (col == 1 && row == 1);
+                                Color sc = col == 0 ? cyan : (row == 1 ? amber : white);
+                                c = RailMix(c, lit ? sc : cyanDim, lit ? 0.80f : 0.45f);
+                            }
+                        }
+                        // Thin top rule and three status pips.
+                        if (Mathf.Abs(fy - 110f) <= 0.7f && fx >= 28f && fx <= 230f)
+                            c = RailMix(c, grid, 0.80f);
+                        for (int p = 0; p < 3; p++)
+                        {
+                            float pxp = 34f + p * 16f, pyp = 117f;
+                            float dx = fx - pxp, dy = fy - pyp;
+                            float pd = Mathf.Sqrt(dx * dx + dy * dy);
+                            if (pd < 3.2f)
+                                c = RailMix(c, p == 1 ? amber : cyan, Mathf.Clamp01((3.2f - pd) / 1.1f) * 0.85f);
+                        }
+                    }
+
+                    // Soft panel vignette keeps the displays recessed rather than glowing like neon.
+                    float ex = (u - 0.5f) * 2f, ey = (v - 0.5f) * 2f;
+                    float vig = 1f - 0.20f * Mathf.Clamp01(ex * ex * 0.55f + ey * ey * 0.45f);
+                    c.r *= vig; c.g *= vig; c.b *= vig;
+                    c.a = 1f;
+                    px[y * w + x] = c;
+                }
+            }
+            tex.name = name + "Texture";
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            tex.SetPixels32(px);
+            tex.Apply(false, true);
+            Shader sh = FindShader("Unlit/Texture", "Unlit/Transparent", "Diffuse");
+            Material m = new Material(sh);
+            m.name = name;
             m.mainTexture = tex;
             if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", tex);
             if (m.HasProperty("_Color")) m.SetColor("_Color", Color.white);

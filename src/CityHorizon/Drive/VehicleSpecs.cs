@@ -668,7 +668,7 @@ namespace CityHorizon
                     freq = 1.35f; travel = 0.25f; comFrac = 0.42f;
                     vmaxKmh = 90f; accel = 1.65f; brake = 5.8f; steerDeg = 39f;
                     gripF = 0.95f; gripR = 1.00f; driveBias = 0.08f; brakeBias = 0.62f;
-                    idle = 650f; redline = 2900f; shiftUp = 2600f; shiftDown = 1150f; peakRpm = 1600f;
+                    idle = 650f; redline = 2900f; shiftUp = 2600f; shiftDown = 1350f; peakRpm = 1600f;
                     gears = new float[] { 3.00f, 1.85f, 1.25f, 0.95f, 0.74f };
                     break;
 
@@ -677,8 +677,10 @@ namespace CityHorizon
                     freq = 1.35f; travel = 0.25f; comFrac = 0.38f;
                     vmaxKmh = 85f; accel = 1.50f; brake = 5.2f; steerDeg = 36f;
                     gripF = 0.95f; gripR = 1.02f; driveBias = 0.08f; brakeBias = 0.62f;
-                    idle = 650f; redline = 2800f; shiftUp = 2500f; shiftDown = 1100f; peakRpm = 1500f;
-                    gears = new float[] { 3.40f, 2.10f, 1.45f, 1.05f, 0.82f };
+                    idle = 650f; redline = 2800f; shiftUp = 2500f; shiftDown = 1400f; peakRpm = 1500f;
+                    // Wide-spread 6-speed box: the 4.30 first gear and 0.77 overdrive keep the
+                    // loaded truck pulling on hills without sacrificing the 85 km/h cruise.
+                    gears = new float[] { 4.30f, 2.65f, 1.75f, 1.22f, 0.94f, 0.77f };
                     break;
 
                 case VehicleClass.Van:
@@ -699,6 +701,12 @@ namespace CityHorizon
                     gears = new float[] { 3.40f, 2.15f, 1.55f, 1.18f, 0.93f, 0.76f };
                     break;
             }
+
+            // Emergency vehicles get a modest top-speed boost over their base class ceiling.
+            string dn = s.DisplayName;
+            if (string.Equals(dn, "Fire Truck", StringComparison.OrdinalIgnoreCase)) vmaxKmh = 110f;
+            else if (string.Equals(dn, "Ambulance", StringComparison.OrdinalIgnoreCase)) vmaxKmh = 145f;
+            else if (string.Equals(dn, "Police Car", StringComparison.OrdinalIgnoreCase)) vmaxKmh = 200f;
 
             s.Mass = mass;
             s.InvMass = 1f / mass;
@@ -804,8 +812,8 @@ namespace CityHorizon
             float classPowerScale;
             switch (s.Class)
             {
-                case VehicleClass.Bus: classPowerScale = 1.30f; break;
-                case VehicleClass.Truck: classPowerScale = 1.30f; break;
+                case VehicleClass.Bus: classPowerScale = 1.85f; break;
+                case VehicleClass.Truck: classPowerScale = 2.40f; break;
                 case VehicleClass.Van: classPowerScale = 1.60f; break;
                 case VehicleClass.TwoWheeler: classPowerScale = 1.15f; break;
                 case VehicleClass.Trike: classPowerScale = 1.20f; break;

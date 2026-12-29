@@ -90,6 +90,9 @@ namespace CityHorizon
                             if (restY == float.MinValue) restY = 0f;
                             for (int i = 0; i < wc; i++)
                                 m_wheelRestDy[i] = restY - vehicle.Spec.WheelLocal[i].y;
+                            Texture hubTex = null;
+                            try { if (m_material != null) hubTex = m_material.mainTexture; } catch { }
+                            WheelHubAligner.Align(m_rig, wc, hubTex, true);
                         }
                     }
                 }
