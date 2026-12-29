@@ -32,6 +32,7 @@ namespace CityHorizon
         private Vector3[] m_carOffsets;
         private Mesh[] m_fadeCarMeshes;
         private Material[] m_fadeCarMats;
+        private static Shader s_fadeShader;
         private Shader m_fadeShader;
 
         // Exit fade-out
@@ -195,17 +196,22 @@ namespace CityHorizon
             {
                 if (m_fadeMaterial == null)
                 {
-                    string[] candidates = new string[]
+                    if (m_fadeShader == null) m_fadeShader = s_fadeShader;
+                    if (m_fadeShader == null)
                     {
-                        "Legacy Shaders/Transparent/Diffuse",
-                        "Transparent/Diffuse",
-                        "Legacy Shaders/Transparent/Specular",
-                        "Legacy Shaders/Particles/Alpha Blended",
-                        "Sprites/Default",
-                        "UI/Default"
-                    };
-                    for (int i = 0; i < candidates.Length && m_fadeShader == null; i++)
-                        m_fadeShader = Shader.Find(candidates[i]);
+                        string[] candidates = new string[]
+                        {
+                            "Legacy Shaders/Transparent/Diffuse",
+                            "Transparent/Diffuse",
+                            "Legacy Shaders/Transparent/Specular",
+                            "Legacy Shaders/Particles/Alpha Blended",
+                            "Sprites/Default",
+                            "UI/Default"
+                        };
+                        for (int i = 0; i < candidates.Length && m_fadeShader == null; i++)
+                            m_fadeShader = Shader.Find(candidates[i]);
+                        if (m_fadeShader != null) s_fadeShader = m_fadeShader;
+                    }
                     if (m_fadeShader == null)
                     {
                         CHLog.Warn("Vehicle fade skipped: no transparent shader available.");

@@ -9,6 +9,9 @@ namespace CityHorizon
     [Serializable]
     public class ModSettings
     {
+        // XmlSerializer construction walks metadata and is surprisingly costly; reuse one instance
+        // for every save (settings sliders and every exit from driving used to allocate a new one).
+        private static XmlSerializer s_saveSerializer;
         // ---- General / collision ----
         public bool CollisionEnabled = true;      // master switch (X in game)
         public bool CollideBuildings = true;      // default ON
@@ -279,8 +282,9 @@ namespace CityHorizon
 
                 using (FileStream fs = File.Create(path))
                 {
-                    XmlSerializer ser = new XmlSerializer(typeof(ModSettings));
-                    ser.Serialize(fs, this);
+                    if (s_saveSerializer == null)
+                        s_saveSerializer = new XmlSerializer(typeof(ModSettings));
+                    s_saveSerializer.Serialize(fs, this);
                 }
                 Dirty = false;
             }

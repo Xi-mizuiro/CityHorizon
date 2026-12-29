@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Reflection;
 using ColossalFramework;
 using ColossalFramework.UI;
@@ -75,6 +76,7 @@ namespace CityHorizon
         private float m_savedNear = 0.3f;
         private float m_savedFar = 1000f;
         private float m_savedShadow = 200f;
+        private bool m_shadowRestored = true;
         private Vector3 m_savedPos;
         private Quaternion m_savedRot;
 
@@ -91,6 +93,25 @@ namespace CityHorizon
         private bool m_savedNotif, m_savedBorders, m_savedDistrict, m_savedRoadNames;
         private bool m_savedTutorial, m_savedDisaster, m_savedProp;
         private bool m_uiHidden;
+        // Lightweight UI hiding state. We deliberately avoid UIView.Show(false/true): disabling
+        // UIView calls OnDisable (cheap) but re-enabling it runs OnEnable -> OnResolutionChanged,
+        // which walks every UIComponent in the tree, sorts them and calls PerformLayout on each.
+        // With a heavily modded UI that single call froze the main thread for ~0.3 s right as
+        // driving ended. Instead UIView stays enabled; we only suspend its renderer / UI camera /
+        // UIInput while driving, so restoring the UI is a handful of cheap toggles with no layout.
+        private sealed class HiddenUiView
+        {
+            public UIView View;
+            public Camera UiCamera;
+            public bool CameraWasEnabled;
+            public MeshRenderer Renderer;
+            public bool RendererWasEnabled;
+            public UIInput[] Inputs;
+            public bool[] InputWasEnabled;
+            public bool Suspended;
+        }
+        private readonly List<HiddenUiView> m_hiddenUiViews = new List<HiddenUiView>();
+        private bool m_uiHiddenViaLegacyToggle;
         private bool m_savedCursorVisible;
         private CursorLockMode m_savedCursorLock;
         private bool m_savedCursorState;
@@ -277,6 +298,7 @@ namespace CityHorizon
                 Camera initialMain = GameBridge.MainCamera;
                 m_savedRect = initialMain != null ? initialMain.rect : m_cam.rect;
                 m_savedShadow = QualitySettings.shadowDistance;
+                m_shadowRestored = false;
 
                 try
                 {
@@ -385,6 +407,11 @@ namespace CityHorizon
                     m_exitToPos = m_savedPos;
                     m_exitToRot = m_savedRot;
                 }
+
+                // Restore the map shadow range at the start of the hand-back rather than in the
+                // final frame. The exit blend is already changing the view quickly, so the one-off
+                // shadow-culling update is hidden by the motion and the final frame stays light.
+                RestoreShadowDistance();
 
                 // Freeze the vanilla controller while we blend the lens ourselves.
                 try { if (m_gameCam != null) m_gameCam.enabled = false; } catch { }
@@ -504,6 +531,13 @@ namespace CityHorizon
             m_rider = false;
         }
 
+        private void RestoreShadowDistance()
+        {
+            if (m_shadowRestored) return;
+            m_shadowRestored = true;
+            try { QualitySettings.shadowDistance = m_savedShadow; } catch { }
+        }
+
         private void FinishExitRestore()
         {
             try { if (m_tilt != null) m_tilt.enabled = m_savedTiltEnabled; } catch { }
@@ -511,7 +545,7 @@ namespace CityHorizon
             try { if (m_cam != null) m_cam.rect = m_savedRect; } catch { }
             Camera mainNow = GameBridge.MainCamera;
             try { if (mainNow != null) mainNow.rect = m_savedRect; } catch { }
-            try { QualitySettings.shadowDistance = m_savedShadow; } catch { }
+            RestoreShadowDistance();
             // Driving always starts/ends on DefaultTool (Enter already switches to it). Re-assert it
             // before re-enabling the camera: if the vanilla Free Camera tool somehow became active
             // while the UI was hidden, its OnDisable clears CameraController.m_freeCamera, otherwise
@@ -678,34 +712,143 @@ namespace CityHorizon
             catch { }
         }
 
-        private void HideGameUi(bool hide)
+        private void SuspendGameUi()
         {
-            // Use the game's official UIView.Show path (same as vanilla CinematicCamera) instead of
-            // poking uiCamera.enabled directly. Leaving UIView.enabled true kept UIView.isVisible
-            // true, so UIInput kept dispatching clicks to invisible native buttons underneath our
-            // IMGUI overlay. In particular the fullscreen-map button at the screen's bottom-right
-            // sat on top of the vanilla Free Camera button: clicking it activated CameraTool,
-            // which hid the whole game UI again once CameraController resumed (Esc exited free cam
-            // and brought the UI back). Disabling UIView makes UIView.isVisible false, so UIInput
-            // ignores all mouse callbacks for the hidden UI, and OnEnable/OnDisable handle the
-            // uiCamera + mesh renderer consistently.
-            bool ok = false;
-            try
+            m_hiddenUiViews.Clear();
+            m_uiHiddenViaLegacyToggle = false;
+
+            UIView[] views = null;
+            try { views = UnityEngine.Object.FindObjectsOfType<UIView>(); } catch { }
+            bool any = false;
+            if (views != null)
             {
-                UIView.Show(!hide);
-                ok = true;
+                for (int i = 0; i < views.Length; i++)
+                {
+                    UIView view = views[i];
+                    if (view == null || !view.gameObject.activeInHierarchy) continue;
+
+                    HiddenUiView st = new HiddenUiView();
+                    st.View = view;
+                    try { st.UiCamera = view.uiCamera; } catch { }
+                    if (st.UiCamera != null) st.CameraWasEnabled = st.UiCamera.enabled;
+                    try { st.Renderer = view.GetComponent<MeshRenderer>(); } catch { }
+                    if (st.Renderer != null) st.RendererWasEnabled = st.Renderer.enabled;
+                    // UIInput lives on the same GameObject as UIView (its view getter uses GetComponent<UIView>).
+                    // Using GetComponents avoids walking the entire UI hierarchy on every entry.
+                    try { st.Inputs = view.GetComponents<UIInput>(); } catch { }
+                    if (st.Inputs != null && st.Inputs.Length > 0)
+                    {
+                        st.InputWasEnabled = new bool[st.Inputs.Length];
+                        for (int j = 0; j < st.Inputs.Length; j++)
+                        {
+                            UIInput inp = st.Inputs[j];
+                            st.InputWasEnabled[j] = inp != null && inp.enabled;
+                        }
+                    }
+
+                    // Suspend rendering before touching the renderer: while suspended UIView's
+                    // LateUpdate cannot call Render(), which would otherwise turn the renderer
+                    // back on. The view component itself stays enabled, so neither OnDisable nor
+                    // the expensive OnEnable layout pass ever runs.
+                    try { view.SuspendRendering(); st.Suspended = true; } catch { }
+                    if (st.UiCamera != null) { try { st.UiCamera.enabled = false; } catch { } }
+                    if (st.Renderer != null) { try { st.Renderer.enabled = false; } catch { } }
+                    if (st.Inputs != null)
+                    {
+                        for (int j = 0; j < st.Inputs.Length; j++)
+                        {
+                            UIInput inp = st.Inputs[j];
+                            if (inp != null) { try { inp.enabled = false; } catch { } }
+                        }
+                    }
+
+                    m_hiddenUiViews.Add(st);
+                    any = true;
+                }
             }
-            catch { }
-            if (!ok)
+
+            // Clear any focused text field/dropdown once, exactly like UIView.ShowView does.
+            try { UIView.SetFocus(null); } catch { }
+
+            if (!any)
             {
-                // Fallback for unusual UIView states: at least toggle the camera directly.
+                // Unusual setup (no active UIView found): preserve the old official toggle path.
                 try
                 {
-                    UIView view = UIView.GetAView();
-                    if (view != null && view.uiCamera != null) view.uiCamera.enabled = !hide;
+                    UIView.Show(false);
+                    m_uiHiddenViaLegacyToggle = true;
                 }
                 catch { }
             }
+        }
+
+        private void ResumeGameUi()
+        {
+            if (m_uiHiddenViaLegacyToggle)
+            {
+                m_uiHiddenViaLegacyToggle = false;
+                try { UIView.Show(true); } catch { }
+                m_hiddenUiViews.Clear();
+                return;
+            }
+
+            if (m_hiddenUiViews.Count == 0)
+            {
+                // Defensive: never leave the vanilla UI hidden if the saved state was lost.
+                try { UIView.Show(true); } catch { }
+                return;
+            }
+
+            for (int i = 0; i < m_hiddenUiViews.Count; i++)
+            {
+                HiddenUiView st = m_hiddenUiViews[i];
+                if (st.View == null) continue;
+
+                // Normally View.enabled stayed true the whole time, so this branch is skipped and
+                // no OnEnable / OnResolutionChanged / PerformLayout runs. It only repairs the UI
+                // if some other mod explicitly disabled UIView while we were driving.
+                try { if (!st.View.enabled) st.View.enabled = true; } catch { }
+
+                if (st.Renderer != null)
+                {
+                    try { st.Renderer.enabled = st.RendererWasEnabled; } catch { }
+                }
+                if (st.UiCamera != null)
+                {
+                    try { st.UiCamera.enabled = st.CameraWasEnabled; } catch { }
+                }
+                if (st.Inputs != null)
+                {
+                    for (int j = 0; j < st.Inputs.Length; j++)
+                    {
+                        UIInput inp = st.Inputs[j];
+                        if (inp == null) continue;
+                        bool wasEnabled = st.InputWasEnabled != null
+                            && j < st.InputWasEnabled.Length
+                            && st.InputWasEnabled[j];
+                        try { inp.enabled = wasEnabled; } catch { }
+                    }
+                }
+                if (st.Suspended)
+                {
+                    st.Suspended = false;
+                    try { st.View.ResumeRendering(); } catch { }
+                }
+                // Make sure the next LateUpdate rebuilds the UI mesh from current component state
+                // even if another mod still holds a SuspendRendering count.
+                try { st.View.Invalidate(); } catch { }
+            }
+
+            m_hiddenUiViews.Clear();
+            try { UIView.SetFocus(null); } catch { }
+        }
+
+        private void HideGameUi(bool hide)
+        {
+            if (hide == m_uiHidden) return;
+
+            if (hide) SuspendGameUi();
+            else ResumeGameUi();
             m_uiHidden = hide;
 
             try
