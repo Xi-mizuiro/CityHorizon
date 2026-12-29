@@ -121,6 +121,29 @@ namespace CityHorizon
         private bool m_cab;
         private bool m_rail;
 
+        // The cockpit is drawn by a dedicated forward overlay camera with a tiny near clip plane,
+        // on a layer excluded from the main world camera. The world camera keeps DriveNearClip
+        // (0.5 m) so CS1's deferred lighting stays stable at night, while free-look can rotate the
+        // eye inside the cabin without the near plane slicing open the door, side walls, rear
+        // bulkhead or roof. Cockpit materials are self-lit (baked ramp + _Lighting = 1) and both
+        // car and heavy/rider/rail cockpits live under m_cockpit.Root, so one overlay camera
+        // covers every cockpit type. Layer 31 is unused in CS1's layer table.
+        private const int CockpitLayer = 31;
+        private const float CockpitOverlayNearClip = 0.04f;
+        private const float CockpitOverlayFarClip = 50f;
+        private Camera m_cockpitCam;
+        private int m_savedMainMask;
+        private bool m_cockpitMaskCleared;
+        // CS1's normal post chain ends with a 3D LUT colour grade (it is what turns the cockpit's
+        // baked self-lit ramp into the dark cabin look). An overlay camera renders after the main
+        // camera's post chain, so the LUT is moved onto the overlay camera while the cockpit is
+        // visible: the main camera skips it, the overlay applies it once to the whole composited
+        // frame (world + cockpit), keeping both the cabin and the world colour grading identical.
+        private ColorCorrectionLut m_mainLut;
+        private ColorCorrectionLut m_overlayLut;
+        private bool m_savedMainLutEnabled;
+        private bool m_mainLutSuspended;
+
         // Look-around
         private float m_lookYaw;
         private float m_lookPitch;
@@ -348,6 +371,7 @@ namespace CityHorizon
 
                 m_cockpit = CockpitBuilder.Build(v.Root, v.Spec);
                 m_cockpit.SetVisible(false);
+                SetupCockpitOverlay(m_cockpit);
                 m_rider = v.Spec != null && v.Spec.IsRiderVehicle;
                 m_cab = v.Spec != null && v.Spec.IsHeavyVehicle;
                 m_rail = v.IsRailVehicle;
@@ -521,6 +545,7 @@ namespace CityHorizon
 
         private void DestroyCockpit()
         {
+            DestroyCockpitOverlay();
             try
             {
                 if (m_cockpit != null && m_cockpit.Root != null)
@@ -529,6 +554,146 @@ namespace CityHorizon
             catch { }
             m_cockpit = null;
             m_rider = false;
+        }
+
+        /// <summary>
+        /// Moves the cockpit onto its dedicated layer, hides that layer from the main world camera
+        /// and creates the small-near overlay camera that draws only the cockpit on top.
+        /// </summary>
+        private void SetupCockpitOverlay(CockpitVisual cockpit)
+        {
+            DestroyCockpitOverlay();
+            if (cockpit == null || cockpit.Root == null || m_cam == null) return;
+            try
+            {
+                SetLayerRecursively(cockpit.Root, CockpitLayer);
+                m_savedMainMask = m_cam.cullingMask;
+                m_cam.cullingMask = m_savedMainMask & ~(1 << CockpitLayer);
+                m_cockpitMaskCleared = true;
+
+                GameObject go = new GameObject("CityHorizonCockpitCamera");
+                Camera cam = go.AddComponent<Camera>();
+                cam.enabled = false;
+                cam.clearFlags = CameraClearFlags.Depth;   // keep the world color, reset only depth
+                cam.backgroundColor = Color.black;
+                cam.cullingMask = 1 << CockpitLayer;
+                cam.renderingPath = RenderingPath.Forward;  // self-lit cockpit materials, no G-buffer
+                cam.orthographic = false;
+                cam.nearClipPlane = CockpitOverlayNearClip;
+                cam.farClipPlane = CockpitOverlayFarClip;
+                cam.depth = m_cam.depth + 100f;
+                try { cam.allowHDR = m_cam.allowHDR; } catch { }
+                try { cam.allowMSAA = m_cam.allowMSAA; } catch { }
+                try { cam.useOcclusionCulling = false; } catch { }
+                cam.transform.position = m_cam.transform.position;
+                cam.transform.rotation = m_cam.transform.rotation;
+                cam.fieldOfView = m_cam.fieldOfView;
+                cam.rect = m_cam.rect;
+
+                // Mirror CS1's main LUT so the overlay camera can do the colour grading in its
+                // place while the cockpit is on screen (see fields comment above).
+                try
+                {
+                    ColorCorrectionLut mainLut = m_cam.GetComponent<ColorCorrectionLut>();
+                    if (mainLut != null)
+                    {
+                        ColorCorrectionLut copy = go.AddComponent<ColorCorrectionLut>();
+                        copy.m_Shader = mainLut.m_Shader;
+                        copy.m_LUT = mainLut.m_LUT;
+                        copy.enabled = mainLut.enabled;
+                        m_mainLut = mainLut;
+                        m_overlayLut = copy;
+                        m_savedMainLutEnabled = mainLut.enabled;
+                        m_mainLutSuspended = false;
+                    }
+                }
+                catch (Exception e)
+                {
+                    CHLog.Warn("DriveCamera overlay LUT setup failed: " + e.Message);
+                    m_mainLut = null;
+                    m_overlayLut = null;
+                    m_mainLutSuspended = false;
+                }
+                m_cockpitCam = cam;
+            }
+            catch (Exception e)
+            {
+                CHLog.Error("DriveCamera.SetupCockpitOverlay failed", e);
+                DestroyCockpitOverlay();
+            }
+        }
+
+        private void UpdateCockpitOverlay(bool visible)
+        {
+            if (m_cockpitCam == null || m_cam == null) return;
+            try
+            {
+                if (!visible)
+                {
+                    if (m_cockpitCam.enabled) m_cockpitCam.enabled = false;
+                    if (m_mainLutSuspended && m_mainLut != null)
+                    {
+                        try { m_mainLut.enabled = m_savedMainLutEnabled; } catch { }
+                        m_mainLutSuspended = false;
+                    }
+                    return;
+                }
+                Transform src = m_cam.transform;
+                Transform dst = m_cockpitCam.transform;
+                dst.position = src.position;
+                dst.rotation = src.rotation;
+                m_cockpitCam.fieldOfView = m_cam.fieldOfView;
+                Rect r = m_cam.rect;
+                if (m_cockpitCam.rect != r) m_cockpitCam.rect = r;
+                float d = m_cam.depth + 100f;
+                if (m_cockpitCam.depth != d) m_cockpitCam.depth = d;
+                if (m_overlayLut != null && m_mainLut != null)
+                {
+                    m_overlayLut.m_Shader = m_mainLut.m_Shader;
+                    m_overlayLut.m_LUT = m_mainLut.m_LUT;
+                    if (m_mainLut.enabled)
+                    {
+                        m_mainLut.enabled = false;
+                        m_mainLutSuspended = true;
+                    }
+                }
+                if (!m_cockpitCam.enabled) m_cockpitCam.enabled = true;
+            }
+            catch (Exception e)
+            {
+                CHLog.ErrorOnce("DriveCamera.UpdateCockpitOverlay", e);
+            }
+        }
+
+        private void DestroyCockpitOverlay()
+        {
+            if (m_cockpitCam != null)
+            {
+                try { m_cockpitCam.enabled = false; } catch { }
+                try { UnityEngine.Object.Destroy(m_cockpitCam.gameObject); } catch { }
+                m_cockpitCam = null;
+            }
+            if (m_mainLutSuspended && m_mainLut != null)
+            {
+                try { m_mainLut.enabled = m_savedMainLutEnabled; } catch { }
+            }
+            m_mainLutSuspended = false;
+            m_mainLut = null;
+            m_overlayLut = null;
+            if (m_cockpitMaskCleared && m_cam != null)
+            {
+                try { m_cam.cullingMask = m_savedMainMask; } catch { }
+            }
+            m_cockpitMaskCleared = false;
+        }
+
+        private static void SetLayerRecursively(GameObject go, int layer)
+        {
+            if (go == null) return;
+            go.layer = layer;
+            Transform t = go.transform;
+            for (int i = 0; i < t.childCount; i++)
+                SetLayerRecursively(t.GetChild(i).gameObject, layer);
         }
 
         private void RestoreShadowDistance()
@@ -1237,6 +1402,7 @@ namespace CityHorizon
                     if (mainCam != null && mainCam != m_cam && mainCam.rect != fullRect) mainCam.rect = fullRect;
                 }
                 catch { }
+                UpdateCockpitOverlay(cockpitVisible);
             }
             catch (Exception e)
             {
