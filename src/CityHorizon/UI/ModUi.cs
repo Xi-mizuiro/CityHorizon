@@ -222,7 +222,7 @@ namespace CityHorizon
         private Texture2D m_iconBtnSettings, m_iconBtnGarage, m_iconReset;
 
         // Box / panel styles
-        private GUIStyle m_boxWindow, m_boxShadow, m_boxDeep, m_boxHud;
+        private GUIStyle m_boxWindow, m_boxShadow, m_boxHudShadow, m_boxDeep, m_boxHud;
         private GUIStyle m_boxRowHover, m_boxRowSel, m_boxTrack, m_boxChip;
         private GUIStyle m_boxToggle, m_boxToggleOn;
 
@@ -531,6 +531,8 @@ namespace CityHorizon
 
             m_boxWindow = BoxStyle(RoundTex(winTop, winBottom, hudBorder, 1, 6), 8);
             m_boxShadow = BoxStyle(ShadowTex(64), 22);
+            m_boxHudShadow = BoxStyle(RoundTex(new Color(7f / 255f, 13f / 255f, 16f / 255f, 0.46f),
+                new Color(7f / 255f, 13f / 255f, 16f / 255f, 0.46f), clear, 0, 6), 8);
             m_boxDeep = BoxStyle(RoundTex(deepBg, deepBg, new Color(1f, 1f, 1f, 0.10f), 1, 5), 8);
             m_boxHud = BoxStyle(RoundTex(hudTop, hudBottom, hudBorder, 1, 6), 8);
             m_boxRowHover = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.055f), clear, 0, 4), 6);
@@ -2011,7 +2013,7 @@ namespace CityHorizon
             float py = m_vh - 26f - 12f - ph;
             Color old = GUI.color;
             GUI.color = Color.white;
-            GUI.Box(new Rect(px - 8f, py - 5f, pw + 16f, ph + 16f), GUIContent.none, m_boxShadow);
+            GUI.Box(new Rect(px, py, pw, ph), GUIContent.none, m_boxHudShadow);
             // Same glass surface as the settings/garage panels, dialled a bit more see-through
             // so the road stays visible behind the driving readout.
             GUI.color = new Color(1f, 1f, 1f, 0.72f);

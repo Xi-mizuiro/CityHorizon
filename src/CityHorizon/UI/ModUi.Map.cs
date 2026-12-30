@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Threading;
 using ColossalFramework;
+using ColossalFramework.Math;
 using UnityEngine;
 
 namespace CityHorizon
@@ -131,11 +132,11 @@ namespace CityHorizon
         private const float BuildingFadeZoom = 0.07f;    // px/m: completely gone at or below this zoom
         private const float BuildingFadeTau = 0.11f;    // seconds, exponential smoothing of the fade
         private const float BuildingInset = 0.4f;       // metres trimmed per side (clean road gap)
-        private const float BuildingStrokeRatio = 0.045f; // per-side outline as a fraction of the footprint's short side
-        private const float BuildingStrokeMinPx = 2f; // physical pixels; a 1 px AA line straddling pixels has no solid core
-        private const float BuildingStrokeMaxPx = 6f; // safety cap for very large footprints at high zoom
-        private const float BuildingStrokeOuterPx = 1f; // tiny footprints use an outside hairline instead of being swallowed
+        private const float BuildingStrokePx = 2f;      // uniform physical-pixel outline so zooming out never thins it
         private const float BuildingSwapFadeDuration = 0.18f; // seconds, old/new cache crossfade after a settle rebuild
+        private const float BuildingLiveTexelFactor = 0.5f;   // half-res streaming cache during wheel-zoom gestures
+        private const float BuildingLiveZoomLogStep = 0.20f;  // refresh the streaming cache after ~22% scale drift
+        private const float BuildingLiveMinInterval = 0.09f;  // minimum seconds between on-the-fly zoom rebuilds
 
         private enum BuildingKind : byte
         {
@@ -195,6 +196,7 @@ namespace CityHorizon
         private Vector2 m_bldPrevCenter;
         private float m_bldPrevZoom, m_bldPrevCanvasW, m_bldPrevCanvasH;
         private float m_bldSwapProgress = 1f;
+        private float m_bldNextLiveRebuild;
 
         // Visible buildings transformed to layer texel space once on the main thread, then rasterised
         // in parallel by row bands (disjoint rows -> no locks). Working dimensions are separate from
@@ -203,7 +205,6 @@ namespace CityHorizon
         {
             public float cx, cy, hw, hl, cos, sin, ex, ey, stroke;
             public int kind;
-            public bool outerStroke;
         }
         private BldDraw[] m_bDraw = new BldDraw[1024];
         private int m_bDrawCount;
@@ -465,6 +466,7 @@ namespace CityHorizon
             m_detailValid = false;
             m_bldValid = false;
             ReleaseBuildingSwapTexture();
+            m_bldNextLiveRebuild = 0f;
             m_bldAlpha = -1f;
             m_bNextScan = 0f;
             try { GUIUtility.keyboardControl = 0; } catch { }
@@ -2043,23 +2045,58 @@ namespace CityHorizon
                 bCoverW = btw / bScale;
                 bCoverH = bth / bScale;
                 bool hasCache = m_bldValid && m_bldTex != null;
-                bool cacheFresh = hasCache
+                // Wheel zoom streams a cheap half-resolution building cover whenever the cached
+                // world footprint stops covering the viewport or the scale has drifted enough to
+                // look soft. The full-resolution crisp layer still replaces it once the glide
+                // settles. Rebuilds are time-gated so a long gesture cannot upload every frame.
+                bool zooming = m_mapZoomAnimating;
+                float liveScale = bScale * BuildingLiveTexelFactor;
+                int ltw = Mathf.Max(1, Mathf.CeilToInt(bCoverW * liveScale));
+                int lth = Mathf.Max(1, Mathf.CeilToInt(bCoverH * liveScale));
+                float liveCoverW = ltw / liveScale;
+                float liveCoverH = lth / liveScale;
+                bool cacheCommon = hasCache
                     && m_bldColored == s.MapColorBuildings
-                    && m_bldSnapVer == m_bSnapVer && m_bldMapVer == Nav.MapVersion
-                    && m_bldZoom == m_mapZoom && m_bldPhys == bPhys
+                    && m_bldSnapVer == m_bSnapVer && m_bldMapVer == Nav.MapVersion;
+                bool cacheFullSized = cacheCommon
+                    && m_bldW == btw && m_bldH == bth
                     && m_bldCanvasW == bCoverW && m_bldCanvasH == bCoverH;
+                bool cacheLiveSized = cacheCommon && zooming
+                    && m_bldW == ltw && m_bldH == lth
+                    && m_bldCanvasW == liveCoverW && m_bldCanvasH == liveCoverH;
+                bool cacheCompatible = cacheFullSized || cacheLiveSized;
+                bool cacheFresh = cacheFullSized
+                    && m_bldZoom == m_mapZoom && m_bldPhys == bPhys;
                 bool covers = cacheFresh && LayerCoversViewport(m_bldCenter, m_bldZoom, bCoverW, bCoverH, canvas);
                 // A palette toggle is not a pan/zoom gesture: rebuild immediately even if the
                 // user happens to be dragging or zooming so the checkbox responds at once.
                 bool paletteChanged = hasCache && m_bldColored != s.MapColorBuildings;
                 bool prebuildFull = enteringFullscreen && !cacheFresh;
                 // While dragging or holding WASD, keep streaming a fresh building cover as the view
-                // leaves the previous one instead of waiting for the map to stop. Wheel zoom still
-                // waits for its glide to settle because the zoom changes every frame.
+                // leaves the previous one instead of waiting for the map to stop.
                 bool panning = m_mapDragging || m_mapKeyPanning;
-                if (!m_mapCloseVisual && !covers && (viewSettled || panning || !hasCache || paletteChanged || prebuildFull))
+                bool coverageOk = cacheCompatible
+                    && LayerCoversViewport(m_bldCenter, m_bldZoom, m_bldCanvasW, m_bldCanvasH, canvas);
+                float zoomLog = cacheCompatible && m_bldZoom > 0f
+                    ? Mathf.Abs(Mathf.Log(m_mapZoom / m_bldZoom)) : float.MaxValue;
+                bool liveGateOpen = Time.unscaledTime >= m_bldNextLiveRebuild;
+                bool needLive = zooming && liveGateOpen
+                    && (!coverageOk || zoomLog >= BuildingLiveZoomLogStep);
+                bool allowFull = viewSettled || paletteChanged || prebuildFull
+                    || (panning && !zooming) || (!hasCache && !zooming);
+                if (!m_mapCloseVisual && !covers && (allowFull || needLive))
                 {
-                    RebuildBuildingLayer(btw, bth, bPhys, bScale, bCoverW, bCoverH, s.MapColorBuildings);
+                    if (allowFull)
+                    {
+                        RebuildBuildingLayer(btw, bth, bPhys, bScale, bCoverW, bCoverH,
+                            s.MapColorBuildings, true);
+                    }
+                    else
+                    {
+                        RebuildBuildingLayer(ltw, lth, m_mapZoom * liveScale, liveScale,
+                            liveCoverW, liveCoverH, s.MapColorBuildings, false);
+                        m_bldNextLiveRebuild = Time.unscaledTime + BuildingLiveMinInterval;
+                    }
                     rebuiltBuilding = true;
                     m_mapLayerRebuilt = true;
                 }
@@ -2350,14 +2387,33 @@ namespace CityHorizon
             float phys = m_drPhys, ox = m_drOffX, oy = m_drOffY;
             DetailStroke s;
             s.r = r; s.cr = cr; s.cg = cg; s.cb = cb; s.ca = ca; s.skip2 = skip2;
+            s.ax = s.ay = s.bx = s.by = 0f;
             s.x0 = s.y0 = s.x1 = s.y1 = 0;
             float prevX = pts[p0].x * phys + ox, prevY = pts[p0].y * phys + oy;
-            for (int k = p0 + 1; k <= p1; k++)
+            if (e.HasBezier)
             {
-                float curX = pts[k].x * phys + ox, curY = pts[k].y * phys + oy;
-                s.ax = prevX; s.ay = prevY; s.bx = curX; s.by = curY;
-                AddDetailStroke(s, m_drStrokes);
-                prevX = curX; prevY = curY;
+                int segCount = n - 1;
+                if (segCount > 0)
+                {
+                    float t0 = p0 / (float)segCount;
+                    float t1 = p1 / (float)segCount;
+                    // Flatten the exact centreline down to sub-pixel error in the current
+                    // rasterisation scale so curved casings stay smooth instead of faceted.
+                    float tol = 0.18f / Mathf.Max(phys, 0.001f);
+                    Bezier3 sub = e.Bezier.Cut(t0, t1);
+                    FlattenBezierStroke(sub.a, sub.b, sub.c, sub.d, tol * tol, s, 0);
+                    prevX = pts[p1].x * phys + ox; prevY = pts[p1].y * phys + oy;
+                }
+            }
+            else
+            {
+                for (int k = p0 + 1; k <= p1; k++)
+                {
+                    float curX = pts[k].x * phys + ox, curY = pts[k].y * phys + oy;
+                    s.ax = prevX; s.ay = prevY; s.bx = curX; s.by = curY;
+                    AddDetailStroke(s, m_drStrokes);
+                    prevX = curX; prevY = curY;
+                }
             }
             // NetSegment beziers stop at the node boundary, so bridge to the node centre to
             // close junctions exactly like the baked map. Only a full edge owns these stubs.
@@ -2373,6 +2429,39 @@ namespace CityHorizon
                 s.bx = e.EndPos.x * phys + ox; s.by = e.EndPos.y * phys + oy;
                 AddDetailStroke(s, m_drStrokes);
             }
+        }
+
+        private void FlattenBezierStroke(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3,
+                                         float tol2, DetailStroke s, int depth)
+        {
+            if (depth >= 7
+                || (DistSqPointSegmentXZ(p1, p0, p3) <= tol2 && DistSqPointSegmentXZ(p2, p0, p3) <= tol2))
+            {
+                float ax = p0.x * m_drPhys + m_drOffX, ay = p0.z * m_drPhys + m_drOffY;
+                float bx = p3.x * m_drPhys + m_drOffX, by = p3.z * m_drPhys + m_drOffY;
+                if ((bx - ax) * (bx - ax) + (by - ay) * (by - ay) >= 0.0001f)
+                {
+                    s.ax = ax; s.ay = ay; s.bx = bx; s.by = by;
+                    AddDetailStroke(s, m_drStrokes);
+                }
+                return;
+            }
+            // de Casteljau midpoint split straight from control points (no curve evaluations).
+            Vector3 m0 = (p0 + p1) * 0.5f, m1 = (p1 + p2) * 0.5f, m2 = (p2 + p3) * 0.5f;
+            Vector3 q0 = (m0 + m1) * 0.5f, q1 = (m1 + m2) * 0.5f;
+            Vector3 mid = (q0 + q1) * 0.5f;
+            FlattenBezierStroke(p0, m0, q0, mid, tol2, s, depth + 1);
+            FlattenBezierStroke(mid, q1, m2, p3, tol2, s, depth + 1);
+        }
+
+        private static float DistSqPointSegmentXZ(Vector3 p, Vector3 a, Vector3 b)
+        {
+            float vx = b.x - a.x, vz = b.z - a.z;
+            float wx = p.x - a.x, wz = p.z - a.z;
+            float len2 = vx * vx + vz * vz;
+            float t = len2 > 0.000001f ? Mathf.Clamp01((wx * vx + wz * vz) / len2) : 0f;
+            float dx = wx - vx * t, dz = wz - vz * t;
+            return dx * dx + dz * dz;
         }
 
         private void AddPatchStroke(NavEdge e, NavRoadDrawStep step, float r, float cr, float cg, float cb)
@@ -2679,15 +2768,12 @@ namespace CityHorizon
         /// <summary>
         /// Rasterises the visible building footprints into a straight-alpha RGBA layer at layer
         /// resolution. Each footprint is an exact rotated rectangle with analytic edge coverage and
-        /// a proportional outline (4.5% of the short side, floored at 2 physical pixels and capped
-        /// at 6 px; only pixels inside the slightly oversized cache viewport are visited). Tiny
-        /// footprints that cannot hold that inner outline plus at least half their width in fill
-        /// use a 1 px outward outline so every building stays outlined without swallowing its fill.
+        /// a uniform 2 physical-pixel inner outline.
         /// The cached texture is reused across pans via <see cref="DrawCachedLayer"/> and rebuilt
         /// at full resolution once the view settles.
         /// </summary>
         private void RebuildBuildingLayer(int tw, int th, float phys, float layerScale,
-                                          float coverW, float coverH, bool colored)
+                                          float coverW, float coverH, bool colored, bool crossfade)
         {
             int n = tw * th;
             int rawBytes = n * 4;
@@ -2721,22 +2807,15 @@ namespace CityHorizon
                 if (cx + ex + pad < 0f || cx - ex - pad > tw || cy + ey + pad < 0f || cy - ey - pad > th)
                     continue;
 
-                // Outline width follows the footprint's short side, with a physical-pixel floor large enough
-// to leave a solid line core after analytic anti-aliasing and a cap so huge footprints do not
-// get heavy blocks. Footprints too small to hold that inner outline without losing half their
-// fill use a 1 px outward hairline so every building remains outlined and readable.
-                float shortPx = 2f * Mathf.Min(f.hw, f.hl) * m_mapZoom * m_scale;
-                float strokePx = Mathf.Clamp(shortPx * BuildingStrokeRatio, BuildingStrokeMinPx, BuildingStrokeMaxPx);
-                bool outerStroke = shortPx < 4f * strokePx;
-                if (outerStroke) strokePx = BuildingStrokeOuterPx;
-                float strokeTexels = strokePx * texelsPerPx;
+                // Uniform physical-pixel outline for every footprint at every zoom level: never
+                // proportional to building size and never narrowed to a 1 px outer hairline.
+                float strokeTexels = BuildingStrokePx * texelsPerPx;
 
                 if (m_bDrawCount == m_bDraw.Length) Array.Resize(ref m_bDraw, m_bDraw.Length * 2);
                 BldDraw d;
                 d.cx = cx; d.cy = cy; d.hw = hw; d.hl = hl;
                 d.cos = f.cos; d.sin = f.sin;
                 d.ex = ex; d.ey = ey; d.stroke = strokeTexels; d.kind = kindIdx;
-                d.outerStroke = outerStroke;
                 m_bDraw[m_bDrawCount++] = d;
             }
 
@@ -2755,7 +2834,7 @@ namespace CityHorizon
                 }
             }
 
-            bool keepOld = m_animEnabled && m_bldValid && m_bldTex != null;
+            bool keepOld = crossfade && m_animEnabled && m_bldValid && m_bldTex != null;
             Texture2D oldCur = m_bldTex;
             Texture2D target = null;
             if (keepOld)
@@ -2873,7 +2952,6 @@ namespace CityHorizon
                 int fr = fill.r, fg = fill.g, fb = fill.b;
                 int lr = line.r, lg = line.g, lb = line.b;
                 float cx = d.cx, cy = d.cy, hw = d.hw, hl = d.hl, stroke = d.stroke;
-                bool outerStroke = d.outerStroke;
                 float c = d.cos, s = d.sin;
                 for (int y = by0; y <= by1; y++)
                 {
@@ -2893,33 +2971,16 @@ namespace CityHorizon
                         else sd = qx > qy ? qx : qy;
 
                         // Separate the footprint's silhouette coverage from the line's share of
-                        // that coverage. This keeps the line crisp (no stacked AA halos) and
-                        // lets a tiny footprint put its outline outside instead of eating the fill.
-                        float alpha, lineCov;
-                        if (outerStroke)
-                        {
-                            float fillCov = 0.5f - sd;
-                            if (fillCov < 0f) fillCov = 0f;
-                            else if (fillCov > 1f) fillCov = 1f;
-                            float outerCov = 0.5f - sd + stroke;
-                            if (outerCov <= 0f) continue;
-                            if (outerCov > 1f) outerCov = 1f;
-                            alpha = outerCov;
-                            lineCov = outerCov - fillCov;
-                            if (lineCov < 0f) lineCov = 0f;
-                        }
-                        else
-                        {
-                            float footCov = 0.5f - sd;
-                            if (footCov <= 0f) continue;
-                            if (footCov > 1f) footCov = 1f;
-                            float innerCov = 0.5f - sd - stroke;
-                            if (innerCov < 0f) innerCov = 0f;
-                            else if (innerCov > 1f) innerCov = 1f;
-                            alpha = footCov;
-                            lineCov = footCov - innerCov;
-                            if (lineCov < 0f) lineCov = 0f;
-                        }
+                        // that coverage. This keeps the outline crisp without stacked AA halos.
+                        float footCov = 0.5f - sd;
+                        if (footCov <= 0f) continue;
+                        if (footCov > 1f) footCov = 1f;
+                        float innerCov = 0.5f - sd - stroke;
+                        if (innerCov < 0f) innerCov = 0f;
+                        else if (innerCov > 1f) innerCov = 1f;
+                        float alpha = footCov;
+                        float lineCov = footCov - innerCov;
+                        if (lineCov < 0f) lineCov = 0f;
                         if (alpha <= 0f) continue;
                         float lineFrac = lineCov / alpha;
                         if (lineFrac < 0f) lineFrac = 0f;

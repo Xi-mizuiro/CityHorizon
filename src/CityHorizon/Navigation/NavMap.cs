@@ -25,6 +25,8 @@ namespace CityHorizon
         public ushort StartNode, EndNode;
         public Vector2[] Pts;      // oriented start node -> end node, world XZ
         public Vector3[] Pts3;     // centreline in 3D (x, road height, z), aligned with Pts
+        public Bezier3 Bezier;     // exact centreline Bezier, used for smooth vector map rendering
+        public bool HasBezier;
         public float[] PtsRel;     // road deck height above the terrain below it (m), aligned with Pts
         public Vector3[][] LanesF; // all forward car lanes, ordered rightmost -> leftmost; each aligned with Pts (start -> end)
         public Vector3[][] LanesB; // all backward car lanes, ordered rightmost -> leftmost for backward travel; each in travel order (end -> start)
@@ -437,6 +439,8 @@ namespace CityHorizon
                     // endpoints to StartPos/EndPos instead.
                     edge.Pts = pts;
                     edge.Pts3 = pts3;
+                    edge.Bezier = bz;
+                    edge.HasBezier = hasBz;
                     // Height used for map layering must be clearance above the local terrain, not
                     // absolute world Y: terrain varies by hundreds of metres across a city, so a
                     // long highway chain's average absolute Y says nothing about the deck height

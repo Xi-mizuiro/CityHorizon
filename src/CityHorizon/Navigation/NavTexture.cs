@@ -378,10 +378,10 @@ namespace CityHorizon
         };
 
         public const float RoadCasingMargin = 0.65f; // thinner ring, map texels per side
-        // Pre-encoded for Unity's linear map texture: stored (157,167,177) is displayed as the
-        // cool slate casing (86,99,112): lighter than before, still clear against both the dark
-        // land base and the pale road fills.
-        public static readonly Color32 RoadCasingColor = new Color32(157, 167, 177, 255);
+        // Pre-encoded for Unity's linear map texture: stored (98,115,127) is displayed as the
+        // deep ink-blue casing #1F2C36 (31,44,54): reads as a quiet dark seam that still separates
+        // close parallel roads without the dusty blue halo of a mid-light slate.
+        public static readonly Color32 RoadCasingColor = new Color32(98, 115, 127, 255);
 
         private static bool HasStub(Vector2 boundary, Vector2 node)
         {
