@@ -225,8 +225,9 @@ namespace CityHorizon
 
                 // Update-phase write (execution order +20000 -> after ToolController.Update, before
                 // any LateUpdate): while one of our panels is open the base-game camera must not
-                // react to the mouse wheel. Written here (not only in DriveLate) so the guard does
-                // not depend on CameraController's LateUpdate execution order.
+                // react to the mouse wheel, WASD/keyboard controls or middle-drag. Written here
+                // (not only in DriveLate) so the guard does not depend on CameraController's
+                // LateUpdate execution order.
                 try
                 {
                     UIPanelGuard.SuppressWorldInput(ready && PanelOpen);
@@ -533,7 +534,7 @@ namespace CityHorizon
             try
             {
                 // Runs after every Update but before CameraController.LateUpdate: while one of
-                // our panels is open the base-game camera must not react to the mouse wheel.
+                // our panels is open the base-game camera must not react to the wheel or keys.
                 UIPanelGuard.SuppressWorldInput(m_ui.GarageOpen || m_ui.SettingsOpen || m_ui.MapOpen);
                 float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f);
 

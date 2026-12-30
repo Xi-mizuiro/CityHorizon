@@ -6,8 +6,8 @@ using UnityEngine;
 namespace CityHorizon
 {
     /// <summary>
-    /// Keeps the base-game camera from reacting to the mouse wheel while one of our IMGUI
-    /// panels (garage / settings) is open. CameraController.HandleScrollWheelEvent reads
+    /// Keeps the base-game camera from reacting to world controls while one of our IMGUI
+    /// panels (garage / settings / map) is open. CameraController.HandleScrollWheelEvent reads
     /// Input.GetAxis("Mouse ScrollWheel") directly, so IMGUI's Event.Use() does not stop it
     /// and the map/cockpit FOV kept zooming behind the panel.
     ///
@@ -22,12 +22,21 @@ namespace CityHorizon
     /// writing; the next ToolController.Update restores the real value. The cursor is already
     /// unlocked while a panel is open, so marking the frame as "inside UI" is also the
     /// semantically correct state.
+    ///
+    /// CameraController.UpdateTargetPosition also calls HandleKeyEvents (WASD pan, rotation
+    /// and keyboard zoom) unless ToolController.HasInputFocus is true. That flag is likewise
+    /// refreshed from UIView.HasInputFocus() in ToolController.Update, so we override its
+    /// backing field after Update for the same panel lifetime; otherwise WASD both pans the
+    /// navigation map and moves the game camera behind it.
     /// </summary>
     public static class UIPanelGuard
     {
         private static FieldInfo s_insideUiField;
         private static bool s_reflectionFailed;
         private static bool s_errorLogged;
+
+        private static FieldInfo s_hasInputFocusField;
+        private static bool s_focusReflectionFailed;
 
         // The base game binds camera rotation to the middle mouse button and polls it in
         // CameraController.HandleMouseEvents, which ignores IsInsideUI and IMGUI event consumption.
@@ -43,7 +52,47 @@ namespace CityHorizon
         public static void SuppressWorldInput(bool panelOpen)
         {
             SuppressWorldScroll(panelOpen);
+            SuppressWorldKeyboard(panelOpen);
             SuppressWorldMouseRotate(panelOpen);
+        }
+
+        /// <summary>
+        /// CameraController polls WASD / keyboard rotation / keyboard zoom in HandleKeyEvents
+        /// whenever ToolController.HasInputFocus is false. ToolController resets that backing
+        /// field from UIView.HasInputFocus() every Update, so override it after Update while a
+        /// panel owns the keyboard; simply stopping the writes restores normal control.
+        /// </summary>
+        public static void SuppressWorldKeyboard(bool panelOpen)
+        {
+            if (!panelOpen || s_focusReflectionFailed) return;
+            try
+            {
+                ToolManager tm = Singleton<ToolManager>.instance;
+                if (tm == null) { WarnOnce("ToolManager.instance is null"); return; }
+                ToolController tc = tm.m_properties;
+                if (tc == null) { WarnOnce("ToolManager.m_properties is null"); return; }
+                if (s_hasInputFocusField == null)
+                {
+                    s_hasInputFocusField = typeof(ToolController).GetField("m_hasInputFocus", BindingFlags.Instance | BindingFlags.NonPublic);
+                    if (s_hasInputFocusField == null)
+                    {
+                        s_focusReflectionFailed = true;
+                        CHLog.Warn("UIPanelGuard: ToolController.m_hasInputFocus not found; WASD can move the world camera under panels");
+                        return;
+                    }
+                }
+                if (s_hasInputFocusField.FieldType != typeof(bool))
+                {
+                    s_focusReflectionFailed = true;
+                    CHLog.Warn("UIPanelGuard: m_hasInputFocus has unexpected type " + s_hasInputFocusField.FieldType);
+                    return;
+                }
+                s_hasInputFocusField.SetValue(tc, true);
+            }
+            catch (Exception e)
+            {
+                WarnOnce("SuppressWorldKeyboard failed: " + e);
+            }
         }
 
         public static void SuppressWorldScroll(bool panelOpen)

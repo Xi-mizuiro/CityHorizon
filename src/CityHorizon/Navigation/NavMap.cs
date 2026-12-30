@@ -25,6 +25,7 @@ namespace CityHorizon
         public ushort StartNode, EndNode;
         public Vector2[] Pts;      // oriented start node -> end node, world XZ
         public Vector3[] Pts3;     // centreline in 3D (x, road height, z), aligned with Pts
+        public float[] PtsRel;     // road deck height above the terrain below it (m), aligned with Pts
         public Vector3[][] LanesF; // all forward car lanes, ordered rightmost -> leftmost; each aligned with Pts (start -> end)
         public Vector3[][] LanesB; // all backward car lanes, ordered rightmost -> leftmost for backward travel; each in travel order (end -> start)
         public float[] Cum;        // cumulative polyline length per point
@@ -42,7 +43,7 @@ namespace CityHorizon
         public int ArcB = -1;      // arc index travelling EndNode -> StartNode
     }
 
-    /// <summary>Map draw category. The numeric order is also the junction patch order (ground fills last).</summary>
+    /// <summary>Map draw category; Tunnel is always painted first, then Ground, then Elevated.</summary>
     public enum NavRoadClass : byte
     {
         Tunnel = 0,
@@ -55,7 +56,8 @@ namespace CityHorizon
         EdgeCasing = 0,
         EdgeFill = 1,
         PatchStub = 2,
-        PatchFirst = 3
+        PatchFirst = 3,
+        JoinFill = 4    // fill-only seam cover between two height-band pieces of one edge
     }
 
     public struct NavRoadDrawStep
@@ -63,15 +65,17 @@ namespace CityHorizon
         public NavRoadDrawKind Kind;
         public int Edge;
         public bool AtStart; // patch arm orientation: true = StartNode end, false = EndNode end
+        public int P0, P1;   // inclusive sample range within Edge.Pts; full edge is 0 .. Length-1
     }
 
     /// <summary>
-    /// Ordered road draw list shared by the baked map and the vector overlay. Continuous
-    /// same-class/same-tier road runs are merged across degree-2 nodes and drawn as one unit
-    /// (all casings, then all fills), so internal joints never need junction patches. Separate
-    /// roads are drawn tunnel -> ground -> raised, minor -> major, raised low -> high; only real
-    /// multi-arm junctions receive fill-only patches once all their cased arms are drawn. This
-    /// keeps true junctions seamless while nearby unrelated roads retain their separating casing.
+    /// Ordered painter's-algorithm draw list shared by the baked map and the vector overlay.
+    /// There is deliberately no per-pixel height buffer: every chain is painted as a complete
+    /// shape (all casings, then all fills), so strokes are never clipped mid-road. Raised roads
+    /// are first cut into height-band pieces whose own vertical span is bounded, merged again
+    /// across degree-2 nodes when they fit one band, and painted low -> high; a steep ramp is
+    /// therefore ordered correctly at every crossing along it. Fill-only patches close real
+    /// junctions and the hidden joints between consecutive height-band pieces.
     /// </summary>
     public sealed class NavRoadRenderPlan
     {
@@ -90,6 +94,12 @@ namespace CityHorizon
         // Average height above terrain above which a segment belongs to the raised-road pass.
         // Low embankments and gentle ground transitions stay in the ground group.
         public const float ElevatedThreshold = 1.5f;
+
+        // Maximum vertical span (metres) of one raised-road drawable chain. Crossing raised roads
+        // that clear each other by more than this are guaranteed to be painted in the right order
+        // from their chain average height, while flat elevated carriageways still merge into one
+        // seamless chain. Sloped ramps are cut into bands of at most this height.
+        public const float ElevatedBandSpan = 1.0f;
 
         public static int TierRank(int tier)
         {
@@ -427,6 +437,23 @@ namespace CityHorizon
                     // endpoints to StartPos/EndPos instead.
                     edge.Pts = pts;
                     edge.Pts3 = pts3;
+                    // Height used for map layering must be clearance above the local terrain, not
+                    // absolute world Y: terrain varies by hundreds of metres across a city, so a
+                    // long highway chain's average absolute Y says nothing about the deck height
+                    // where it is actually crossed by another road.
+                    float[] rel = new float[pts.Length];
+                    float relSum = 0f;
+                    for (int i = 0; i < pts.Length; i++)
+                    {
+                        float ground = GameBridge.SampleTerrainY(pts[i].x, pts[i].y, pts3[i].y);
+                        float r = pts3[i].y - ground;
+                        if (float.IsNaN(r) || float.IsInfinity(r)) r = 0f;
+                        rel[i] = r;
+                        relSum += r;
+                    }
+                    float sampledRel = pts.Length > 0 ? relSum / pts.Length : avgRel;
+                    if (sampledRel > avgRel) avgRel = sampledRel;
+                    edge.PtsRel = rel;
                     edge.LanesF = lanesF;
                     edge.LanesB = lanesB;
                     if (startUnder || endUnder)
@@ -495,6 +522,32 @@ namespace CityHorizon
                 public bool AtStart;
             }
 
+            private struct FragRef
+            {
+                public int Edge;
+                public int P0, P1;          // inclusive sample range in Edge.Pts
+                public NavRoadClass MapClass;
+                public int Tier;
+                public float MinY, MaxY, AvgY, Length;
+            }
+
+            private struct JoinRef
+            {
+                public int Edge;
+                public int Point;
+                public int FragA, FragB;
+            }
+
+            private sealed class DrawChain
+            {
+                public readonly List<int> Frags = new List<int>(4);
+                public NavRoadClass MapClass;
+                public int Tier;
+                public float AvgY;
+                public int KeyEdge;
+                public int KeyPoint;
+            }
+
             private static void AddArm(Dictionary<ushort, List<ArmRef>> map, ushort node, int edge, bool atStart)
             {
                 if (node == 0) return;
@@ -520,21 +573,53 @@ namespace CityHorizon
                 }
             }
 
-            private sealed class DrawChain
-            {
-                public readonly List<int> Edges = new List<int>(4);
-                public NavRoadClass MapClass;
-                public int Tier;
-                public float Height;
-                public int Key;
-            }
-
             private static void AddChainLink(int[] linkA, int[] linkB, int a, int b)
             {
                 if (linkA[a] < 0) linkA[a] = b;
                 else if (linkB[a] < 0) linkB[a] = b;
                 if (linkA[b] < 0) linkA[b] = a;
                 else if (linkB[b] < 0) linkB[b] = a;
+            }
+
+            private static float EdgeRelY(NavEdge e, int i)
+            {
+                float[] r = e.PtsRel;
+                if (r == null || r.Length == 0) return e.MapHeight;
+                if (i < 0) i = 0; else if (i >= r.Length) i = r.Length - 1;
+                return r[i];
+            }
+
+            private static int AddFragment(List<FragRef> frags, NavEdge e, int edgeIndex, int p0, int p1)
+            {
+                FragRef f = new FragRef();
+                f.Edge = edgeIndex;
+                f.P0 = p0;
+                f.P1 = p1;
+                f.MapClass = e.MapClass;
+                f.Tier = e.Tier;
+                float y0 = EdgeRelY(e, p0);
+                f.MinY = y0;
+                f.MaxY = y0;
+                float len = 0f, weightedY = 0f;
+                Vector2 prev = e.Pts[p0];
+                float prevY = y0;
+                for (int k = p0 + 1; k <= p1; k++)
+                {
+                    Vector2 cur = e.Pts[k];
+                    float y = EdgeRelY(e, k);
+                    float dx = cur.x - prev.x, dy = cur.y - prev.y;
+                    float sl = Mathf.Sqrt(dx * dx + dy * dy);
+                    len += sl;
+                    weightedY += (prevY + y) * 0.5f * sl;
+                    if (y < f.MinY) f.MinY = y;
+                    if (y > f.MaxY) f.MaxY = y;
+                    prev = cur;
+                    prevY = y;
+                }
+                f.Length = len;
+                f.AvgY = len > 0.0001f ? weightedY / len : (f.MinY + f.MaxY) * 0.5f;
+                frags.Add(f);
+                return frags.Count - 1;
             }
 
             private static int ComparePatchArms(ArmRef a, ArmRef b, NavEdge[] edges)
@@ -576,7 +661,9 @@ namespace CityHorizon
                     int last = e.Pts.Length - 1;
                     Vector2 node = arm.AtStart ? e.StartPos : e.EndPos;
                     Vector2 boundary = arm.AtStart ? e.Pts[0] : e.Pts[last];
-                    NavRoadDrawStep s;
+                    NavRoadDrawStep s = default(NavRoadDrawStep);
+                    s.P0 = 0;
+                    s.P1 = 0;
                     if ((node - boundary).sqrMagnitude >= 0.04f)
                     {
                         s.Kind = NavRoadDrawKind.PatchStub;
@@ -589,6 +676,196 @@ namespace CityHorizon
                     s.AtStart = arm.AtStart;
                     steps.Add(s);
                 }
+            }
+
+            private static List<int> OrderChainFragments(List<int> comp, int[] linkA, int[] linkB)
+            {
+                int start = comp[0];
+                for (int i = 0; i < comp.Count; i++)
+                {
+                    int f = comp[i];
+                    int deg = (linkA[f] >= 0 ? 1 : 0) + (linkB[f] >= 0 ? 1 : 0);
+                    if (deg <= 1) { start = f; break; }
+                }
+                List<int> ordered = new List<int>(comp.Count);
+                HashSet<int> seen = new HashSet<int>();
+                int prev = -1, cur = start;
+                while (cur >= 0 && seen.Add(cur))
+                {
+                    ordered.Add(cur);
+                    int next = -1;
+                    int a = linkA[cur], b = linkB[cur];
+                    if (a >= 0 && a != prev) next = a;
+                    else if (b >= 0 && b != prev) next = b;
+                    prev = cur;
+                    cur = next;
+                }
+                if (ordered.Count < comp.Count)
+                {
+                    for (int i = 0; i < comp.Count; i++)
+                    {
+                        if (seen.Add(comp[i])) ordered.Add(comp[i]);
+                    }
+                }
+                return ordered;
+            }
+
+            private static void AppendSplitChains(List<DrawChain> chains, List<int> ordered,
+                List<FragRef> frags, NavEdge[] edges)
+            {
+                int n = ordered.Count;
+                if (n == 0) return;
+                FragRef seed = frags[ordered[0]];
+                int tier = Mathf.Clamp(seed.Tier, 0, NavTextureBuilder.TierWidth.Length - 1);
+                // TierWidth is expressed in map texels, not metres: baked road radius in world
+                // space is half the width times the world size of one map texel.
+                float texelWorld = WorldSize / (float)MapTexSize;
+                float roadR = NavTextureBuilder.TierWidth[tier] * 0.5f * texelWorld;
+                // Two non-adjacent parts of the same continuous chain only lose their casing when
+                // their fills actually overlap. Keep such parts in separate draw passes so the
+                // later pass paints its casing ring on top, exactly like two separate roads.
+                float conflictDist = roadR * 2f + 0.15f;
+                float arcSkip = roadR * 2f + 4f;
+                bool elevated = seed.MapClass == NavRoadClass.Elevated;
+
+                float[] startArc = new float[n];
+                float[] endArc = new float[n];
+                float[] bx0 = new float[n];
+                float[] bx1 = new float[n];
+                float[] by0 = new float[n];
+                float[] by1 = new float[n];
+                float acc = 0f;
+                for (int i = 0; i < n; i++)
+                {
+                    FragRef f = frags[ordered[i]];
+                    startArc[i] = acc;
+                    acc += Mathf.Max(0.01f, f.Length);
+                    endArc[i] = acc;
+                    NavEdge e = edges[f.Edge];
+                    Vector2 p0 = e.Pts[f.P0];
+                    float minX = p0.x, maxX = p0.x, minY = p0.y, maxY = p0.y;
+                    for (int k = f.P0 + 1; k <= f.P1; k++)
+                    {
+                        Vector2 p = e.Pts[k];
+                        if (p.x < minX) minX = p.x;
+                        if (p.x > maxX) maxX = p.x;
+                        if (p.y < minY) minY = p.y;
+                        if (p.y > maxY) maxY = p.y;
+                    }
+                    bx0[i] = minX; bx1[i] = maxX; by0[i] = minY; by1[i] = maxY;
+                }
+
+                int groupStart = 0;
+                float gMinY = frags[ordered[0]].MinY;
+                float gMaxY = frags[ordered[0]].MaxY;
+                for (int j = 1; j < n; j++)
+                {
+                    FragRef fj = frags[ordered[j]];
+                    bool cut = false;
+                    if (elevated && (Mathf.Max(gMaxY, fj.MaxY) - Mathf.Min(gMinY, fj.MinY) > NavRoadRules.ElevatedBandSpan))
+                    {
+                        cut = true;
+                    }
+                    if (!cut)
+                    {
+                        for (int k = groupStart; k < j; k++)
+                        {
+                            if (startArc[j] - endArc[k] <= arcSkip) continue;
+                            if (bx1[k] + conflictDist < bx0[j] || bx1[j] + conflictDist < bx0[k] ||
+                                by1[k] + conflictDist < by0[j] || by1[j] + conflictDist < by0[k]) continue;
+                            FragRef fk = frags[ordered[k]];
+                            if (FragmentsWithin(edges[fk.Edge], fk.P0, fk.P1,
+                                    edges[fj.Edge], fj.P0, fj.P1, conflictDist))
+                            {
+                                cut = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (cut && j > groupStart)
+                    {
+                        AppendChainGroup(chains, ordered, groupStart, j, frags);
+                        groupStart = j;
+                        gMinY = fj.MinY;
+                        gMaxY = fj.MaxY;
+                        continue;
+                    }
+                    if (fj.MinY < gMinY) gMinY = fj.MinY;
+                    if (fj.MaxY > gMaxY) gMaxY = fj.MaxY;
+                }
+                AppendChainGroup(chains, ordered, groupStart, n, frags);
+            }
+
+            private static void AppendChainGroup(List<DrawChain> chains, List<int> ordered,
+                int from, int toExclusive, List<FragRef> frags)
+            {
+                if (toExclusive <= from) return;
+                FragRef seed = frags[ordered[from]];
+                DrawChain chain = new DrawChain();
+                chain.MapClass = seed.MapClass;
+                chain.Tier = seed.Tier;
+                chain.KeyEdge = seed.Edge;
+                chain.KeyPoint = seed.P0;
+                float sumLen = 0f, sumY = 0f;
+                for (int i = from; i < toExclusive; i++)
+                {
+                    FragRef f = frags[ordered[i]];
+                    if (f.Edge < chain.KeyEdge || (f.Edge == chain.KeyEdge && f.P0 < chain.KeyPoint))
+                    {
+                        chain.KeyEdge = f.Edge;
+                        chain.KeyPoint = f.P0;
+                    }
+                    chain.Frags.Add(ordered[i]);
+                    float len = Mathf.Max(0.01f, f.Length);
+                    sumLen += len;
+                    sumY += f.AvgY * len;
+                }
+                chain.AvgY = sumLen > 0f ? sumY / sumLen : seed.AvgY;
+                chains.Add(chain);
+            }
+
+            private static float PointSegDistSq(Vector2 p, Vector2 a, Vector2 b)
+            {
+                float vx = b.x - a.x, vy = b.y - a.y;
+                float l2 = vx * vx + vy * vy;
+                float t = l2 > 1e-8f ? ((p.x - a.x) * vx + (p.y - a.y) * vy) / l2 : 0f;
+                if (t < 0f) t = 0f; else if (t > 1f) t = 1f;
+                float qx = a.x + vx * t - p.x;
+                float qy = a.y + vy * t - p.y;
+                return qx * qx + qy * qy;
+            }
+
+            private static float Cross2(Vector2 a, Vector2 b, Vector2 c)
+            {
+                return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            }
+
+            private static bool SegmentsWithin(Vector2 a, Vector2 b, Vector2 c, Vector2 d, float limitSq)
+            {
+                float c1 = Cross2(a, b, c), c2 = Cross2(a, b, d);
+                float c3 = Cross2(c, d, a), c4 = Cross2(c, d, b);
+                if (((c1 > 0f && c2 < 0f) || (c1 < 0f && c2 > 0f)) &&
+                    ((c3 > 0f && c4 < 0f) || (c3 < 0f && c4 > 0f)))
+                    return true;
+                if (PointSegDistSq(a, c, d) <= limitSq) return true;
+                if (PointSegDistSq(b, c, d) <= limitSq) return true;
+                if (PointSegDistSq(c, a, b) <= limitSq) return true;
+                if (PointSegDistSq(d, a, b) <= limitSq) return true;
+                return false;
+            }
+
+            private static bool FragmentsWithin(NavEdge ea, int a0, int a1, NavEdge eb, int b0, int b1, float limit)
+            {
+                float lim2 = limit * limit;
+                for (int i = a0; i < a1; i++)
+                {
+                    Vector2 a = ea.Pts[i], b = ea.Pts[i + 1];
+                    for (int j = b0; j < b1; j++)
+                    {
+                        if (SegmentsWithin(a, b, eb.Pts[j], eb.Pts[j + 1], lim2)) return true;
+                    }
+                }
+                return false;
             }
 
             private static NavRoadRenderPlan BuildRoadRenderPlan(NavEdge[] edges)
@@ -605,55 +882,115 @@ namespace CityHorizon
                     AddArm(adjacency, e.EndNode, i, false);
                 }
 
-                // Chain continuous same-class/same-tier road runs across degree-2 nodes first.
-                // Drawing a whole run's casings then its fills removes every internal seam
-                // without needing junction fills there, so a nearby road's separating casing
-                // never gets erased along the middle of a continuous road.
-                int[] linkA = new int[edges.Length];
-                int[] linkB = new int[edges.Length];
-                for (int i = 0; i < edges.Length; i++) linkA[i] = linkB[i] = -1;
-                foreach (KeyValuePair<ushort, List<ArmRef>> pair in adjacency)
+                // ---- cut raised roads into height-band fragments -------------------------------
+                // Flat/fixed-elevation segments stay whole; only a steep ramp whose own vertical
+                // span exceeds one band is split. Every fragment carries its actual average deck
+                // height, so painter order follows the real crossing height all along a ramp.
+                List<FragRef> frags = new List<FragRef>(edges.Length + 32);
+                List<JoinRef> joinRefs = new List<JoinRef>();
+                int[] fragFirst = new int[edges.Length];
+                int[] fragLast = new int[edges.Length];
+                for (int i = 0; i < edges.Length; i++) fragFirst[i] = fragLast[i] = -1;
+                for (int ei = 0; ei < edges.Length; ei++)
                 {
-                    List<ArmRef> arms = pair.Value;
+                    NavEdge e = edges[ei];
+                    if (e == null || e.Pts == null || e.Pts.Length < 2) continue;
+                    int last = e.Pts.Length - 1;
+                    if (e.MapClass != NavRoadClass.Elevated || last < 2)
+                    {
+                        int fi = AddFragment(frags, e, ei, 0, last);
+                        fragFirst[ei] = fragLast[ei] = fi;
+                        continue;
+                    }
+                    int s = 0;
+                    float curMin = EdgeRelY(e, 0), curMax = curMin;
+                    int prevFrag = -1;
+                    for (int k = 1; k <= last; k++)
+                    {
+                        float y = EdgeRelY(e, k);
+                        float nmn = Mathf.Min(curMin, y), nmx = Mathf.Max(curMax, y);
+                        if (nmx - nmn > NavRoadRules.ElevatedBandSpan && k - 1 > s)
+                        {
+                            int fi = AddFragment(frags, e, ei, s, k - 1);
+                            if (fragFirst[ei] < 0) fragFirst[ei] = fi;
+                            if (prevFrag >= 0)
+                            {
+                                JoinRef jr = new JoinRef();
+                                jr.Edge = ei; jr.Point = s; jr.FragA = prevFrag; jr.FragB = fi;
+                                joinRefs.Add(jr);
+                            }
+                            prevFrag = fi;
+                            s = k - 1;
+                            curMin = curMax = EdgeRelY(e, s);
+                            nmn = Mathf.Min(curMin, y);
+                            nmx = Mathf.Max(curMax, y);
+                        }
+                        curMin = nmn;
+                        curMax = nmx;
+                    }
+                    int lastFi = AddFragment(frags, e, ei, s, last);
+                    if (fragFirst[ei] < 0) fragFirst[ei] = lastFi;
+                    if (prevFrag >= 0)
+                    {
+                        JoinRef jr = new JoinRef();
+                        jr.Edge = ei; jr.Point = s; jr.FragA = prevFrag; jr.FragB = lastFi;
+                        joinRefs.Add(jr);
+                    }
+                    fragLast[ei] = lastFi;
+                }
+
+                // Link height-band fragments across degree-2 nodes only when the combined chain
+                // stays inside one band. Same-class/tier roads broken into separate bands stay
+                // separate chains and get a fill-only seam patch at that node instead.
+                Dictionary<ushort, List<int>> nodeFrags =
+                    new Dictionary<ushort, List<int>>(Mathf.Max(64, edges.Length));
+                for (int fi = 0; fi < frags.Count; fi++)
+                {
+                    FragRef f = frags[fi];
+                    NavEdge e = edges[f.Edge];
+                    int last = e.Pts.Length - 1;
+                    if (f.P0 == 0 && e.StartNode != 0) AddFragArm(nodeFrags, e.StartNode, fi);
+                    if (f.P1 == last && e.EndNode != 0) AddFragArm(nodeFrags, e.EndNode, fi);
+                }
+                int[] linkA = new int[frags.Count];
+                int[] linkB = new int[frags.Count];
+                for (int i = 0; i < frags.Count; i++) linkA[i] = linkB[i] = -1;
+                foreach (KeyValuePair<ushort, List<int>> pair in nodeFrags)
+                {
+                    List<int> arms = pair.Value;
                     if (arms.Count != 2) continue;
-                    int ea = arms[0].Edge, eb = arms[1].Edge;
-                    if (ea == eb) continue; // self-loop
-                    NavEdge a = edges[ea], b = edges[eb];
+                    int fa = arms[0], fb = arms[1];
+                    if (fa == fb) continue;
+                    FragRef a = frags[fa], b = frags[fb];
+                    if (a.Edge == b.Edge) continue; // self-loop
                     if (a.Tier >= 3 || b.Tier >= 3) continue;
                     if (a.MapClass != b.MapClass || a.Tier != b.Tier) continue;
-                    AddChainLink(linkA, linkB, ea, eb);
+                    if (a.MapClass == NavRoadClass.Elevated)
+                    {
+                        float span = Mathf.Max(a.MaxY, b.MaxY) - Mathf.Min(a.MinY, b.MinY);
+                        if (span > NavRoadRules.ElevatedBandSpan) continue;
+                    }
+                    AddChainLink(linkA, linkB, fa, fb);
                 }
 
                 List<DrawChain> chains = new List<DrawChain>();
-                bool[] visited = new bool[edges.Length];
+                bool[] visited = new bool[frags.Count];
                 List<int> pending = new List<int>(64);
-                for (int i = 0; i < edges.Length; i++)
+                for (int i = 0; i < frags.Count; i++)
                 {
-                    NavEdge seed = edges[i];
-                    if (visited[i] || seed == null || seed.Pts == null || seed.Pts.Length < 2) continue;
-                    DrawChain chain = new DrawChain();
-                    chain.MapClass = seed.MapClass;
-                    chain.Tier = seed.Tier;
-                    chain.Key = i;
+                    if (visited[i]) continue;
                     pending.Clear();
                     pending.Add(i);
                     visited[i] = true;
-                    float sumLen = 0f, sumH = 0f;
                     for (int q = 0; q < pending.Count; q++)
                     {
-                        int ei = pending[q];
-                        NavEdge e = edges[ei];
-                        if (ei < chain.Key) chain.Key = ei;
-                        chain.Edges.Add(ei);
-                        float len = Mathf.Max(1f, e.Length);
-                        sumLen += len;
-                        sumH += e.MapHeight * len;
-                        int la = linkA[ei], lb = linkB[ei];
+                        int fi = pending[q];
+                        int la = linkA[fi], lb = linkB[fi];
                         if (la >= 0 && !visited[la]) { visited[la] = true; pending.Add(la); }
                         if (lb >= 0 && !visited[lb]) { visited[lb] = true; pending.Add(lb); }
                     }
-                    chain.Height = sumLen > 0f ? sumH / sumLen : seed.MapHeight;
-                    chains.Add(chain);
+                    List<int> ordered = OrderChainFragments(pending, linkA, linkB);
+                    AppendSplitChains(chains, ordered, frags, edges);
                 }
                 int chainCount = chains.Count;
                 List<int> baseOrder = new List<int>(chainCount);
@@ -663,27 +1000,36 @@ namespace CityHorizon
                     DrawChain a = chains[ia], b = chains[ib];
                     int cmp = DrawGroup(a.MapClass).CompareTo(DrawGroup(b.MapClass));
                     if (cmp != 0) return cmp;
-                    if (a.MapClass == NavRoadClass.Elevated || a.MapClass == NavRoadClass.Tunnel)
+                    if (a.MapClass == NavRoadClass.Elevated)
                     {
-                        cmp = a.Height.CompareTo(b.Height);
+                        cmp = a.AvgY.CompareTo(b.AvgY);
                         if (cmp != 0) return cmp;
                     }
                     cmp = NavRoadRules.TierRank(a.Tier).CompareTo(NavRoadRules.TierRank(b.Tier));
                     if (cmp != 0) return cmp;
-                    return a.Key.CompareTo(b.Key);
+                    cmp = a.KeyEdge.CompareTo(b.KeyEdge);
+                    if (cmp != 0) return cmp;
+                    return a.KeyPoint.CompareTo(b.KeyPoint);
                 });
 
-                // A chain is one continuous casing+fill pass; the rasterisers resolve real
-                // over/under crossings per pixel from the road deck height, so no global
-                // chain order can ever be trapped by weaving interchanges.
-                int[] chainPos = new int[edges.Length];
+                int[] chainPos = new int[frags.Count];
                 for (int i = 0; i < chainPos.Length; i++) chainPos[i] = -1;
                 for (int p = 0; p < baseOrder.Count; p++)
-                    for (int i = 0; i < chains[baseOrder[p]].Edges.Count; i++)
-                        chainPos[chains[baseOrder[p]].Edges[i]] = p;
+                    for (int i = 0; i < chains[baseOrder[p]].Frags.Count; i++)
+                        chainPos[chains[baseOrder[p]].Frags[i]] = p;
 
-                // Junction patches only at real junctions. Degree-2 nodes absorbed into a
-                // chain are already seamless from the chain's casing pass + fill pass.
+                List<JoinRef>[] joinAt = new List<JoinRef>[chainCount];
+                for (int i = 0; i < joinRefs.Count; i++)
+                {
+                    JoinRef jr = joinRefs[i];
+                    int p = Mathf.Max(chainPos[jr.FragA], chainPos[jr.FragB]);
+                    if (p < 0) continue;
+                    if (joinAt[p] == null) joinAt[p] = new List<JoinRef>(2);
+                    joinAt[p].Add(jr);
+                }
+
+                // Junction patches at real junctions and at degree-2 nodes whose fragments were
+                // split into different chains (height band or self-approach split).
                 List<ushort>[] triggerAt = new List<ushort>[chainCount];
                 foreach (KeyValuePair<ushort, List<ArmRef>> pair in adjacency)
                 {
@@ -692,26 +1038,26 @@ namespace CityHorizon
                     int cased = 0;
                     int maxPos = -1;
                     int firstEdge = -1;
-                    bool sameEdgeShape = true;
+                    int firstFrag = -1;
+                    bool sameChain = true;
                     for (int i = 0; i < arms.Count; i++)
                     {
                         int ei = arms[i].Edge;
                         NavEdge e = edges[ei];
                         if (e.Tier >= 3) continue; // paths have no casing and are never patched
                         cased++;
-                        if (firstEdge < 0) firstEdge = ei;
-                        else if (chainPos[ei] != chainPos[firstEdge]) sameEdgeShape = false;
-                        int p = chainPos[ei];
+                        int fi = arms[i].AtStart ? fragFirst[ei] : fragLast[ei];
+                        if (firstEdge < 0) { firstEdge = ei; firstFrag = fi; }
+                        else if (chainPos[fi] != chainPos[firstFrag]) sameChain = false;
+                        int p = chainPos[fi];
                         if (p > maxPos) maxPos = p;
                     }
-                    // Internal node of one merged chain (exactly two same-tier arms in the
-                    // same chain): no junction fill, it would only erase a neighbour's casing.
                     bool absorbed = arms.Count == 2 && cased == 2 && firstEdge >= 0
                                     && arms[0].Edge != arms[1].Edge
                                     && edges[arms[0].Edge].Tier < 3 && edges[arms[1].Edge].Tier < 3
                                     && edges[arms[0].Edge].MapClass == edges[arms[1].Edge].MapClass
                                     && edges[arms[0].Edge].Tier == edges[arms[1].Edge].Tier
-                                    && sameEdgeShape;
+                                    && sameChain;
                     if (absorbed || cased < 2 || maxPos < 0) continue;
                     if (triggerAt[maxPos] == null) triggerAt[maxPos] = new List<ushort>(2);
                     triggerAt[maxPos].Add(pair.Key);
@@ -723,22 +1069,40 @@ namespace CityHorizon
                     DrawChain chain = chains[baseOrder[p]];
                     if (chain.Tier < 3)
                     {
-                        for (int i = 0; i < chain.Edges.Count; i++)
+                        for (int i = 0; i < chain.Frags.Count; i++)
                         {
-                            NavRoadDrawStep c;
+                            FragRef f = frags[chain.Frags[i]];
+                            NavRoadDrawStep c = default(NavRoadDrawStep);
                             c.Kind = NavRoadDrawKind.EdgeCasing;
-                            c.Edge = chain.Edges[i];
-                            c.AtStart = false;
+                            c.Edge = f.Edge;
+                            c.P0 = f.P0;
+                            c.P1 = f.P1;
                             steps.Add(c);
                         }
                     }
-                    for (int i = 0; i < chain.Edges.Count; i++)
+                    for (int i = 0; i < chain.Frags.Count; i++)
                     {
-                        NavRoadDrawStep f;
-                        f.Kind = NavRoadDrawKind.EdgeFill;
-                        f.Edge = chain.Edges[i];
-                        f.AtStart = false;
-                        steps.Add(f);
+                        FragRef f = frags[chain.Frags[i]];
+                        NavRoadDrawStep s = default(NavRoadDrawStep);
+                        s.Kind = NavRoadDrawKind.EdgeFill;
+                        s.Edge = f.Edge;
+                        s.P0 = f.P0;
+                        s.P1 = f.P1;
+                        steps.Add(s);
+                    }
+
+                    List<JoinRef> joins = joinAt[p];
+                    if (joins != null)
+                    {
+                        for (int i = 0; i < joins.Count; i++)
+                        {
+                            JoinRef jr = joins[i];
+                            NavRoadDrawStep js = default(NavRoadDrawStep);
+                            js.Kind = NavRoadDrawKind.JoinFill;
+                            js.Edge = jr.Edge;
+                            js.P0 = jr.Point;
+                            steps.Add(js);
+                        }
                     }
 
                     List<ushort> nodes = triggerAt[p];
@@ -748,6 +1112,17 @@ namespace CityHorizon
                         AddPatchSteps(steps, adjacency[nodes[i]], edges);
                 }
                 return new NavRoadRenderPlan(steps.ToArray());
+            }
+
+            private static void AddFragArm(Dictionary<ushort, List<int>> map, ushort node, int frag)
+            {
+                List<int> list;
+                if (!map.TryGetValue(node, out list))
+                {
+                    list = new List<int>(4);
+                    map[node] = list;
+                }
+                list.Add(frag);
             }
         }
 

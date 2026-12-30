@@ -46,10 +46,6 @@ namespace CityHorizon
         private NavRoadRenderPlan m_roadPlan;
         private int m_roadStep;
         private int m_roadSub;
-        // Per-texel top road deck height (world y + DepthBias; 0 = no road yet). Lets the
-        // highest deck win at genuine over/under crossings regardless of draw order.
-        private float[] m_roadDepth;
-        private const float DepthBias = 4096f;
 
         public Texture2D Texture { get; private set; }
         public bool IsDone { get { return m_stage == Stage.Done; } }
@@ -64,7 +60,6 @@ namespace CityHorizon
             // reads them writes them completely first (Base overwrites every pixel), so a
             // rebuild allocates nothing and never churns the large-object heap.
             if (m_px == null || m_px.Length != Size * Size) m_px = new Color32[Size * Size];
-            if (m_roadDepth == null || m_roadDepth.Length != Size * Size) m_roadDepth = new float[Size * Size];
             if (m_gSurf == null || m_gSurf.Length != GN * GN)
             {
                 m_gSurf = new float[GN * GN];
@@ -364,7 +359,6 @@ namespace CityHorizon
             if (m_cursor >= Size)
             {
                 m_roadPlan = m_map != null && m_map.RoadPlan != null ? m_map.RoadPlan : NavRoadRenderPlan.Empty;
-                Array.Clear(m_roadDepth, 0, m_roadDepth.Length);
                 m_stage = Stage.RoadRender;
                 m_cursor = 0;
                 m_roadStep = 0;
@@ -374,7 +368,7 @@ namespace CityHorizon
 
         // ------------------------------------------------------------------ roads
         // Shared with ModUi's high-zoom vector road layer so both layers use identical widths/colours.
-        public static readonly float[] TierWidth = { 2.5f, 3.7f, 5.4f, 1.5f };
+        public static readonly float[] TierWidth = { 2.0f, 3.0f, 3.9f, 1.2f };
         public static readonly Color32[] TierColor =
         {
             new Color32(113, 133, 148, 255),   // local
@@ -384,7 +378,10 @@ namespace CityHorizon
         };
 
         public const float RoadCasingMargin = 0.65f; // thinner ring, map texels per side
-        public static readonly Color32 RoadCasingColor = new Color32(54, 64, 73, 255); // cool slate, readable on both land and road fills
+        // Pre-encoded for Unity's linear map texture: stored (157,167,177) is displayed as the
+        // cool slate casing (86,99,112): lighter than before, still clear against both the dark
+        // land base and the pale road fills.
+        public static readonly Color32 RoadCasingColor = new Color32(157, 167, 177, 255);
 
         private static bool HasStub(Vector2 boundary, Vector2 node)
         {
@@ -416,9 +413,17 @@ namespace CityHorizon
                 if (step.Kind == NavRoadDrawKind.EdgeCasing || step.Kind == NavRoadDrawKind.EdgeFill)
                 {
                     int n = e.Pts.Length;
-                    int segCount = n - 1;
-                    bool hasStartStub = HasStub(e.Pts[0], e.StartPos);
-                    bool hasEndStub = HasStub(e.Pts[n - 1], e.EndPos);
+                    int p0 = Mathf.Clamp(step.P0, 0, n - 1);
+                    int p1 = Mathf.Clamp(step.P1, 0, n - 1);
+                    if (p1 <= p0)
+                    {
+                        m_roadStep++;
+                        m_roadSub = 0;
+                        continue;
+                    }
+                    bool hasStartStub = p0 == 0 && HasStub(e.Pts[0], e.StartPos);
+                    bool hasEndStub = p1 == n - 1 && HasStub(e.Pts[p1], e.EndPos);
+                    int segCount = p1 - p0;
                     int total = segCount + (hasStartStub ? 1 : 0) + (hasEndStub ? 1 : 0);
                     if (m_roadSub >= total)
                     {
@@ -427,7 +432,7 @@ namespace CityHorizon
                         continue;
                     }
                     DrawEdgeCapsule(e, step.Kind == NavRoadDrawKind.EdgeCasing, m_roadSub,
-                                    segCount, hasStartStub, hasEndStub);
+                                    p0, p1, hasStartStub, hasEndStub);
                     m_roadSub++;
                     if (m_roadSub >= total)
                     {
@@ -453,38 +458,25 @@ namespace CityHorizon
             }
         }
 
-        private static float EdgeDeckY(NavEdge e, int i)
-        {
-            Vector3[] p3 = e.Pts3;
-            if (p3 == null || p3.Length == 0) return 0f;
-            if (i < 0) i = 0; else if (i >= p3.Length) i = p3.Length - 1;
-            return p3[i].y;
-        }
-
-        private void DrawEdgeCapsule(NavEdge e, bool casing, int sub, int segCount,
+        private void DrawEdgeCapsule(NavEdge e, bool casing, int sub, int p0, int p1,
                                      bool hasStartStub, bool hasEndStub)
         {
-            int last = e.Pts.Length - 1;
+            int segCount = p1 - p0;
             Vector2 a, b;
-            float za, zb;
             if (sub < segCount)
             {
-                a = e.Pts[sub];
-                b = e.Pts[sub + 1];
-                za = EdgeDeckY(e, sub);
-                zb = EdgeDeckY(e, sub + 1);
+                a = e.Pts[p0 + sub];
+                b = e.Pts[p0 + sub + 1];
             }
             else if (hasStartStub && sub == segCount)
             {
-                a = e.Pts[0];
+                a = e.Pts[p0];
                 b = e.StartPos;
-                za = zb = EdgeDeckY(e, 0);
             }
             else
             {
-                a = e.Pts[last];
+                a = e.Pts[p1];
                 b = e.EndPos;
-                za = zb = EdgeDeckY(e, last);
             }
             float ax = ((a.x + HALF) / TEXEL) - 0.5f;
             float ay = ((a.y + HALF) / TEXEL) - 0.5f;
@@ -494,13 +486,14 @@ namespace CityHorizon
             float baseW = TierWidth[tier];
             if (casing)
             {
-                DrawRoadCapsule(ax, ay, bx, by, baseW * 0.5f + NavTextureBuilder.RoadCasingMargin,
-                                NavTextureBuilder.RoadCasingColor, 0.92f, za, zb);
+                float rad = baseW * 0.5f + NavTextureBuilder.RoadCasingMargin;
+                DrawRoadCapsule(ax, ay, bx, by, rad, NavTextureBuilder.RoadCasingColor, 0.92f);
             }
             else
             {
                 Color32 col = TierColor[tier];
-                DrawRoadCapsule(ax, ay, bx, by, baseW * 0.5f, col, tier == 3 ? 0.82f : 1f, za, zb);
+                float alpha = tier == 3 ? 0.82f : 1f;
+                DrawRoadCapsule(ax, ay, bx, by, baseW * 0.5f, col, alpha);
             }
         }
 
@@ -508,23 +501,22 @@ namespace CityHorizon
         {
             if (e.Tier >= 3) return;
             int tier = Mathf.Clamp(e.Tier, 0, 3);
+            if (step.Kind == NavRoadDrawKind.JoinFill)
+            {
+                DrawJoinFillCapsule(e, step.P0, tier);
+                return;
+            }
             int last = e.Pts.Length - 1;
             Vector2 a, b;
-            float za, zb;
             if (step.Kind == NavRoadDrawKind.PatchStub)
             {
                 a = step.AtStart ? e.StartPos : e.EndPos;
                 b = step.AtStart ? e.Pts[0] : e.Pts[last];
-                za = zb = EdgeDeckY(e, step.AtStart ? 0 : last);
             }
             else
             {
-                int idx = step.AtStart ? 0 : last;
-                int nIdx = step.AtStart ? 1 : last - 1;
                 a = step.AtStart ? e.Pts[0] : e.Pts[last];
                 b = step.AtStart ? e.Pts[1] : e.Pts[last - 1];
-                za = EdgeDeckY(e, idx);
-                zb = EdgeDeckY(e, nIdx);
                 // Only patch just past this arm's own casing radius. Painting the whole first
                 // 16 m sample would erase the separator casing of a nearby parallel road.
                 float maxReach = (TierWidth[tier] * 0.5f + NavTextureBuilder.RoadCasingMargin) * TEXEL;
@@ -534,7 +526,6 @@ namespace CityHorizon
                 {
                     float k = maxReach / len;
                     b = a + d * k;
-                    zb = Mathf.Lerp(za, zb, k);
                 }
             }
             if ((b - a).sqrMagnitude < 0.0001f) return;
@@ -543,21 +534,42 @@ namespace CityHorizon
             float bx = ((b.x + HALF) / TEXEL) - 0.5f;
             float by = ((b.y + HALF) / TEXEL) - 0.5f;
             Color32 col = TierColor[tier];
-            DrawRoadCapsule(ax, ay, bx, by, TierWidth[tier] * 0.5f, col, 1f, za, zb);
+            DrawRoadCapsule(ax, ay, bx, by, TierWidth[tier] * 0.5f, col, 1f);
         }
 
-        private void DrawRoadCapsule(float ax, float ay, float bx, float by, float radius, Color32 col, float alpha, float za, float zb)
+        /// <summary>Fill-only cover hiding the casing seam between two height-band pieces of one edge.</summary>
+        private void DrawJoinFillCapsule(NavEdge e, int point, int tier)
         {
-            DrawCapsule(ax, ay, bx, by, radius, col, alpha, m_roadDepth, za, zb);
+            int n = e.Pts.Length;
+            if (point < 0 || point >= n) return;
+            float r = TierWidth[tier] * 0.5f;
+            float maxReach = (r + NavTextureBuilder.RoadCasingMargin) * TEXEL;
+            Color32 col = TierColor[tier];
+            Vector2 c = e.Pts[point];
+            if (point > 0) DrawJoinArm(c, e.Pts[point - 1], r, maxReach, col);
+            if (point + 1 < n) DrawJoinArm(c, e.Pts[point + 1], r, maxReach, col);
+        }
+
+        private void DrawJoinArm(Vector2 a, Vector2 b, float r, float maxReach, Color32 col)
+        {
+            Vector2 d = b - a;
+            float len = Mathf.Sqrt(d.x * d.x + d.y * d.y);
+            if (len < 0.0001f) return;
+            float k = Mathf.Min(1f, maxReach / len);
+            Vector2 bb = a + d * k;
+            float ax = ((a.x + HALF) / TEXEL) - 0.5f;
+            float ay = ((a.y + HALF) / TEXEL) - 0.5f;
+            float bx = ((bb.x + HALF) / TEXEL) - 0.5f;
+            float by = ((bb.y + HALF) / TEXEL) - 0.5f;
+            DrawRoadCapsule(ax, ay, bx, by, r, col, 1f);
+        }
+
+        private void DrawRoadCapsule(float ax, float ay, float bx, float by, float radius, Color32 col, float alpha)
+        {
+            DrawCapsule(ax, ay, bx, by, radius, col, alpha);
         }
 
         private void DrawCapsule(float ax, float ay, float bx, float by, float radius, Color32 col, float alpha)
-        {
-            DrawCapsule(ax, ay, bx, by, radius, col, alpha, null, 0f, 0f);
-        }
-
-        private void DrawCapsule(float ax, float ay, float bx, float by, float radius, Color32 col, float alpha,
-                                 float[] depth, float za, float zb)
         {
             float r = radius;
             int x0 = Mathf.Clamp(Mathf.FloorToInt(Mathf.Min(ax, bx) - r - 1f), 0, Size - 1);
@@ -567,7 +579,6 @@ namespace CityHorizon
             float vx = bx - ax, vy = by - ay;
             float len2 = vx * vx + vy * vy;
             float edgeOuter = r + 0.55f;
-            float d0 = za + DepthBias, dz = zb - za;
             for (int y = y0; y <= y1; y++)
             {
                 float py = y - ay;
@@ -581,16 +592,7 @@ namespace CityHorizon
                     if (d2 > edgeOuter * edgeOuter) continue;
                     float d = Mathf.Sqrt(d2);
                     float cov = Mathf.Clamp01(r + 0.5f - d);
-                    if (cov <= 0.001f) continue;
-                    int idx = row + x;
-                    if (depth != null)
-                    {
-                        float z = d0 + dz * t;
-                        float prev = depth[idx];
-                        if (z < prev) continue;
-                        if (z > prev) depth[idx] = z;
-                    }
-                    Blend(idx, col, alpha * cov);
+                    if (cov > 0.001f) Blend(row + x, col, alpha * cov);
                 }
             }
         }

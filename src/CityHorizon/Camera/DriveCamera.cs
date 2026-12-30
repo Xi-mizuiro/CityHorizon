@@ -1410,14 +1410,117 @@ namespace CityHorizon
                 }
                 catch { }
                 UpdateCockpitOverlay(cockpitVisible, dt);
+                bool hasCarMask;
+                Rect carMask;
+                float carFeather;
+                ComputeMotionBlurCarMask(rootPos, rot, v.BodyOffsetY, spec, camPos, camRot,
+                    out hasCarMask, out carMask, out carFeather);
                 Vector3 camSpaceVelocity = Quaternion.Inverse(camRot) * (fwd * v.ForwardSpeed);
                 m_motionBlur.Update(m_cam, camSpaceVelocity, speedRatio, s.MotionBlurStrength,
-                    ViewMode, s.MotionBlurEnabled, uiPanelOpen, dt);
+                    ViewMode, s.MotionBlurEnabled, uiPanelOpen, dt, hasCarMask, carMask, carFeather);
             }
             catch (Exception e)
             {
                 CHLog.ErrorOnce("DriveCamera.Apply", e);
             }
+        }
+
+        /// <summary>
+        /// Screen-space protection rectangle for the player's own vehicle. Exterior views show the
+        /// car in the main camera image, so the speed blur must leave it untouched; the rect is
+        /// projected from the real vehicle bounds for viewing angles where the whole body is in
+        /// front of the camera, with simple screen-space regions for hood/roof/wheel close-ups.
+        /// </summary>
+        private void ComputeMotionBlurCarMask(Vector3 rootPos, Quaternion rot, float bodyOffsetY,
+            VehicleSpec spec, Vector3 camPos, Quaternion camRot,
+            out bool hasMask, out Rect maskRect, out float feather)
+        {
+            hasMask = false;
+            maskRect = new Rect();
+            feather = 0.06f;
+            if (spec == null) return;
+
+            switch (ViewMode)
+            {
+                case ViewCockpit:
+                case ViewBumper:
+                    // Cockpit is a separate overlay camera rendered after the main camera; the
+                    // bumper camera sits in front of the body, so there is no visible self-car.
+                    return;
+                case ViewHood:
+                case ViewRoof:
+                    // Bonnet visible along the bottom of the frame.
+                    hasMask = true;
+                    maskRect = Rect.MinMaxRect(-0.25f, -0.25f, 1.25f, 0.30f);
+                    feather = 0.065f;
+                    return;
+                case ViewWheel:
+                    // Close-up of the front wheel: protect the wheel/body mass in the middle and
+                    // let only the outer background streak.
+                    hasMask = true;
+                    maskRect = Rect.MinMaxRect(0.10f, 0.02f, 0.90f, 0.96f);
+                    feather = 0.075f;
+                    return;
+            }
+
+            float fov = Mathf.Clamp(m_cam != null ? m_cam.fieldOfView : m_fovSmoothed, 1f, 170f);
+            float tanHalf = Mathf.Max(0.05f, Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad));
+            float aspect = (m_cam != null && m_cam.aspect > 0.05f) ? m_cam.aspect : (16f / 9f);
+            Quaternion invCam = Quaternion.Inverse(camRot);
+            Vector3 bmin = spec.BoundsMin;
+            Vector3 bmax = spec.BoundsMax;
+            float minU = float.MaxValue, maxU = float.MinValue;
+            float minV = float.MaxValue, maxV = float.MinValue;
+            bool ok = true;
+            for (int c = 0; c < 8; c++)
+            {
+                float x = (c & 1) == 0 ? bmin.x : bmax.x;
+                float y = (c & 2) == 0 ? bmin.y : bmax.y;
+                float z = (c & 4) == 0 ? bmin.z : bmax.z;
+                Vector3 world = rootPos + rot * new Vector3(x, y + bodyOffsetY, z);
+                Vector3 lc = invCam * (world - camPos);
+                if (lc.z <= 0.12f)
+                {
+                    ok = false;
+                    break;
+                }
+                float ndcX = lc.x / (lc.z * tanHalf * aspect);
+                float ndcY = lc.y / (lc.z * tanHalf);
+                float u = 0.5f + 0.5f * ndcX;
+                float v = 0.5f + 0.5f * ndcY;
+                if (u < minU) minU = u;
+                if (u > maxU) maxU = u;
+                if (v < minV) minV = v;
+                if (v > maxV) maxV = v;
+            }
+
+            if (ok && maxU > minU && maxV > minV)
+            {
+                float w = maxU - minU;
+                float h = maxV - minV;
+                float padU = w * 0.08f + 0.02f;
+                float padV = h * 0.08f + 0.02f;
+                minU -= padU; maxU += padU;
+                minV -= padV; maxV += padV;
+                // Clamp huge projections (camera very close to the body) instead of falling
+                // back to a smaller box that would let the car edges smear.
+                minU = Mathf.Clamp(minU, -0.35f, 1.35f);
+                maxU = Mathf.Clamp(maxU, -0.35f, 1.35f);
+                minV = Mathf.Clamp(minV, -0.35f, 1.35f);
+                maxV = Mathf.Clamp(maxV, -0.35f, 1.35f);
+                if (maxU > minU && maxV > minV)
+                {
+                    hasMask = true;
+                    maskRect = Rect.MinMaxRect(minU, minV, maxU, maxV);
+                    feather = 0.06f;
+                    return;
+                }
+            }
+
+            // Fallback if the body cannot be projected cleanly (e.g. camera almost inside it).
+            hasMask = true;
+            maskRect = Rect.MinMaxRect(0.26f, 0.12f, 0.74f, 0.56f);
+            feather = 0.06f;
         }
 
         private void UpdateLook(DriveInput input, ModSettings s, float dt, bool uiPanelOpen)
