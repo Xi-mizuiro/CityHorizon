@@ -443,9 +443,10 @@ namespace CityHorizon
         public void OpenMap(Vector2 centerWorld)
         {
             bool wasOpen = MapOpen || GarageOpen || SettingsOpen;
+            CancelPanelClose();
             // Switching from another panel: run its close hooks (settings save, cursor state).
-            if (SettingsOpen) CloseSettings();
-            if (GarageOpen) CloseGarage();
+            if (SettingsOpen) CloseSettingsInternal(false);
+            if (GarageOpen) CloseGarageInternal(false);
             CancelPanelSwap();
             MapOpen = true;
             m_mapFullscreen = false;
@@ -468,9 +469,32 @@ namespace CityHorizon
             try { GUIUtility.keyboardControl = 0; } catch { }
         }
 
+        private void CaptureMapCloseVisual()
+        {
+            if (m_mapFsAnimActive) m_closeMapT = Mathf.Clamp01(m_mapFsAnimNow);
+            else m_closeMapT = m_mapFullscreen ? 1f : 0f;
+            m_closeMapFsTarget = m_mapFullscreen;
+        }
+
         public void CloseMap()
         {
+            CloseMapInternal(true);
+        }
+
+        private void CloseMapInternal(bool animate)
+        {
             if (!MapOpen) return;
+            bool willAnimate = animate && m_animEnabled;
+            if (willAnimate)
+            {
+                CancelPanelClose();
+                CaptureMapCloseVisual();
+                BeginPanelClose(PanelKindMap);
+            }
+            else
+            {
+                CancelPanelClose();
+            }
             MapOpen = false;
             m_mapFullscreen = false;
             m_mapFsPressed = false;
@@ -479,9 +503,12 @@ namespace CityHorizon
             m_mapKeyPanning = false;
             m_mapZoomAnimating = false;
             m_mapZoomTarget = m_mapZoom;
-            m_mapHoverValid = false;
-            m_mapHoverPickZoom = -1f;
-            ReleaseBuildingSwapTexture();
+            if (!willAnimate)
+            {
+                m_mapHoverValid = false;
+                m_mapHoverPickZoom = -1f;
+                ReleaseBuildingSwapTexture();
+            }
             if (Nav == null || !Nav.HasDestination)
             {
                 m_turnCardAnim.V = 0f;
@@ -599,7 +626,7 @@ namespace CityHorizon
             GUI.matrix = baseMatrix * toPivot * rot * fromPivot;
         }
 
-        private static void DrawRotatedLine(Vector2 p0, Vector2 p1, float thickness, Color color, Texture2D tex, Vector2 clipOrigin)
+        private void DrawRotatedLine(Vector2 p0, Vector2 p1, float thickness, Color color, Texture2D tex, Vector2 clipOrigin)
         {
             float dx = p1.x - p0.x, dy = p1.y - p0.y;
             float len = Mathf.Sqrt(dx * dx + dy * dy);
@@ -608,7 +635,7 @@ namespace CityHorizon
             Matrix4x4 saved = GUI.matrix;
             Color old = GUI.color;
             RotateGui(ang, p0, saved, clipOrigin);
-            GUI.color = color;
+            GUI.color = PageColor(color);
             GUI.DrawTexture(new Rect(p0.x, p0.y - thickness * 0.5f, len + thickness * 0.35f, thickness), tex);
             GUI.color = old;
             GUI.matrix = saved;
@@ -650,26 +677,26 @@ namespace CityHorizon
             return true;
         }
 
-        private static void DrawDisc(Vector2 center, float size, Color color, Texture2D disc)
+        private void DrawDisc(Vector2 center, float size, Color color, Texture2D disc)
         {
             Color old = GUI.color;
-            GUI.color = color;
+            GUI.color = PageColor(color);
             GUI.DrawTexture(new Rect(center.x - size * 0.5f, center.y - size * 0.5f, size, size), disc, ScaleMode.StretchToFill, true);
             GUI.color = old;
         }
 
         /// <summary>Draws a square white-alpha icon texture tinted by <paramref name="color"/>, centred on <paramref name="center"/>.</summary>
-        private static void DrawIcon(Texture2D icon, Vector2 center, float size, Color color)
+        private void DrawIcon(Texture2D icon, Vector2 center, float size, Color color)
         {
             if (icon == null) return;
             Color old = GUI.color;
-            GUI.color = color;
+            GUI.color = PageColor(color);
             GUI.DrawTexture(new Rect(center.x - size * 0.5f, center.y - size * 0.5f, size, size), icon, ScaleMode.StretchToFill, true);
             GUI.color = old;
         }
 
         /// <summary>Draws a soft offset silhouette behind the icon so it stays legible on bright road colours.</summary>
-        private static void DrawIconShadowed(Texture2D icon, Vector2 center, float size, Color color, float shadowDy, float shadowAlpha)
+        private void DrawIconShadowed(Texture2D icon, Vector2 center, float size, Color color, float shadowDy, float shadowAlpha)
         {
             if (icon == null) return;
             DrawIcon(icon, center + new Vector2(0f, shadowDy), size, new Color(0f, 0f, 0f, shadowAlpha));
@@ -681,7 +708,7 @@ namespace CityHorizon
         {
             if (alpha <= 0.002f) return;
             Color old = GUI.color;
-            if (alpha < 0.999f) GUI.color = new Color(1f, 1f, 1f, alpha);
+            if (alpha < 0.999f) GUI.color = PageColor(1f, 1f, 1f, alpha);
             GUI.Box(r, GUIContent.none, error ? m_boxTurnBadgeRed : m_boxTurnBadge);
             GUI.color = old;
             DrawIcon(icon, r.center, r.height * 0.64f, new Color(iconColor.r, iconColor.g, iconColor.b, iconColor.a * alpha));
@@ -1306,20 +1333,25 @@ namespace CityHorizon
 
         private void DrawMapFullscreenButton(Rect r)
         {
+            DrawMapFullscreenButton(r, m_mapFullscreen);
+        }
+
+        private void DrawMapFullscreenButton(Rect r, bool fullscreenState)
+        {
             Event e = Event.current;
-            bool hover = e != null && r.Contains(e.mousePosition);
+            bool hover = !m_pageDrawOnly && e != null && r.Contains(e.mousePosition);
             float hv = StepHover(unchecked((int)0x4D617046), hover, AnimHoverTau);
-            float pv = StepHover(unchecked((int)(0x4D617046 ^ 0x5BD1E995)), m_mapFsPressed, AnimPressTau);
+            float pv = StepHover(unchecked((int)(0x4D617046 ^ 0x5BD1E995)), m_mapFsPressed && !m_pageDrawOnly, AnimPressTau);
             Color oc = GUI.color;
             float hoverA = hv * (1f - pv);
             // Keep the normal translucent plate fully drawn and lay the opaque hover/press
             // plates on top. Alpha then rises .83 → 1.0 monotonically (no transparent dip).
-            GUI.color = Color.white;
+            GUI.color = PageColor(Color.white);
             GUI.Box(r, GUIContent.none, m_boxMapFs);
             if (hoverA > 0.002f) DrawBgTex(r, m_boxMapFs, m_boxMapFsHover.normal.background, hoverA);
             if (pv > 0.002f) DrawBgTex(r, m_boxMapFs, m_boxMapFsPressed.normal.background, pv);
             GUI.color = oc;
-            Texture2D icon = m_mapFullscreen ? m_iconFullscreenExit : m_iconFullscreen;
+            Texture2D icon = fullscreenState ? m_iconFullscreenExit : m_iconFullscreen;
             Color iconCol = Color.Lerp(new Color(0.929f, 0.953f, 0.965f, 0.96f), Color.white, hv);
             iconCol = Color.Lerp(iconCol, new Color(1f, 1f, 1f, 0.76f), pv);
             DrawIcon(icon, r.center, 18f, iconCol);
@@ -1366,7 +1398,7 @@ namespace CityHorizon
         private bool DrawMapFooter(string keyMap, bool railOnly, float ix0, float ix1, float iw, float fy)
         {
             Color oc = GUI.color;
-            GUI.color = Color.white;
+            GUI.color = PageColor(Color.white);
             GUI.DrawTexture(new Rect(ix0, fy, iw, 1f), m_texHairline);
             GUI.color = oc;
             float by = fy + 11f;
@@ -1395,6 +1427,84 @@ namespace CityHorizon
                 return;
             }
             DrawMapFullscreenTransition(s, t);
+        }
+
+        private void DrawMapClose(ModSettings s, float closeAlpha)
+        {
+            Color oldColor = GUI.color;
+            Color oldContent = GUI.contentColor;
+            float oldPageAlpha = m_pageAlpha;
+            bool oldDrawOnly = m_pageDrawOnly;
+            bool oldCloseVisual = m_mapCloseVisual;
+            m_mapCloseVisual = true;
+            m_pageDrawOnly = true;
+            m_pageAlpha = closeAlpha;
+            GUI.color = new Color(1f, 1f, 1f, closeAlpha);
+            GUI.contentColor = Color.white;
+            try
+            {
+                float t = Mathf.Clamp01(m_closeMapT);
+                if (t <= 0.0005f) DrawMapCloseWindowed(s);
+                else if (t >= 0.9995f) DrawMapCloseFullscreen(s);
+                else DrawMapCloseTransition(s, t);
+            }
+            finally
+            {
+                GUI.color = oldColor;
+                GUI.contentColor = oldContent;
+                m_pageAlpha = oldPageAlpha;
+                m_pageDrawOnly = oldDrawOnly;
+                m_mapCloseVisual = oldCloseVisual;
+            }
+        }
+
+        private void DrawMapCloseWindowed(ModSettings s)
+        {
+            DrawDimBackdrop();
+            MapWindowLayout l = GetMapWindowLayout();
+            bool railOnly = Nav != null && Nav.RailMapOnly;
+            WindowChrome(l.px, l.py, l.pw, l.ph, railOnly ? I18n.T("城市地图", "City Map") : I18n.T("城市地图 · 导航", "City Map · Navigation"));
+            string keyMap = GameKeys.Display(GameKeys.Get(s, GameAction.Map));
+            Rect canvas = l.canvas;
+            m_mapCanvasSize = new Vector2(canvas.width, canvas.height);
+            Rect fsBtn = MapFullscreenButtonRect(canvas);
+            DrawMapCanvas(s, canvas, canvas, false, false, false);
+            GUI.Box(canvas, GUIContent.none, m_mapCanvasCornerStyle);
+            GUI.Box(canvas, GUIContent.none, m_boxFrameLine);
+            DrawMapFullscreenButton(fsBtn, m_closeMapFsTarget);
+            DrawMapInfo(s, l.infoRect, canvas);
+            DrawMapFooter(keyMap, railOnly, l.ix0, l.ix1, l.iw, l.fy);
+        }
+
+        private void DrawMapCloseFullscreen(ModSettings s)
+        {
+            Rect fsCanvas = new Rect(0f, 0f, m_vw, m_vh);
+            m_mapCanvasSize = new Vector2(fsCanvas.width, fsCanvas.height);
+            Rect fsBtn = MapFullscreenButtonRect(fsCanvas);
+            DrawMapCanvas(s, fsCanvas, fsCanvas, true, true, false);
+            DrawMapFullscreenButton(fsBtn, m_closeMapFsTarget);
+        }
+
+        private void DrawMapCloseTransition(ModSettings s, float t)
+        {
+            DrawDimBackdrop();
+            MapWindowLayout l = GetMapWindowLayout();
+            Rect fsCanvas = new Rect(0f, 0f, m_vw, m_vh);
+            Rect canvas = LerpRect(l.canvas, fsCanvas, t);
+            m_mapCanvasSize = new Vector2(canvas.width, canvas.height);
+            bool railOnly = Nav != null && Nav.RailMapOnly;
+            string keyMap = GameKeys.Display(GameKeys.Get(s, GameAction.Map));
+
+            WindowChrome(l.px, l.py, l.pw, l.ph, railOnly ? I18n.T("城市地图", "City Map") : I18n.T("城市地图 · 导航", "City Map · Navigation"));
+            GUI.Box(l.mapRect, GUIContent.none, m_boxMapFrame);
+            DrawMapInfo(s, l.infoRect, l.canvas);
+            DrawMapFooter(keyMap, railOnly, l.ix0, l.ix1, l.iw, l.fy);
+
+            bool targetFull = m_closeMapFsTarget;
+            Rect layerCanvas = targetFull ? fsCanvas : l.canvas;
+            DrawMapCanvas(s, canvas, layerCanvas, targetFull, true, true);
+            Rect fsBtn = MapFullscreenButtonRect(canvas);
+            DrawMapFullscreenButton(fsBtn, targetFull);
         }
 
         private void DrawMapFullscreenPanel(ModSettings s)
@@ -1806,7 +1916,7 @@ namespace CityHorizon
                 w = tex.width / m_scale;
                 h = tex.height / m_scale;
             }
-            GUI.color = color;
+            GUI.color = PageColor(color);
             GUI.DrawTexture(new Rect(x, y, w, h), tex, ScaleMode.StretchToFill, true);
         }
 
@@ -1850,7 +1960,7 @@ namespace CityHorizon
             Color old = GUI.color;
             if (fullscreenLook)
             {
-                GUI.color = new Color(19f / 255f, 28f / 255f, 32f / 255f, 1f); // #131C20, matches map land base
+                GUI.color = PageColor(19f / 255f, 28f / 255f, 32f / 255f, 1f); // #131C20, matches map land base
                 GUI.DrawTexture(canvas, m_texWhite, ScaleMode.StretchToFill, true);
                 GUI.color = old;
             }
@@ -1862,9 +1972,9 @@ namespace CityHorizon
                 GUI.Label(new Rect(canvas.x + 20f, canvas.y + canvas.height * 0.5f - 2f, canvas.width - 40f, 20f),
                     Mathf.RoundToInt(prog * 100f) + "%", m_centerTiny);
                 Rect bar = new Rect(canvas.center.x - 120f, canvas.y + canvas.height * 0.5f + 28f, 240f, 3f);
-                GUI.color = new Color(1f, 1f, 1f, 0.12f);
+                GUI.color = PageColor(1f, 1f, 1f, 0.12f);
                 GUI.DrawTexture(bar, m_texWhite);
-                GUI.color = m_cAccent;
+                GUI.color = PageColor(m_cAccent);
                 GUI.DrawTexture(new Rect(bar.x, bar.y, Mathf.Max(1f, bar.width * prog), bar.height), m_texWhite);
                 GUI.color = old;
                 return;
@@ -1882,7 +1992,7 @@ namespace CityHorizon
                 if (Mathf.Abs(bldTarget - m_bldAlpha) < 0.003f) m_bldAlpha = bldTarget;
             }
             AdvanceBuildingSwapFade();
-            if (s.MapShowBuildings && m_mapZoom > BuildingFadeZoom && Time.unscaledTime >= m_bNextScan)
+            if (s.MapShowBuildings && m_mapZoom > BuildingFadeZoom && Time.unscaledTime >= m_bNextScan && !m_mapCloseVisual)
                 RefreshBuildingSnapshot();
 
             const float HALF = NavMap.WorldHalf;
@@ -1904,7 +2014,7 @@ namespace CityHorizon
                                         halfH - (cz1 - m_mapCenter.y) * m_mapZoom,
                                         (cx1 - cx0) * m_mapZoom, (cz1 - cz0) * m_mapZoom);
                     Rect uv = new Rect((cx0 + HALF) / WS, (cz0 + HALF) / WS, (cx1 - cx0) / WS, (cz1 - cz0) / WS);
-                    GUI.color = Color.white;
+                    GUI.color = PageColor(Color.white);
                     GUI.DrawTextureWithTexCoords(dst, Nav.MapTexture, uv, true);
                     GUI.color = old;
                 }
@@ -1942,7 +2052,7 @@ namespace CityHorizon
                 // user happens to be dragging or zooming so the checkbox responds at once.
                 bool paletteChanged = hasCache && m_bldColored != s.MapColorBuildings;
                 bool prebuildFull = enteringFullscreen && !cacheFresh;
-                if (!covers && (viewSettled || !hasCache || paletteChanged || prebuildFull))
+                if (!m_mapCloseVisual && !covers && (viewSettled || !hasCache || paletteChanged || prebuildFull))
                 {
                     RebuildBuildingLayer(btw, bth, bPhys, bScale, bCoverW, bCoverH, s.MapColorBuildings);
                     rebuiltBuilding = true;
@@ -2000,7 +2110,7 @@ namespace CityHorizon
                 // When both layers need a full rebuild, rasterise buildings this frame and let the
                 // road layer catch up on the next frame rather than stalling one frame twice as long.
                 bool prebuildFull = enteringFullscreen && !cacheFresh;
-                if (!covers && (viewSettled || !hasCache || prebuildFull) && !rebuiltBuilding)
+                if (!m_mapCloseVisual && !covers && (viewSettled || !hasCache || prebuildFull) && !rebuiltBuilding)
                 {
                     RebuildDetailRoads(tw, th, dPhys, dCoverW, dCoverH);
                     m_mapLayerRebuilt = true;
@@ -2094,6 +2204,7 @@ namespace CityHorizon
             {
                 GUI.EndClip();
             }
+            GUI.color = old;
             if (!fullscreenLook)
                 GUI.Box(new Rect(canvas.x, canvas.y, canvas.width, canvas.height), GUIContent.none, m_boxFrameLine);
         }
@@ -2900,16 +3011,16 @@ namespace CityHorizon
             if (mode == 0)
             {
                 Color old = GUI.color;
-                GUI.color = swatch;
+                GUI.color = PageColor(swatch);
                 GUI.DrawTexture(new Rect(x, y + 7f, 24f, 4f), m_texWhite);
                 GUI.color = old;
             }
             else if (mode == 3)
             {
                 Color old = GUI.color;
-                GUI.color = new Color(0.03f, 0.06f, 0.09f, 0.85f);
+                GUI.color = PageColor(0.03f, 0.06f, 0.09f, 0.85f);
                 GUI.DrawTexture(new Rect(x, y + 5f, 24f, 8f), m_texWhite);
-                GUI.color = swatch;
+                GUI.color = PageColor(swatch);
                 GUI.DrawTexture(new Rect(x, y + 6.5f, 24f, 5f), m_texWhite);
                 GUI.color = old;
             }
@@ -2931,7 +3042,7 @@ namespace CityHorizon
         private float MapSideSection(float x, float y, float w, string title)
         {
             Color old = GUI.color;
-            GUI.color = Color.white;
+            GUI.color = PageColor(Color.white);
             GUI.DrawTexture(new Rect(x, y + 4f, 3f, 12f), m_texAccent);
             GUI.color = old;
             GUI.Label(new Rect(x + 12f, y, w - 12f, 20f), title, m_section);
@@ -2977,7 +3088,7 @@ namespace CityHorizon
                 else if (Nav.RouteFailed)
                 {
                     Color oc = GUI.contentColor;
-                    GUI.contentColor = new Color(0.816f, 0.396f, 0.345f, 1f);
+                    GUI.contentColor = PageColor(0.816f, 0.396f, 0.345f, 1f);
                     GUI.Label(new Rect(x, y, w, 24f), I18n.T("无法到达该目的地", "Destination unreachable"), m_mapBig);
                     GUI.contentColor = oc;
                     y += 30f;
@@ -3006,7 +3117,7 @@ namespace CityHorizon
             }
 
             Color lc = GUI.color;
-            GUI.color = Color.white;
+            GUI.color = PageColor(Color.white);
             GUI.DrawTexture(new Rect(x, y, w, 1f), m_texHairline);
             GUI.color = lc;
             y += 14f;
@@ -3048,7 +3159,7 @@ namespace CityHorizon
             if (newM != oldM) { s.MinimapEnabled = newM; s.Dirty = true; }
             y += 32f;
 
-            GUI.color = Color.white;
+            GUI.color = PageColor(Color.white);
             GUI.DrawTexture(new Rect(x, y, w, 1f), m_texHairline);
             GUI.color = lc;
             y += 14f;

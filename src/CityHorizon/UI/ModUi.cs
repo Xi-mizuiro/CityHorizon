@@ -116,6 +116,10 @@ namespace CityHorizon
         private SmoothVal m_placeAnim;
         private float m_placeAnimNow;
         private bool m_placeActive;
+        private bool m_placeFadeActive;
+        private float m_placeFadeStart;
+        private float m_placeFadeFrom;
+        private readonly HudData m_placeHintSnapshot = new HudData();
         private SmoothVal m_scrollAnim;
         private const float AnimHoverTau = 0.075f;
         private const float AnimPressTau = 0.04f;
@@ -133,6 +137,7 @@ namespace CityHorizon
         // downward while the incoming page settles in from above.
         private const int PanelKindGarage = 1;
         private const int PanelKindSettings = 2;
+        private const int PanelKindMap = 3;
         private const float PanelMaxWidth = 920f;
         private const float PanelGarageHeight = 740f;
         private const float PanelSettingsHeight = 760f;
@@ -140,6 +145,16 @@ namespace CityHorizon
         private const float PanelSwapShift = 8f;
         private const float PanelSwapOutEnd = 0.42f;
         private const float PanelSwapInStart = 0.34f;
+        private const float PanelCloseDuration = 0.16f;
+        private const float PanelCloseShift = 6f;
+        private const float PlaceCloseDuration = 0.14f;
+        private bool m_closeActive;
+        private int m_closeKind;
+        private float m_closeStart;
+        private float m_closeFromBackdrop = 1f;
+        private float m_closeMapT;
+        private bool m_closeMapFsTarget;
+        private bool m_mapCloseVisual;
         private bool m_swapActive;
         private int m_swapFrom;
         private int m_swapTo;
@@ -242,9 +257,18 @@ namespace CityHorizon
         public void CloseAll()
         {
             CancelPanelSwap();
+            CancelPanelClose();
             GarageOpen = false;
             SettingsOpen = false;
             MapOpen = false;
+            m_panelAnim.V = 0f;
+            m_panelAnim.Frame = -1;
+            m_panelAnimNow = 0f;
+            m_placeActive = false;
+            m_placeFadeActive = false;
+            m_placeAnim.V = 0f;
+            m_placeAnim.Frame = -1;
+            m_placeAnimNow = 0f;
             m_mapDragging = false;
             m_mapHoverValid = false;
             m_miniInit = false;
@@ -275,6 +299,44 @@ namespace CityHorizon
             m_swapActive = false;
             m_swapFrom = 0;
             m_swapTo = 0;
+        }
+
+        private void BeginPanelClose(int kind)
+        {
+            m_closeActive = true;
+            m_closeKind = kind;
+            m_closeStart = Time.unscaledTime;
+            m_closeFromBackdrop = Mathf.Clamp01(m_panelAnimNow);
+        }
+
+        private void FinishPanelCloseCleanup()
+        {
+            if (m_closeKind == PanelKindMap)
+            {
+                ReleaseBuildingSwapTexture();
+                m_mapHoverValid = false;
+                m_mapHoverPickZoom = -1f;
+            }
+            m_closeMapT = 0f;
+            m_closeMapFsTarget = false;
+        }
+
+        private void EndPanelClose()
+        {
+            if (m_closeActive) FinishPanelCloseCleanup();
+            m_closeActive = false;
+            m_closeKind = 0;
+            m_panelAnim.V = 0f;
+            m_panelAnim.Frame = -1;
+            m_panelAnimNow = 0f;
+        }
+
+        private void CancelPanelClose()
+        {
+            if (!m_closeActive) return;
+            FinishPanelCloseCleanup();
+            m_closeActive = false;
+            m_closeKind = 0;
         }
 
         private void StartPanelSwap(int from, int to)
@@ -311,16 +373,17 @@ namespace CityHorizon
         {
             int from = GarageOpen ? PanelKindGarage : (SettingsOpen ? PanelKindSettings : 0);
             bool wasOpen = MapOpen || GarageOpen || SettingsOpen;
+            CancelPanelClose();
             if (!m_catalogLoaded || m_entries == null)
             {
                 m_entries = VehicleCatalog.Build();
                 m_catalogLoaded = true;
             }
-            if (MapOpen) CloseMap();
+            if (MapOpen) CloseMapInternal(false);
             GarageOpen = true;
             MapOpen = false;
             // Keep PanelOpen true while the old page fires its close hook (cursor state).
-            if (SettingsOpen) CloseSettings();
+            if (SettingsOpen) CloseSettingsInternal(false);
             m_garageTabAnim.Reset();
             m_mapDragging = false;
             m_garageScroll = Vector2.zero;
@@ -333,7 +396,21 @@ namespace CityHorizon
 
         public void CloseGarage()
         {
+            CloseGarageInternal(true);
+        }
+
+        private void CloseGarageInternal(bool animate)
+        {
             if (!GarageOpen) return;
+            if (animate && m_animEnabled)
+            {
+                CancelPanelClose();
+                BeginPanelClose(PanelKindGarage);
+            }
+            else
+            {
+                CancelPanelClose();
+            }
             CancelPanelSwap();
             GarageOpen = false;
             SearchFocused = false;
@@ -346,10 +423,11 @@ namespace CityHorizon
         {
             int from = SettingsOpen ? PanelKindSettings : (GarageOpen ? PanelKindGarage : 0);
             bool wasOpen = MapOpen || GarageOpen || SettingsOpen;
-            if (MapOpen) CloseMap();
+            CancelPanelClose();
+            if (MapOpen) CloseMapInternal(false);
             SettingsOpen = true;
             MapOpen = false;
-            if (GarageOpen) CloseGarage();
+            if (GarageOpen) CloseGarageInternal(false);
             m_settingsTabAnim.Reset();
             m_mapDragging = false;
             m_settingsScroll = Vector2.zero;
@@ -367,7 +445,21 @@ namespace CityHorizon
 
         public void CloseSettings()
         {
+            CloseSettingsInternal(true);
+        }
+
+        private void CloseSettingsInternal(bool animate)
+        {
             if (!SettingsOpen) return;
+            if (animate && m_animEnabled)
+            {
+                CancelPanelClose();
+                BeginPanelClose(PanelKindSettings);
+            }
+            else
+            {
+                CancelPanelClose();
+            }
             CancelPanelSwap();
             SettingsOpen = false;
             m_resetConfirmUntil = 0f;
@@ -1291,6 +1383,7 @@ namespace CityHorizon
                     m_animDt = Mathf.Clamp(Time.unscaledDeltaTime, 0.001f, 0.05f);
                 }
                 bool anyPanel = MapOpen || GarageOpen || SettingsOpen;
+                if (anyPanel && m_closeActive) CancelPanelClose();
                 if (anyPanel)
                 {
                     // Our panels are IMGUI overlays on top of the native UGUI tree. Tell the
@@ -1300,24 +1393,46 @@ namespace CityHorizon
                     try { ColossalFramework.UI.UIInput.MouseUsed(); } catch { }
                 }
                 bool placingNow = !anyPanel && hud != null && !hud.Driving && hud.Placing;
-                if (placingNow && !m_placeActive)
+                if (anyPanel)
                 {
-                    // Fresh placement session: start fully transparent so every entry fades in.
-                    m_placeAnim.V = 0f;
-                    m_placeAnim.Frame = -1;
-                }
-                m_placeActive = placingNow;
-                if (placingNow)
-                {
-                    m_placeAnimNow = StepSmooth(ref m_placeAnim, 1f, AnimPlaceTau);
-                }
-                else
-                {
+                    m_placeActive = false;
+                    m_placeFadeActive = false;
                     m_placeAnim.V = 0f;
                     m_placeAnim.Frame = -1;
                     m_placeAnimNow = 0f;
                 }
-                m_panelAnimNow = StepSmooth(ref m_panelAnim, anyPanel ? 1f : 0f, AnimPanelTau);
+                else
+                {
+                    UpdatePlacementHintAnim(placingNow, hud);
+                }
+
+                float closeAlpha = 1f;
+                bool closingNow = false;
+                if (!anyPanel && m_closeActive)
+                {
+                    if (!m_animEnabled)
+                    {
+                        EndPanelClose();
+                    }
+                    else
+                    {
+                        float cu = Mathf.Clamp01((Time.unscaledTime - m_closeStart) / PanelCloseDuration);
+                        if (cu >= 1f)
+                        {
+                            EndPanelClose();
+                        }
+                        else
+                        {
+                            closingNow = true;
+                            closeAlpha = 1f - PanelSmooth01(cu);
+                            m_panelAnimNow = Mathf.Min(m_closeFromBackdrop, closeAlpha);
+                            m_panelAnim.V = m_panelAnimNow;
+                            m_panelAnim.Frame = m_animFrame;
+                        }
+                    }
+                }
+                if (!closingNow)
+                    m_panelAnimNow = StepSmooth(ref m_panelAnim, anyPanel ? 1f : 0f, AnimPanelTau);
                 if (!m_animEnabled || (m_swapActive && !GarageOpen && !SettingsOpen)) CancelPanelSwap();
                 Matrix4x4 old = GUI.matrix;
                 GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
@@ -1327,8 +1442,15 @@ namespace CityHorizon
                     else if (m_swapActive && (GarageOpen || SettingsOpen)) DrawPanelSwap(s);
                     else if (GarageOpen) DrawGarage(s);
                     else if (SettingsOpen) DrawSettings(s);
-                    else if (hud != null && hud.Driving) DrawHud(s, hud);
-                    else if (hud != null && hud.Placing) DrawPlacementHint(s, hud);
+                    else
+                    {
+                        bool placingVisible = hud != null && !hud.Driving && hud.Placing;
+                        if (hud != null && hud.Driving) DrawHud(s, hud);
+                        else if (placingVisible) DrawPlacementHint(s, hud);
+                        if (m_placeFadeActive && !placingVisible)
+                            DrawPlacementHint(s, m_placeHintSnapshot);
+                        if (closingNow) DrawPanelClose(s, closeAlpha);
+                    }
                     // Idle entry is a native UGUI button (LauncherButton) so it can be dragged / docked in UUI.
                     DrawToast(); // drawn last so notifications stay readable above any open panel
                 }
@@ -1340,6 +1462,90 @@ namespace CityHorizon
             catch (Exception e)
             {
                 CHLog.ErrorOnce("ModUi.Draw", e);
+            }
+        }
+
+        private static void CopyPlacementHint(HudData dst, HudData src)
+        {
+            dst.PlaceHasSpot = src.PlaceHasSpot;
+            dst.PlaceValid = src.PlaceValid;
+            dst.PlaceOnRoad = src.PlaceOnRoad;
+            dst.PlaceRail = src.PlaceRail;
+            dst.PlaceReason = src.PlaceReason;
+            dst.PlaceYawOffset = src.PlaceYawOffset;
+        }
+
+        private void UpdatePlacementHintAnim(bool placingNow, HudData hud)
+        {
+            if (placingNow)
+            {
+                CopyPlacementHint(m_placeHintSnapshot, hud);
+                if (!m_placeActive)
+                {
+                    // Fresh placement session: start fully transparent so every entry fades in.
+                    m_placeAnim.V = 0f;
+                    m_placeAnim.Frame = -1;
+                    m_placeAnimNow = 0f;
+                }
+                m_placeActive = true;
+                m_placeFadeActive = false;
+                m_placeAnimNow = StepSmooth(ref m_placeAnim, 1f, AnimPlaceTau);
+                return;
+            }
+
+            if (m_placeActive)
+            {
+                m_placeActive = false;
+                if (m_animEnabled && m_placeAnimNow > 0.002f)
+                {
+                    m_placeFadeActive = true;
+                    m_placeFadeStart = Time.unscaledTime;
+                    m_placeFadeFrom = m_placeAnimNow;
+                }
+                else
+                {
+                    m_placeFadeActive = false;
+                    m_placeAnim.V = 0f;
+                    m_placeAnim.Frame = -1;
+                    m_placeAnimNow = 0f;
+                }
+            }
+
+            if (m_placeFadeActive)
+            {
+                if (!m_animEnabled)
+                {
+                    m_placeFadeActive = false;
+                    m_placeAnimNow = 0f;
+                    m_placeAnim.V = 0f;
+                    m_placeAnim.Frame = -1;
+                    return;
+                }
+                float u = Mathf.Clamp01((Time.unscaledTime - m_placeFadeStart) / PlaceCloseDuration);
+                if (u >= 1f)
+                {
+                    m_placeFadeActive = false;
+                    m_placeAnimNow = 0f;
+                    m_placeAnim.V = 0f;
+                    m_placeAnim.Frame = -1;
+                }
+                else
+                {
+                    m_placeAnimNow = m_placeFadeFrom * (1f - PanelSmooth01(u));
+                    if (m_placeAnimNow <= 0.002f)
+                    {
+                        m_placeFadeActive = false;
+                        m_placeAnimNow = 0f;
+                        m_placeAnim.V = 0f;
+                        m_placeAnim.Frame = -1;
+                    }
+                }
+            }
+            else if (!placingNow)
+            {
+                m_placeAnim.V = 0f;
+                m_placeAnim.Frame = -1;
+                m_placeAnimNow = 0f;
             }
         }
 
@@ -1616,6 +1822,54 @@ namespace CityHorizon
                 GUI.contentColor = oldContent;
             }
             if (u >= 1f) CancelPanelSwap();
+        }
+
+        private void DrawPanelClose(ModSettings s, float closeAlpha)
+        {
+            if (!m_closeActive) return;
+            if (m_closeKind == PanelKindMap)
+            {
+                DrawMapClose(s, closeAlpha);
+                return;
+            }
+            if (m_closeKind != PanelKindGarage && m_closeKind != PanelKindSettings) return;
+
+            int kind = m_closeKind;
+            float pw = PanelWidthFor(m_vw);
+            float ph = PanelHeightFor(kind, m_vh);
+            float px = (m_vw - pw) * 0.5f;
+            float dy = PanelCloseShift * (1f - Mathf.Min(Mathf.Clamp01(closeAlpha), Mathf.Clamp01(m_closeFromBackdrop)));
+            float py = (m_vh - ph) * 0.5f + dy;
+
+            Color oldColor = GUI.color;
+            Color oldContent = GUI.contentColor;
+            float oldPageAlpha = m_pageAlpha;
+            bool oldDrawOnly = m_pageDrawOnly;
+            bool oldOverride = m_pageFrameOverride;
+            Rect oldFrame = m_pageFrame;
+            try
+            {
+                m_pageAlpha = closeAlpha;
+                m_pageDrawOnly = true;
+                GUI.color = new Color(1f, 1f, 1f, closeAlpha);
+                GUI.contentColor = Color.white;
+                DrawDimBackdrop();
+                DrawWindowFrameBox(px, py, pw, ph);
+                Rect clip = new Rect(px + 2f, py + 24f, pw - 4f, Mathf.Max(8f, ph - 26f));
+                DrawPanelPage(s, kind, px, py, pw, ph, 0f, closeAlpha, clip);
+                // Keep the fixed shell header above the fading page, matching DrawPanelSwap.
+                DrawWindowBrand(px, py);
+                DrawWindowCloseButton(px, py, pw);
+            }
+            finally
+            {
+                GUI.color = oldColor;
+                GUI.contentColor = oldContent;
+                m_pageAlpha = oldPageAlpha;
+                m_pageDrawOnly = oldDrawOnly;
+                m_pageFrameOverride = oldOverride;
+                m_pageFrame = oldFrame;
+            }
         }
 
         private void DrawToast()
@@ -3109,7 +3363,7 @@ namespace CityHorizon
             Color iconCol = Color.Lerp(new Color(0.76f, 0.82f, 0.86f, 0.55f),
                                        new Color(0.88f, 0.93f, 0.96f, 1f), hv);
             iconCol.a *= rv;
-            DrawIcon(m_iconReset, r.center, 16f, PageColor(iconCol));
+            DrawIcon(m_iconReset, r.center, 16f, iconCol);
             return clicked;
         }
 
