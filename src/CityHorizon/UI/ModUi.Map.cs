@@ -100,7 +100,6 @@ namespace CityHorizon
         private const int MapFullscreenLayerMaxTexels = 2560; // base fullscreen texel budget; expanded only when needed for 1:1 physical pixels
         private const int MapLayerHardTexelCap = 4096; // keeps 4K crisp without letting huge displays allocate unbounded layers
         private const float MapLayerOverscan = 1.25f;  // maximum cached pan margin; shrinks first on large viewports so visible pixels stay 1:1
-        private static readonly int[] DetailFillOrder = { 3, 0, 1, 2 }; // paths, local, arterial, highway
         private Texture2D m_detailTex;
         private byte[] m_detailRaw;
         private float[] m_detailR, m_detailG, m_detailB, m_detailA;
@@ -110,12 +109,16 @@ namespace CityHorizon
         private Vector2 m_detailCenter;
         private float m_detailZoom, m_detailPhys, m_detailCanvasW, m_detailCanvasH;
         // Screen-space stroke lists + working buffers shared with the band workers during a rebuild.
-        // One capsule per road segment (plus node stubs); collected on the main thread, rasterised in parallel.
+        // One capsule per road segment (plus node stubs); collected on the main thread in the same
+        // display order as the baked map, then rasterised in parallel.
         // Casings are re-stroked in an opaque dark tone first: the baked casing is only ~1 texel
         // wide, so past a few times zoom its soft fringe would read as a grey halo around crisp roads.
-        private struct DetailStroke { public float ax, ay, bx, by, r, cr, cg, cb, ca, skip2; public int x0, y0, x1, y1; }
-        private readonly List<DetailStroke> m_drCasing = new List<DetailStroke>(512);
-        private readonly List<DetailStroke> m_drFill = new List<DetailStroke>(2048);
+        private struct DetailStroke { public float ax, ay, bx, by, z0, z1, r, cr, cg, cb, ca, skip2; public int x0, y0, x1, y1; }
+        private const float MapDepthBias = 4096f;
+        [ThreadStatic] private static float[] t_detailDepth;
+        // Strokes are collected in the shared plan order (tunnel -> ground -> raised -> patches)
+        // and rasterised into one premultiplied buffer; every band replays the same ordered list.
+        private readonly List<DetailStroke> m_drStrokes = new List<DetailStroke>(8192);
         private int m_drW, m_drH;
         private float m_drPhys, m_drOffX, m_drOffY; // world -> overlay texel transform for stroke collection
         private BandWorkerPool m_bandPool;
@@ -2271,42 +2274,50 @@ namespace CityHorizon
             m_detailCanvasH = coverH;
         }
 
-        /// <summary>Transforms every visible road edge into screen-space capsule strokes (main thread).</summary>
+        /// <summary>Transforms the shared ordered road plan into screen-space capsule strokes (main thread).</summary>
         private void CollectDetailStrokes()
         {
-            m_drCasing.Clear();
-            m_drFill.Clear();
+            m_drStrokes.Clear();
             NavMap map = Nav.Map;
-            if (map == null || map.Edges == null) return;
+            if (map == null || map.Edges == null || map.RoadPlan == null) return;
             NavEdge[] edges = map.Edges;
-            // Casing first: road fill + 1.05 baked texels of baked casing + 0.45 texel margin to
+            NavRoadDrawStep[] steps = map.RoadPlan.Steps;
+            // Casing first: the road fill plus the baked casing ring, with a small extra margin to
             // swallow the softened rim of the magnified baked map.
-            float casingPad = (1.05f + 0.45f) * MapTexel * m_drPhys;
-            for (int i = 0; i < edges.Length; i++)
+            float casingPad = (NavTextureBuilder.RoadCasingMargin + 0.35f) * MapTexel * m_drPhys;
+            Color32 casingColor = NavTextureBuilder.RoadCasingColor;
+            for (int i = 0; i < steps.Length; i++)
             {
-                NavEdge e = edges[i];
-                if (e.Tier >= 3) continue; // pedestrian paths never get a casing
-                float roadR = NavTextureBuilder.TierWidth[Mathf.Clamp(e.Tier, 0, 3)] * 0.5f * MapTexel * m_drPhys;
-                float r = roadR + casingPad;
-                if (!EdgeOnCanvas(e, r)) continue;
-                // The fill core painted later always replaces this edge's own casing, so only the
-                // ring around the fill needs to be rasterised in the casing pass.
-                float fillInner = roadR - 0.5f;
-                float skip2 = fillInner > 0f ? fillInner * fillInner : -1f;
-                AddEdgeStrokes(e, r, 8f / 255f, 13f / 255f, 18f / 255f, 1f, skip2, m_drCasing);
-            }
-            // Minor roads first so motorways and arterials stay legible across junctions.
-            for (int oi = 0; oi < DetailFillOrder.Length; oi++)
-            {
-                int tier = DetailFillOrder[oi];
-                for (int i = 0; i < edges.Length; i++)
+                NavRoadDrawStep step = steps[i];
+                NavEdge e = edges[step.Edge];
+                if (e == null || e.Pts == null || e.Pts.Length < 2) continue;
+                int tier = Mathf.Clamp(e.Tier, 0, 3);
+                if (step.Kind == NavRoadDrawKind.EdgeCasing)
                 {
-                    NavEdge e = edges[i];
-                    if (e.Tier != tier) continue;
+                    if (tier >= 3) continue;
+                    float roadR = NavTextureBuilder.TierWidth[tier] * 0.5f * MapTexel * m_drPhys;
+                    float r = roadR + casingPad;
+                    if (!EdgeOnCanvas(e, r)) continue;
+                    float fillInner = roadR - 0.5f;
+                    float skip2 = fillInner > 0f ? fillInner * fillInner : -1f;
+                    AddEdgeStrokes(e, r, casingColor.r / 255f, casingColor.g / 255f, casingColor.b / 255f,
+                                   1f, skip2);
+                }
+                else if (step.Kind == NavRoadDrawKind.EdgeFill)
+                {
                     float roadR = NavTextureBuilder.TierWidth[tier] * 0.5f * MapTexel * m_drPhys;
                     if (!EdgeOnCanvas(e, roadR)) continue;
                     Color32 tc = NavTextureBuilder.TierColor[tier];
-                    AddEdgeStrokes(e, roadR, tc.r / 255f, tc.g / 255f, tc.b / 255f, e.Tier == 3 ? 0.82f : 1f, -1f, m_drFill);
+                    AddEdgeStrokes(e, roadR, tc.r / 255f, tc.g / 255f, tc.b / 255f,
+                                   tier == 3 ? 0.82f : 1f, -1f);
+                }
+                else
+                {
+                    if (tier >= 3) continue; // paths have no casing to patch over
+                    float roadR = NavTextureBuilder.TierWidth[tier] * 0.5f * MapTexel * m_drPhys;
+                    if (!EdgeOnCanvas(e, roadR)) continue;
+                    Color32 tc = NavTextureBuilder.TierColor[tier];
+                    AddPatchStroke(e, step, roadR, tc.r / 255f, tc.g / 255f, tc.b / 255f);
                 }
             }
         }
@@ -2318,40 +2329,97 @@ namespace CityHorizon
             return !(ex + radius < 0f || cx - radius > m_drW || ey + radius < 0f || cy - radius > m_drH);
         }
 
-        private void AddEdgeStrokes(NavEdge e, float r, float cr, float cg, float cb, float ca, float skip2,
-                                    List<DetailStroke> dst)
+        private static bool HasStub(Vector2 boundary, Vector2 node)
+        {
+            return (node - boundary).sqrMagnitude >= 0.04f;
+        }
+
+        private static float EdgeDeckY(NavEdge e, int i)
+        {
+            Vector3[] p3 = e.Pts3;
+            if (p3 == null || p3.Length == 0) return 0f;
+            if (i < 0) i = 0; else if (i >= p3.Length) i = p3.Length - 1;
+            return p3[i].y;
+        }
+
+        private void AddEdgeStrokes(NavEdge e, float r, float cr, float cg, float cb, float ca, float skip2)
         {
             Vector2[] pts = e.Pts;
-            if (pts == null || pts.Length == 0) return;
+            if (pts == null || pts.Length < 2) return;
             float phys = m_drPhys, ox = m_drOffX, oy = m_drOffY;
             DetailStroke s;
             s.r = r; s.cr = cr; s.cg = cg; s.cb = cb; s.ca = ca; s.skip2 = skip2;
             s.x0 = s.y0 = s.x1 = s.y1 = 0;
+            s.z0 = s.z1 = EdgeDeckY(e, 0);
             float prevX = pts[0].x * phys + ox, prevY = pts[0].y * phys + oy;
+            float prevZ = s.z0;
             for (int k = 1; k < pts.Length; k++)
             {
                 float curX = pts[k].x * phys + ox, curY = pts[k].y * phys + oy;
+                float curZ = EdgeDeckY(e, k);
                 s.ax = prevX; s.ay = prevY; s.bx = curX; s.by = curY;
-                AddDetailStroke(s, dst);
-                prevX = curX; prevY = curY;
+                s.z0 = prevZ; s.z1 = curZ;
+                AddDetailStroke(s, m_drStrokes);
+                prevX = curX; prevY = curY; prevZ = curZ;
             }
-            // Bridge the node-boundary stubs exactly like the baked map (Pts start/end at the
-            // node boundary, a few metres short of the node centre).
-            float wx = e.StartPos.x - pts[0].x, wz = e.StartPos.y - pts[0].y;
-            if (wx * wx + wz * wz >= 0.04f)
+            // NetSegment beziers stop at the node boundary, so bridge to the node centre to
+            // close junctions exactly like the baked map.
+            int last = pts.Length - 1;
+            if (HasStub(pts[0], e.StartPos))
             {
                 s.ax = pts[0].x * phys + ox; s.ay = pts[0].y * phys + oy;
                 s.bx = e.StartPos.x * phys + ox; s.by = e.StartPos.y * phys + oy;
-                AddDetailStroke(s, dst);
+                s.z0 = s.z1 = EdgeDeckY(e, 0);
+                AddDetailStroke(s, m_drStrokes);
             }
-            int last = pts.Length - 1;
-            wx = e.EndPos.x - pts[last].x; wz = e.EndPos.y - pts[last].y;
-            if (wx * wx + wz * wz >= 0.04f)
+            if (HasStub(pts[last], e.EndPos))
             {
                 s.ax = pts[last].x * phys + ox; s.ay = pts[last].y * phys + oy;
                 s.bx = e.EndPos.x * phys + ox; s.by = e.EndPos.y * phys + oy;
-                AddDetailStroke(s, dst);
+                s.z0 = s.z1 = EdgeDeckY(e, last);
+                AddDetailStroke(s, m_drStrokes);
             }
+        }
+
+        private void AddPatchStroke(NavEdge e, NavRoadDrawStep step, float r, float cr, float cg, float cb)
+        {
+            int last = e.Pts.Length - 1;
+            Vector2 a, b;
+            float z0, z1;
+            if (step.Kind == NavRoadDrawKind.PatchStub)
+            {
+                int idx = step.AtStart ? 0 : last;
+                a = step.AtStart ? e.StartPos : e.EndPos;
+                b = step.AtStart ? e.Pts[0] : e.Pts[last];
+                z0 = z1 = EdgeDeckY(e, idx);
+            }
+            else
+            {
+                int idx = step.AtStart ? 0 : last;
+                int nIdx = step.AtStart ? 1 : last - 1;
+                a = step.AtStart ? e.Pts[0] : e.Pts[last];
+                b = step.AtStart ? e.Pts[1] : e.Pts[last - 1];
+                z0 = EdgeDeckY(e, idx);
+                z1 = EdgeDeckY(e, nIdx);
+                float maxReach = r / m_drPhys + (NavTextureBuilder.RoadCasingMargin + 0.35f) * MapTexel;
+                float dx = b.x - a.x, dy = b.y - a.y;
+                float len = Mathf.Sqrt(dx * dx + dy * dy);
+                if (len > maxReach && len > 0.0001f)
+                {
+                    float k = Mathf.Clamp01(maxReach / len);
+                    b = a + new Vector2(dx, dy) * k;
+                    z1 = Mathf.Lerp(z0, z1, k);
+                }
+            }
+            float ax = a.x * m_drPhys + m_drOffX, ay = a.y * m_drPhys + m_drOffY;
+            float bx = b.x * m_drPhys + m_drOffX, by = b.y * m_drPhys + m_drOffY;
+            if ((bx - ax) * (bx - ax) + (by - ay) * (by - ay) < 0.0001f) return;
+            DetailStroke s;
+            s.r = r; s.cr = cr; s.cg = cg; s.cb = cb; s.ca = 1f; s.skip2 = -1f;
+            s.x0 = s.y0 = s.x1 = s.y1 = 0;
+            s.z0 = z0; s.z1 = z1;
+            s.ax = ax; s.ay = ay; s.bx = bx; s.by = by;
+            AddDetailStroke(s, m_drStrokes);
         }
 
         /// <summary>Clips a stroke's bounding box to the layer once, and drops fully off-layer segments.</summary>
@@ -2372,8 +2440,8 @@ namespace CityHorizon
         }
 
         /// <summary>
-        /// Renders one horizontal band of the vector layer: clears its rows, composites all casing
-        /// strokes then the road fills (same order as the baked map), then converts premultiplied
+        /// Renders one horizontal band of the vector layer: clears its rows and replays the shared
+        /// ordered stroke list (casings, fills, junction patches), then converts premultiplied
         /// floats straight into the RGBA32 upload bytes. Called concurrently for disjoint bands.
         /// </summary>
         private void DetailRenderBand(int band, int bands)
@@ -2388,20 +2456,20 @@ namespace CityHorizon
             Array.Clear(sG, start, count);
             Array.Clear(sB, start, count);
             Array.Clear(sA, start, count);
-
-            List<DetailStroke> cas = m_drCasing;
-            for (int i = 0; i < cas.Count; i++)
+            float[] depth = t_detailDepth;
+            int depthLen = count;
+            if (depth == null || depth.Length < depthLen)
             {
-                DetailStroke st = cas[i];
-                if (st.y1 < y0 || st.y0 > y1) continue;
-                DetailCapsule(st, y0, y1);
+                depth = new float[depthLen];
+                t_detailDepth = depth;
             }
-            List<DetailStroke> fil = m_drFill;
-            for (int i = 0; i < fil.Count; i++)
+            Array.Clear(depth, 0, depthLen);
+
+            for (int i = 0; i < m_drStrokes.Count; i++)
             {
-                DetailStroke st = fil[i];
+                DetailStroke st = m_drStrokes[i];
                 if (st.y1 < y0 || st.y0 > y1) continue;
-                DetailCapsule(st, y0, y1);
+                DetailCapsule(st, y0, y1, depth, y0, tw);
             }
 
             byte[] dst = m_detailRaw;
@@ -2428,7 +2496,7 @@ namespace CityHorizon
         }
 
         /// <summary>Anti-aliased capsule stroke composited into the premultiplied float buffers, rows clipped to [clipY0, clipY1].</summary>
-        private void DetailCapsule(DetailStroke s, int clipY0, int clipY1)
+        private void DetailCapsule(DetailStroke s, int clipY0, int clipY1, float[] depth, int baseRow, int tw)
         {
             float ax = s.ax, ay = s.ay, bx = s.bx, by = s.by, r = s.r;
             int y0 = s.y0 < clipY0 ? clipY0 : s.y0;
@@ -2445,14 +2513,13 @@ namespace CityHorizon
             float inner2 = innerR > 0f ? innerR * innerR : -1f;
             float skip2 = s.skip2;
             float alpha = s.ca, cr = s.cr, cg = s.cg, cb = s.cb;
-            float solidMul = 1f - alpha;
-            float solidR = cr * alpha, solidG = cg * alpha, solidB = cb * alpha;
             float[] rr = m_detailR, gg = m_detailG, bb = m_detailB, aa = m_detailA;
-            int tw = m_drW;
+            float za = s.z0 + MapDepthBias, zd = s.z1 - s.z0;
             for (int y = y0; y <= y1; y++)
             {
                 float py = y + 0.5f - ay;
                 int row = y * tw;
+                int drow = (y - baseRow) * tw;
                 float px = x0 + 0.5f - ax;
                 float pyVy = py * vyInv;
                 float t = px * vxInv + pyVy;
@@ -2464,24 +2531,45 @@ namespace CityHorizon
                     float d2 = qx * qx + qy * qy;
                     if (d2 >= outer2 || d2 <= skip2) continue;
                     int idx = row + x;
+                    float sa;
                     if (d2 <= inner2)
                     {
-                        // Fully covered core: constant alpha, no square root needed.
-                        rr[idx] = solidR + rr[idx] * solidMul;
-                        gg[idx] = solidG + gg[idx] * solidMul;
-                        bb[idx] = solidB + bb[idx] * solidMul;
-                        aa[idx] = alpha + aa[idx] * solidMul;
-                        continue;
+                        sa = alpha;
                     }
-                    float cov = outer - Mathf.Sqrt(d2);
-                    if (cov <= 0f) continue;
-                    if (cov > 1f) cov = 1f;
-                    float sa = alpha * cov;
-                    float ia = 1f - sa;
-                    rr[idx] = cr * sa + rr[idx] * ia;
-                    gg[idx] = cg * sa + gg[idx] * ia;
-                    bb[idx] = cb * sa + bb[idx] * ia;
-                    aa[idx] = sa + aa[idx] * ia;
+                    else
+                    {
+                        float cov = outer - Mathf.Sqrt(d2);
+                        if (cov <= 0f) continue;
+                        if (cov > 1f) cov = 1f;
+                        sa = alpha * cov;
+                    }
+                    if (sa <= 0f) continue;
+                    int di = drow + x;
+                    float z = za + zd * tc;
+                    float prev = depth[di];
+                    if (z >= prev)
+                    {
+                        float ia = 1f - sa;
+                        rr[idx] = cr * sa + rr[idx] * ia;
+                        gg[idx] = cg * sa + gg[idx] * ia;
+                        bb[idx] = cb * sa + bb[idx] * ia;
+                        aa[idx] = sa + aa[idx] * ia;
+                        if (z > prev) depth[di] = z;
+                    }
+                    else
+                    {
+                        // A lower road drawn later must still show through the anti-aliased
+                        // fringe of the higher road: composite it underneath the existing top.
+                        float under = 1f - aa[idx];
+                        if (under > 0f)
+                        {
+                            float k = sa * under;
+                            rr[idx] += cr * k;
+                            gg[idx] += cg * k;
+                            bb[idx] += cb * k;
+                            aa[idx] += k;
+                        }
+                    }
                 }
             }
         }

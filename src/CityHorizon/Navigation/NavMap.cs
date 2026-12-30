@@ -36,8 +36,71 @@ namespace CityHorizon
         public float Speed;        // effective speed used for routing & ETA (m/s)
         public int Tier;           // 0 local road, 1 arterial, 2 highway, 3 pedestrian / path
         public Vector2 StartPos, EndPos; // node centres; Pts[] starts/ends at the node boundary, so the map joins these to close junctions
+        public NavRoadClass MapClass; // map draw category: tunnel below ground, raised road, or normal ground road
+        public float MapHeight;    // representative height above terrain (m), used to order raised roads low -> high
         public int ArcF = -1;      // arc index travelling StartNode -> EndNode
         public int ArcB = -1;      // arc index travelling EndNode -> StartNode
+    }
+
+    /// <summary>Map draw category. The numeric order is also the junction patch order (ground fills last).</summary>
+    public enum NavRoadClass : byte
+    {
+        Tunnel = 0,
+        Elevated = 1,
+        Ground = 2
+    }
+
+    public enum NavRoadDrawKind : byte
+    {
+        EdgeCasing = 0,
+        EdgeFill = 1,
+        PatchStub = 2,
+        PatchFirst = 3
+    }
+
+    public struct NavRoadDrawStep
+    {
+        public NavRoadDrawKind Kind;
+        public int Edge;
+        public bool AtStart; // patch arm orientation: true = StartNode end, false = EndNode end
+    }
+
+    /// <summary>
+    /// Ordered road draw list shared by the baked map and the vector overlay. Continuous
+    /// same-class/same-tier road runs are merged across degree-2 nodes and drawn as one unit
+    /// (all casings, then all fills), so internal joints never need junction patches. Separate
+    /// roads are drawn tunnel -> ground -> raised, minor -> major, raised low -> high; only real
+    /// multi-arm junctions receive fill-only patches once all their cased arms are drawn. This
+    /// keeps true junctions seamless while nearby unrelated roads retain their separating casing.
+    /// </summary>
+    public sealed class NavRoadRenderPlan
+    {
+        public static readonly NavRoadRenderPlan Empty = new NavRoadRenderPlan(new NavRoadDrawStep[0]);
+
+        public readonly NavRoadDrawStep[] Steps;
+
+        public NavRoadRenderPlan(NavRoadDrawStep[] steps)
+        {
+            Steps = steps ?? new NavRoadDrawStep[0];
+        }
+    }
+
+    internal static class NavRoadRules
+    {
+        // Average height above terrain above which a segment belongs to the raised-road pass.
+        // Low embankments and gentle ground transitions stay in the ground group.
+        public const float ElevatedThreshold = 1.5f;
+
+        public static int TierRank(int tier)
+        {
+            switch (tier)
+            {
+                case 3: return 0; // paths first, under road fills
+                case 0: return 1;
+                case 1: return 2;
+                default: return 3; // highways last / most legible
+            }
+        }
     }
 
     /// <summary>One directed traversal of a NavEdge. A* states are arcs.</summary>
@@ -74,6 +137,7 @@ namespace CityHorizon
         public int DrivableEdges;
         public NavArc[] Arcs;
         public NavNode[] Nodes;
+        public NavRoadRenderPlan RoadPlan;
         public bool Ready;
 
         private static float SampleSpeed(NetInfo info, int carLanes, float laneSpeed)
@@ -87,6 +151,19 @@ namespace CityHorizon
         {
             int n = Mathf.CeilToInt(length / 16f);
             return Mathf.Clamp(n, 2, 12);
+        }
+
+        private static bool IsNodeUnderground(NetNode n)
+        {
+            return (n.m_flags & NetNode.Flags.Underground) != 0
+                || (n.Info != null && n.Info.m_netAI != null && n.Info.m_netAI.IsUnderground());
+        }
+
+        private static float NodeRelHeight(NetNode n)
+        {
+            float e = n.m_elevation;
+            if (IsNodeUnderground(n)) return -Mathf.Max(e, 1f);
+            return e;
         }
 
         private static void BuildCum(NavEdge e)
@@ -167,6 +244,7 @@ namespace CityHorizon
                 m_map.Edges = new NavEdge[0];
                 m_map.Arcs = new NavArc[0];
                 m_map.Nodes = new NavNode[0];
+                m_map.RoadPlan = NavRoadRenderPlan.Empty;
                 m_map.Ready = true;
                 m_done = true;
             }
@@ -242,6 +320,16 @@ namespace CityHorizon
                         pts = new Vector2[] { new Vector2(a.x, a.z), new Vector2(b.x, b.z) };
                         pts3 = new Vector3[] { a, b };
                     }
+
+                    // Whole-segment height classification: map layering is a property of each
+                    // continuous road, never of individual polyline samples.
+                    NetNode startNd = m_nodes[seg.m_startNode];
+                    NetNode endNd = m_nodes[seg.m_endNode];
+                    bool startUnder = IsNodeUnderground(startNd);
+                    bool endUnder = IsNodeUnderground(endNd);
+                    float startRel = NodeRelHeight(startNd);
+                    float endRel = NodeRelHeight(endNd);
+                    float avgRel = (startRel + endRel) * 0.5f;
 
                     // ---- lane analysis: drivable directions, speed + every driving lane's geometry ----
                     NetInfo.Lane[] laneInfos = info.m_lanes;
@@ -341,6 +429,13 @@ namespace CityHorizon
                     edge.Pts3 = pts3;
                     edge.LanesF = lanesF;
                     edge.LanesB = lanesB;
+                    if (startUnder || endUnder)
+                        edge.MapClass = NavRoadClass.Tunnel;
+                    else if (avgRel > NavRoadRules.ElevatedThreshold)
+                        edge.MapClass = NavRoadClass.Elevated;
+                    else
+                        edge.MapClass = NavRoadClass.Ground;
+                    edge.MapHeight = avgRel;
                     BuildCum(edge);
                     edge.Drivable = carLanes > 0 && (allowF || allowB);
                     edge.AllowF = allowF && carLanes > 0;
@@ -380,9 +475,279 @@ namespace CityHorizon
                 int drivable = 0;
                 for (int i = 0; i < m_map.Edges.Length; i++) if (m_map.Edges[i].Drivable) drivable++;
                 m_map.DrivableEdges = drivable;
+                try
+                {
+                    m_map.RoadPlan = BuildRoadRenderPlan(m_map.Edges);
+                }
+                catch (Exception e)
+                {
+                    CHLog.Warn("NavMap render plan: " + e.Message);
+                    m_map.RoadPlan = NavRoadRenderPlan.Empty;
+                }
                 m_map.BuildGraph();
                 m_map.Ready = true;
                 m_done = true;
+            }
+
+            private struct ArmRef
+            {
+                public int Edge;
+                public bool AtStart;
+            }
+
+            private static void AddArm(Dictionary<ushort, List<ArmRef>> map, ushort node, int edge, bool atStart)
+            {
+                if (node == 0) return;
+                List<ArmRef> list;
+                if (!map.TryGetValue(node, out list))
+                {
+                    list = new List<ArmRef>(4);
+                    map[node] = list;
+                }
+                ArmRef arm;
+                arm.Edge = edge;
+                arm.AtStart = atStart;
+                list.Add(arm);
+            }
+
+            private static int DrawGroup(NavRoadClass cls)
+            {
+                switch (cls)
+                {
+                    case NavRoadClass.Tunnel: return 0;
+                    case NavRoadClass.Ground: return 1;
+                    default: return 2; // elevated above everything else
+                }
+            }
+
+            private sealed class DrawChain
+            {
+                public readonly List<int> Edges = new List<int>(4);
+                public NavRoadClass MapClass;
+                public int Tier;
+                public float Height;
+                public int Key;
+            }
+
+            private static void AddChainLink(int[] linkA, int[] linkB, int a, int b)
+            {
+                if (linkA[a] < 0) linkA[a] = b;
+                else if (linkB[a] < 0) linkB[a] = b;
+                if (linkA[b] < 0) linkA[b] = a;
+                else if (linkB[b] < 0) linkB[b] = a;
+            }
+
+            private static int ComparePatchArms(ArmRef a, ArmRef b, NavEdge[] edges)
+            {
+                NavEdge ea = edges[a.Edge], eb = edges[b.Edge];
+                int cmp = ((int)ea.MapClass).CompareTo((int)eb.MapClass);
+                if (cmp != 0) return cmp;
+                if (ea.MapClass == NavRoadClass.Elevated)
+                {
+                    cmp = ea.MapHeight.CompareTo(eb.MapHeight);
+                    if (cmp != 0) return cmp;
+                }
+                cmp = NavRoadRules.TierRank(ea.Tier).CompareTo(NavRoadRules.TierRank(eb.Tier));
+                if (cmp != 0) return cmp;
+                cmp = a.Edge.CompareTo(b.Edge);
+                if (cmp != 0) return cmp;
+                if (a.AtStart == b.AtStart) return 0;
+                return a.AtStart ? -1 : 1;
+            }
+
+            private static void AddPatchSteps(List<NavRoadDrawStep> steps, List<ArmRef> arms, NavEdge[] edges)
+            {
+                if (arms == null || arms.Count < 2) return;
+                List<ArmRef> valid = new List<ArmRef>(arms.Count);
+                for (int i = 0; i < arms.Count; i++)
+                {
+                    ArmRef arm = arms[i];
+                    NavEdge e = edges[arm.Edge];
+                    if (e == null || e.Pts == null || e.Pts.Length < 2) continue;
+                    if (e.Tier >= 3) continue; // paths have no casing to patch over
+                    valid.Add(arm);
+                }
+                if (valid.Count < 2) return;
+                valid.Sort(delegate(ArmRef a, ArmRef b) { return ComparePatchArms(a, b, edges); });
+                for (int i = 0; i < valid.Count; i++)
+                {
+                    ArmRef arm = valid[i];
+                    NavEdge e = edges[arm.Edge];
+                    int last = e.Pts.Length - 1;
+                    Vector2 node = arm.AtStart ? e.StartPos : e.EndPos;
+                    Vector2 boundary = arm.AtStart ? e.Pts[0] : e.Pts[last];
+                    NavRoadDrawStep s;
+                    if ((node - boundary).sqrMagnitude >= 0.04f)
+                    {
+                        s.Kind = NavRoadDrawKind.PatchStub;
+                        s.Edge = arm.Edge;
+                        s.AtStart = arm.AtStart;
+                        steps.Add(s);
+                    }
+                    s.Kind = NavRoadDrawKind.PatchFirst;
+                    s.Edge = arm.Edge;
+                    s.AtStart = arm.AtStart;
+                    steps.Add(s);
+                }
+            }
+
+            private static NavRoadRenderPlan BuildRoadRenderPlan(NavEdge[] edges)
+            {
+                if (edges == null || edges.Length == 0) return NavRoadRenderPlan.Empty;
+
+                Dictionary<ushort, List<ArmRef>> adjacency =
+                    new Dictionary<ushort, List<ArmRef>>(Mathf.Max(64, edges.Length));
+                for (int i = 0; i < edges.Length; i++)
+                {
+                    NavEdge e = edges[i];
+                    if (e == null || e.Pts == null || e.Pts.Length < 2) continue;
+                    AddArm(adjacency, e.StartNode, i, true);
+                    AddArm(adjacency, e.EndNode, i, false);
+                }
+
+                // Chain continuous same-class/same-tier road runs across degree-2 nodes first.
+                // Drawing a whole run's casings then its fills removes every internal seam
+                // without needing junction fills there, so a nearby road's separating casing
+                // never gets erased along the middle of a continuous road.
+                int[] linkA = new int[edges.Length];
+                int[] linkB = new int[edges.Length];
+                for (int i = 0; i < edges.Length; i++) linkA[i] = linkB[i] = -1;
+                foreach (KeyValuePair<ushort, List<ArmRef>> pair in adjacency)
+                {
+                    List<ArmRef> arms = pair.Value;
+                    if (arms.Count != 2) continue;
+                    int ea = arms[0].Edge, eb = arms[1].Edge;
+                    if (ea == eb) continue; // self-loop
+                    NavEdge a = edges[ea], b = edges[eb];
+                    if (a.Tier >= 3 || b.Tier >= 3) continue;
+                    if (a.MapClass != b.MapClass || a.Tier != b.Tier) continue;
+                    AddChainLink(linkA, linkB, ea, eb);
+                }
+
+                List<DrawChain> chains = new List<DrawChain>();
+                bool[] visited = new bool[edges.Length];
+                List<int> pending = new List<int>(64);
+                for (int i = 0; i < edges.Length; i++)
+                {
+                    NavEdge seed = edges[i];
+                    if (visited[i] || seed == null || seed.Pts == null || seed.Pts.Length < 2) continue;
+                    DrawChain chain = new DrawChain();
+                    chain.MapClass = seed.MapClass;
+                    chain.Tier = seed.Tier;
+                    chain.Key = i;
+                    pending.Clear();
+                    pending.Add(i);
+                    visited[i] = true;
+                    float sumLen = 0f, sumH = 0f;
+                    for (int q = 0; q < pending.Count; q++)
+                    {
+                        int ei = pending[q];
+                        NavEdge e = edges[ei];
+                        if (ei < chain.Key) chain.Key = ei;
+                        chain.Edges.Add(ei);
+                        float len = Mathf.Max(1f, e.Length);
+                        sumLen += len;
+                        sumH += e.MapHeight * len;
+                        int la = linkA[ei], lb = linkB[ei];
+                        if (la >= 0 && !visited[la]) { visited[la] = true; pending.Add(la); }
+                        if (lb >= 0 && !visited[lb]) { visited[lb] = true; pending.Add(lb); }
+                    }
+                    chain.Height = sumLen > 0f ? sumH / sumLen : seed.MapHeight;
+                    chains.Add(chain);
+                }
+                int chainCount = chains.Count;
+                List<int> baseOrder = new List<int>(chainCount);
+                for (int c = 0; c < chainCount; c++) baseOrder.Add(c);
+                baseOrder.Sort(delegate(int ia, int ib)
+                {
+                    DrawChain a = chains[ia], b = chains[ib];
+                    int cmp = DrawGroup(a.MapClass).CompareTo(DrawGroup(b.MapClass));
+                    if (cmp != 0) return cmp;
+                    if (a.MapClass == NavRoadClass.Elevated || a.MapClass == NavRoadClass.Tunnel)
+                    {
+                        cmp = a.Height.CompareTo(b.Height);
+                        if (cmp != 0) return cmp;
+                    }
+                    cmp = NavRoadRules.TierRank(a.Tier).CompareTo(NavRoadRules.TierRank(b.Tier));
+                    if (cmp != 0) return cmp;
+                    return a.Key.CompareTo(b.Key);
+                });
+
+                // A chain is one continuous casing+fill pass; the rasterisers resolve real
+                // over/under crossings per pixel from the road deck height, so no global
+                // chain order can ever be trapped by weaving interchanges.
+                int[] chainPos = new int[edges.Length];
+                for (int i = 0; i < chainPos.Length; i++) chainPos[i] = -1;
+                for (int p = 0; p < baseOrder.Count; p++)
+                    for (int i = 0; i < chains[baseOrder[p]].Edges.Count; i++)
+                        chainPos[chains[baseOrder[p]].Edges[i]] = p;
+
+                // Junction patches only at real junctions. Degree-2 nodes absorbed into a
+                // chain are already seamless from the chain's casing pass + fill pass.
+                List<ushort>[] triggerAt = new List<ushort>[chainCount];
+                foreach (KeyValuePair<ushort, List<ArmRef>> pair in adjacency)
+                {
+                    List<ArmRef> arms = pair.Value;
+                    if (arms.Count < 2) continue;
+                    int cased = 0;
+                    int maxPos = -1;
+                    int firstEdge = -1;
+                    bool sameEdgeShape = true;
+                    for (int i = 0; i < arms.Count; i++)
+                    {
+                        int ei = arms[i].Edge;
+                        NavEdge e = edges[ei];
+                        if (e.Tier >= 3) continue; // paths have no casing and are never patched
+                        cased++;
+                        if (firstEdge < 0) firstEdge = ei;
+                        else if (chainPos[ei] != chainPos[firstEdge]) sameEdgeShape = false;
+                        int p = chainPos[ei];
+                        if (p > maxPos) maxPos = p;
+                    }
+                    // Internal node of one merged chain (exactly two same-tier arms in the
+                    // same chain): no junction fill, it would only erase a neighbour's casing.
+                    bool absorbed = arms.Count == 2 && cased == 2 && firstEdge >= 0
+                                    && arms[0].Edge != arms[1].Edge
+                                    && edges[arms[0].Edge].Tier < 3 && edges[arms[1].Edge].Tier < 3
+                                    && edges[arms[0].Edge].MapClass == edges[arms[1].Edge].MapClass
+                                    && edges[arms[0].Edge].Tier == edges[arms[1].Edge].Tier
+                                    && sameEdgeShape;
+                    if (absorbed || cased < 2 || maxPos < 0) continue;
+                    if (triggerAt[maxPos] == null) triggerAt[maxPos] = new List<ushort>(2);
+                    triggerAt[maxPos].Add(pair.Key);
+                }
+
+                List<NavRoadDrawStep> steps = new List<NavRoadDrawStep>(edges.Length * 2 + 64);
+                for (int p = 0; p < baseOrder.Count; p++)
+                {
+                    DrawChain chain = chains[baseOrder[p]];
+                    if (chain.Tier < 3)
+                    {
+                        for (int i = 0; i < chain.Edges.Count; i++)
+                        {
+                            NavRoadDrawStep c;
+                            c.Kind = NavRoadDrawKind.EdgeCasing;
+                            c.Edge = chain.Edges[i];
+                            c.AtStart = false;
+                            steps.Add(c);
+                        }
+                    }
+                    for (int i = 0; i < chain.Edges.Count; i++)
+                    {
+                        NavRoadDrawStep f;
+                        f.Kind = NavRoadDrawKind.EdgeFill;
+                        f.Edge = chain.Edges[i];
+                        f.AtStart = false;
+                        steps.Add(f);
+                    }
+
+                    List<ushort> nodes = triggerAt[p];
+                    if (nodes == null) continue;
+                    nodes.Sort();
+                    for (int i = 0; i < nodes.Count; i++)
+                        AddPatchSteps(steps, adjacency[nodes[i]], edges);
+                }
+                return new NavRoadRenderPlan(steps.ToArray());
             }
         }
 

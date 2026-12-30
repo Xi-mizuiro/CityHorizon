@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.14.1%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.14.2%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -127,7 +127,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 <details>
 <summary><b>🗺️ City map & navigation</b></summary>
 
-- Press `N` for the city map: a 4096×4096 dark basemap rendered from the live city — real road network, water, land, building footprints, pedestrian paths and city boundary — in time-sliced steps, refreshed automatically as the city grows or changes. Building footprints are colour-coded by type — residential, commercial, industrial, office, public service, park and other — with a brighter palette, while decorative objects such as landscaping rocks are omitted. During zoom and pan, vector building and road layers rebuild adaptively within a physical-pixel budget so distant blocks stay crisp instead of blurring.
+- Press `N` for the city map: a 4096×4096 dark basemap rendered from the live city — real road network, water, land, building footprints, pedestrian paths and city boundary — in time-sliced steps, refreshed automatically as the city grows or changes. Building footprints are colour-coded by type — residential, commercial, industrial, office, public service, park and other — with a brighter palette, while decorative objects such as landscaping rocks are omitted. Roads are drawn as continuous chains with fills and fine casings, and crossings resolve occlusion per pixel from the real deck height so intertwined interchanges and overpasses stay legible. During zoom and pan, vector building and road layers rebuild adaptively within a physical-pixel budget so distant blocks stay crisp instead of blurring.
 - Click any road to pin a destination on the nearest lane. A* routing follows real lane directions — never down a one-way street the wrong way, and turns only where lanes actually connect. Unreachable destinations show a clear notice and retry automatically (rail vehicles show their position only and do not support road navigation).
 - Map and minimap show the highlighted route, destination, turn arrow, remaining distance, ETA and an arrival notice; leaving the route by ~30 m reroutes automatically, and the already-driven part of the route is hidden.
 - Smooth wheel zoom anchored under the cursor, middle-drag panning, left-click a road to set the destination, "Center car" / "Whole city" shortcuts, or right-click to clear the destination; cached vector layers are transformed while panning/zooming and refreshed with crisp building and road detail once the view settles, keeping the map fluid. A fullscreen button in the map canvas's bottom-right corner expands the map edge-to-edge across the game view, hiding the sidebar and window chrome; click it again or press `Esc` to exit fullscreen first, then `Esc` again to close the map. Opening the map while driving brakes the car to a stop and holds it there until the map is closed.

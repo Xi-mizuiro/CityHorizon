@@ -4,7 +4,7 @@
 
 **在《城市：天际线 1》里，开你自己的车。**
 
-[![Version](https://img.shields.io/badge/version-0.14.1%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.14.2%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -125,7 +125,7 @@ City Horizon 是《城市：天际线 1》的第一人称物理自由驾驶 Mod�
 <details>
 <summary><b>🗺️ 城市地图与导航</b></summary>
 
-- 按 `N` 打开全城地图：深色底图由城市的真实路网、水体、陆地、建筑轮廓、步行路径与城市边界实时生成（4096×4096，分帧重建，城市扩建或切图后自动刷新）。建筑轮廓按住宅 / 商业 / 工业 / 办公 / 公共服务 / 公园 / 其他分类着色并整体提亮，景观石头等装饰建筑不绘制；缩放与拖拽时矢量建筑、道路层按屏幕物理像素预算自适应重建，远看依然清晰不糊。
+- 按 `N` 打开全城地图：深色底图由城市的真实路网、水体、陆地、建筑轮廓、步行路径与城市边界实时生成（4096×4096，分帧重建，城市扩建或切图后自动刷新）。建筑轮廓按住宅 / 商业 / 工业 / 办公 / 公共服务 / 公园 / 其他分类着色并整体提亮，景观石头等装饰建筑不绘制；道路以连续道路链整体绘制路面与细描边，交叉处按真实桥面高度逐像素决定遮挡，立交与高架层次清晰；缩放与拖拽时矢量建筑、道路层按屏幕物理像素预算自适应重建，远看依然清晰不糊。
 - 点击任意道路即可把目的地钉在最近车道上，A* 按真实车道方向规划路线——单行道不逆行、路口按实际连接转向；无法到达时会明确提示并自动重试（轨道载具只显示位置，不支持道路导航）。
 - 地图与小地图同步显示高亮路线、目的地、转向箭头、剩余距离、预计时间与到达提示；偏离路线约 30 米自动重算，已驶过的路线自动隐藏。
 - 地图支持滚轮平滑缩放（鼠标指向的位置保持固定）、中键拖拽平移、左键点击道路设为目的地、「回到车辆」「全城」按钮与右键快速清除目的地；拖拽与缩放复用缓存矢量图层、跟手顺滑，视角稳定后再刷新清晰建筑与道路细节。地图画布右下角提供全屏按钮：一键铺满整个游戏画面，隐藏侧栏与窗口边框，再次点击或按 `Esc` 先退出全屏，再按一次 `Esc` 关闭地图。驾驶时打开地图会自动刹停并保持，关闭即恢复驾驶。

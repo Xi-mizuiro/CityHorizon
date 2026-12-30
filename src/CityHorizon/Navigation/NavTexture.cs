@@ -20,7 +20,7 @@ namespace CityHorizon
         private const float TEXEL = (HALF * 2f) / Size;
         private const int GN = 256;
 
-        private enum Stage { Terrain, Shade, Base, RoadCasing, RoadFill, Boundary, Finalize, Done }
+        private enum Stage { Terrain, Shade, Base, RoadRender, Boundary, Finalize, Done }
 
         private NavMap m_map;
         private Color32[] m_px;
@@ -43,8 +43,13 @@ namespace CityHorizon
         private int[] m_colX0I, m_colX1I;
 
         // Road pass state
-        private int m_edgeCursor;
-        private int m_segCursor;
+        private NavRoadRenderPlan m_roadPlan;
+        private int m_roadStep;
+        private int m_roadSub;
+        // Per-texel top road deck height (world y + DepthBias; 0 = no road yet). Lets the
+        // highest deck win at genuine over/under crossings regardless of draw order.
+        private float[] m_roadDepth;
+        private const float DepthBias = 4096f;
 
         public Texture2D Texture { get; private set; }
         public bool IsDone { get { return m_stage == Stage.Done; } }
@@ -59,6 +64,7 @@ namespace CityHorizon
             // reads them writes them completely first (Base overwrites every pixel), so a
             // rebuild allocates nothing and never churns the large-object heap.
             if (m_px == null || m_px.Length != Size * Size) m_px = new Color32[Size * Size];
+            if (m_roadDepth == null || m_roadDepth.Length != Size * Size) m_roadDepth = new float[Size * Size];
             if (m_gSurf == null || m_gSurf.Length != GN * GN)
             {
                 m_gSurf = new float[GN * GN];
@@ -70,8 +76,9 @@ namespace CityHorizon
             m_stage = Stage.Terrain;
             m_cursor = 0;
             m_progress = 0f;
-            m_edgeCursor = 0;
-            m_segCursor = 0;
+            m_roadPlan = null;
+            m_roadStep = 0;
+            m_roadSub = 0;
 
             m_tileOpen = new bool[25];
             m_hasArea = false;
@@ -189,8 +196,7 @@ namespace CityHorizon
                 case Stage.Terrain: StepTerrain(sw, budgetMs); break;
                 case Stage.Shade: StepShade(); break;
                 case Stage.Base: StepBase(sw, budgetMs); break;
-                case Stage.RoadCasing: StepRoads(true, sw, budgetMs); break;
-                case Stage.RoadFill: StepRoads(false, sw, budgetMs); break;
+                case Stage.RoadRender: StepRoadRender(sw, budgetMs); break;
                 case Stage.Boundary: StepBoundary(); break;
                 case Stage.Finalize: StepFinalize(); break;
             }
@@ -357,10 +363,12 @@ namespace CityHorizon
             m_progress = 0.12f + 0.42f * (m_cursor / (float)Size);
             if (m_cursor >= Size)
             {
-                m_stage = Stage.RoadCasing;
+                m_roadPlan = m_map != null && m_map.RoadPlan != null ? m_map.RoadPlan : NavRoadRenderPlan.Empty;
+                Array.Clear(m_roadDepth, 0, m_roadDepth.Length);
+                m_stage = Stage.RoadRender;
                 m_cursor = 0;
-                m_edgeCursor = 0;
-                m_segCursor = 0;
+                m_roadStep = 0;
+                m_roadSub = 0;
             }
         }
 
@@ -375,93 +383,181 @@ namespace CityHorizon
             new Color32(70, 87, 100, 255)      // pedestrian / path
         };
 
-        private void StepRoads(bool casing, Stopwatch sw, float budgetMs)
+        public const float RoadCasingMargin = 0.65f; // thinner ring, map texels per side
+        public static readonly Color32 RoadCasingColor = new Color32(54, 64, 73, 255); // cool slate, readable on both land and road fills
+
+        private static bool HasStub(Vector2 boundary, Vector2 node)
         {
-            if (m_map == null || m_map.Edges == null || m_map.Edges.Length == 0)
-            {
-                m_stage = casing ? Stage.RoadFill : Stage.Boundary;
-                m_edgeCursor = 0;
-                m_segCursor = 0;
-                return;
-            }
-            NavEdge[] edges = m_map.Edges;
-            int guard = 0;
-            while (m_edgeCursor < edges.Length)
-            {
-                if ((guard++ & 15) == 0 && OutOfTime(sw, budgetMs)) break;
-                NavEdge e = edges[m_edgeCursor];
-                int n = e.Pts.Length;
-                if (n < 2 || m_segCursor >= n - 1)
-                {
-                    m_edgeCursor++;
-                    m_segCursor = 0;
-                    continue;
-                }
-                int k = m_segCursor;
-                Vector2 a = e.Pts[k], b = e.Pts[k + 1];
-                float ca = ((a.x + HALF) / TEXEL) - 0.5f;
-                float cb = ((a.y + HALF) / TEXEL) - 0.5f;
-                float da = ((b.x + HALF) / TEXEL) - 0.5f;
-                float db = ((b.y + HALF) / TEXEL) - 0.5f;
-                float baseW = TierWidth[Mathf.Clamp(e.Tier, 0, 3)];
-                if (casing)
-                {
-                    if (e.Tier < 3)
-                        DrawCapsule(ca, cb, da, db, baseW * 0.5f + 1.05f, new Color32(8, 13, 18, 255), 0.92f);
-                }
-                else
-                {
-                    Color32 col = TierColor[Mathf.Clamp(e.Tier, 0, 3)];
-                    DrawCapsule(ca, cb, da, db, baseW * 0.5f, col, e.Tier == 3 ? 0.82f : 1f);
-                }
-                // NetSegment beziers stop at the node boundary (the midpoint between the node's left/right
-                // corners), so every segment used to end a few metres short of an intersection and the
-                // map looked like a pile of dashes. Bridge each end to the node centre to close junctions.
-                if (k == 0) DrawNodeLink(e.Pts[0], e.StartPos, e, baseW, casing);
-                if (k == n - 2) DrawNodeLink(e.Pts[n - 1], e.EndPos, e, baseW, casing);
-                m_segCursor++;
-            }
-            if (m_edgeCursor >= edges.Length)
-            {
-                if (casing)
-                {
-                    m_stage = Stage.RoadFill;
-                    m_edgeCursor = 0;
-                    m_segCursor = 0;
-                    m_progress = 0.76f;
-                }
-                else
-                {
-                    m_stage = Stage.Boundary;
-                    m_progress = 0.92f;
-                }
-                return;
-            }
-            m_progress = 0.68f + (casing ? 0.08f : 0.16f) * Mathf.Clamp01(m_edgeCursor / (float)Mathf.Max(1, edges.Length));
+            return (node - boundary).sqrMagnitude >= 0.04f;
         }
 
-        /// <summary>Draws the short stub between a segment's node-boundary endpoint and the node centre.</summary>
-        private void DrawNodeLink(Vector2 end, Vector2 node, NavEdge e, float baseW, bool casing)
+        private void StepRoadRender(Stopwatch sw, float budgetMs)
         {
-            float wx = node.x - end.x, wz = node.y - end.y;
-            if (wx * wx + wz * wz < 0.04f) return;
-            float ax = ((end.x + HALF) / TEXEL) - 0.5f;
-            float ay = ((end.y + HALF) / TEXEL) - 0.5f;
-            float bx = ((node.x + HALF) / TEXEL) - 0.5f;
-            float by = ((node.y + HALF) / TEXEL) - 0.5f;
-            if (casing)
+            NavRoadRenderPlan plan = m_roadPlan ?? NavRoadRenderPlan.Empty;
+            NavEdge[] edges = m_map != null ? m_map.Edges : null;
+            if (edges == null || plan.Steps.Length == 0)
             {
-                if (e.Tier < 3)
-                    DrawCapsule(ax, ay, bx, by, baseW * 0.5f + 1.05f, new Color32(8, 13, 18, 255), 0.92f);
+                m_stage = Stage.Boundary;
+                m_progress = 0.92f;
+                return;
+            }
+            int guard = 0;
+            while (m_roadStep < plan.Steps.Length)
+            {
+                if ((guard++ & 15) == 0 && OutOfTime(sw, budgetMs)) break;
+                NavRoadDrawStep step = plan.Steps[m_roadStep];
+                NavEdge e = edges[step.Edge];
+                if (e == null || e.Pts == null || e.Pts.Length < 2)
+                {
+                    m_roadStep++;
+                    m_roadSub = 0;
+                    continue;
+                }
+                if (step.Kind == NavRoadDrawKind.EdgeCasing || step.Kind == NavRoadDrawKind.EdgeFill)
+                {
+                    int n = e.Pts.Length;
+                    int segCount = n - 1;
+                    bool hasStartStub = HasStub(e.Pts[0], e.StartPos);
+                    bool hasEndStub = HasStub(e.Pts[n - 1], e.EndPos);
+                    int total = segCount + (hasStartStub ? 1 : 0) + (hasEndStub ? 1 : 0);
+                    if (m_roadSub >= total)
+                    {
+                        m_roadStep++;
+                        m_roadSub = 0;
+                        continue;
+                    }
+                    DrawEdgeCapsule(e, step.Kind == NavRoadDrawKind.EdgeCasing, m_roadSub,
+                                    segCount, hasStartStub, hasEndStub);
+                    m_roadSub++;
+                    if (m_roadSub >= total)
+                    {
+                        m_roadStep++;
+                        m_roadSub = 0;
+                    }
+                }
+                else
+                {
+                    DrawPatchCapsule(e, step);
+                    m_roadStep++;
+                    m_roadSub = 0;
+                }
+            }
+            if (m_roadStep >= plan.Steps.Length)
+            {
+                m_stage = Stage.Boundary;
+                m_progress = 0.92f;
             }
             else
             {
-                Color32 col = TierColor[Mathf.Clamp(e.Tier, 0, 3)];
-                DrawCapsule(ax, ay, bx, by, baseW * 0.5f, col, e.Tier == 3 ? 0.82f : 1f);
+                m_progress = 0.54f + 0.34f * Mathf.Clamp01(m_roadStep / (float)plan.Steps.Length);
             }
         }
 
+        private static float EdgeDeckY(NavEdge e, int i)
+        {
+            Vector3[] p3 = e.Pts3;
+            if (p3 == null || p3.Length == 0) return 0f;
+            if (i < 0) i = 0; else if (i >= p3.Length) i = p3.Length - 1;
+            return p3[i].y;
+        }
+
+        private void DrawEdgeCapsule(NavEdge e, bool casing, int sub, int segCount,
+                                     bool hasStartStub, bool hasEndStub)
+        {
+            int last = e.Pts.Length - 1;
+            Vector2 a, b;
+            float za, zb;
+            if (sub < segCount)
+            {
+                a = e.Pts[sub];
+                b = e.Pts[sub + 1];
+                za = EdgeDeckY(e, sub);
+                zb = EdgeDeckY(e, sub + 1);
+            }
+            else if (hasStartStub && sub == segCount)
+            {
+                a = e.Pts[0];
+                b = e.StartPos;
+                za = zb = EdgeDeckY(e, 0);
+            }
+            else
+            {
+                a = e.Pts[last];
+                b = e.EndPos;
+                za = zb = EdgeDeckY(e, last);
+            }
+            float ax = ((a.x + HALF) / TEXEL) - 0.5f;
+            float ay = ((a.y + HALF) / TEXEL) - 0.5f;
+            float bx = ((b.x + HALF) / TEXEL) - 0.5f;
+            float by = ((b.y + HALF) / TEXEL) - 0.5f;
+            int tier = Mathf.Clamp(e.Tier, 0, 3);
+            float baseW = TierWidth[tier];
+            if (casing)
+            {
+                DrawRoadCapsule(ax, ay, bx, by, baseW * 0.5f + NavTextureBuilder.RoadCasingMargin,
+                                NavTextureBuilder.RoadCasingColor, 0.92f, za, zb);
+            }
+            else
+            {
+                Color32 col = TierColor[tier];
+                DrawRoadCapsule(ax, ay, bx, by, baseW * 0.5f, col, tier == 3 ? 0.82f : 1f, za, zb);
+            }
+        }
+
+        private void DrawPatchCapsule(NavEdge e, NavRoadDrawStep step)
+        {
+            if (e.Tier >= 3) return;
+            int tier = Mathf.Clamp(e.Tier, 0, 3);
+            int last = e.Pts.Length - 1;
+            Vector2 a, b;
+            float za, zb;
+            if (step.Kind == NavRoadDrawKind.PatchStub)
+            {
+                a = step.AtStart ? e.StartPos : e.EndPos;
+                b = step.AtStart ? e.Pts[0] : e.Pts[last];
+                za = zb = EdgeDeckY(e, step.AtStart ? 0 : last);
+            }
+            else
+            {
+                int idx = step.AtStart ? 0 : last;
+                int nIdx = step.AtStart ? 1 : last - 1;
+                a = step.AtStart ? e.Pts[0] : e.Pts[last];
+                b = step.AtStart ? e.Pts[1] : e.Pts[last - 1];
+                za = EdgeDeckY(e, idx);
+                zb = EdgeDeckY(e, nIdx);
+                // Only patch just past this arm's own casing radius. Painting the whole first
+                // 16 m sample would erase the separator casing of a nearby parallel road.
+                float maxReach = (TierWidth[tier] * 0.5f + NavTextureBuilder.RoadCasingMargin) * TEXEL;
+                Vector2 d = b - a;
+                float len = Mathf.Sqrt(d.x * d.x + d.y * d.y);
+                if (len > maxReach && len > 0.0001f)
+                {
+                    float k = maxReach / len;
+                    b = a + d * k;
+                    zb = Mathf.Lerp(za, zb, k);
+                }
+            }
+            if ((b - a).sqrMagnitude < 0.0001f) return;
+            float ax = ((a.x + HALF) / TEXEL) - 0.5f;
+            float ay = ((a.y + HALF) / TEXEL) - 0.5f;
+            float bx = ((b.x + HALF) / TEXEL) - 0.5f;
+            float by = ((b.y + HALF) / TEXEL) - 0.5f;
+            Color32 col = TierColor[tier];
+            DrawRoadCapsule(ax, ay, bx, by, TierWidth[tier] * 0.5f, col, 1f, za, zb);
+        }
+
+        private void DrawRoadCapsule(float ax, float ay, float bx, float by, float radius, Color32 col, float alpha, float za, float zb)
+        {
+            DrawCapsule(ax, ay, bx, by, radius, col, alpha, m_roadDepth, za, zb);
+        }
+
         private void DrawCapsule(float ax, float ay, float bx, float by, float radius, Color32 col, float alpha)
+        {
+            DrawCapsule(ax, ay, bx, by, radius, col, alpha, null, 0f, 0f);
+        }
+
+        private void DrawCapsule(float ax, float ay, float bx, float by, float radius, Color32 col, float alpha,
+                                 float[] depth, float za, float zb)
         {
             float r = radius;
             int x0 = Mathf.Clamp(Mathf.FloorToInt(Mathf.Min(ax, bx) - r - 1f), 0, Size - 1);
@@ -470,8 +566,8 @@ namespace CityHorizon
             int y1 = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(ay, by) + r + 1f), 0, Size - 1);
             float vx = bx - ax, vy = by - ay;
             float len2 = vx * vx + vy * vy;
-            float r2 = r * r;
             float edgeOuter = r + 0.55f;
+            float d0 = za + DepthBias, dz = zb - za;
             for (int y = y0; y <= y1; y++)
             {
                 float py = y - ay;
@@ -485,7 +581,16 @@ namespace CityHorizon
                     if (d2 > edgeOuter * edgeOuter) continue;
                     float d = Mathf.Sqrt(d2);
                     float cov = Mathf.Clamp01(r + 0.5f - d);
-                    if (cov > 0.001f) Blend(row + x, col, alpha * cov);
+                    if (cov <= 0.001f) continue;
+                    int idx = row + x;
+                    if (depth != null)
+                    {
+                        float z = d0 + dz * t;
+                        float prev = depth[idx];
+                        if (z < prev) continue;
+                        if (z > prev) depth[idx] = z;
+                    }
+                    Blend(idx, col, alpha * cov);
                 }
             }
         }
