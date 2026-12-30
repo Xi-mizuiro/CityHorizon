@@ -87,6 +87,28 @@ namespace CityHorizon
         private int m_miniTexFrame = -1;
         private NavRoute m_miniTexRoute;
         private Vector2[] m_miniRoutePts;
+
+        // ---- map navigation route overlay ----
+        // The whole visible route is rendered once into a canvas-sized straight-alpha texture via
+        // a distance field over its DisplayPoints polyline. Casing and cyan core come from the
+        // same field, so corners are round, antialiasing is smooth and no per-segment casing quad
+        // can overlap or cut a notch into the core. Only touched pixels are cleared/composited.
+        private const float RouteCasingWidth = 7.5f;   // logical px (matches the old per-segment stroke)
+        private const float RouteCoreWidth = 4.4f;
+        private static readonly Color RouteCasingColor = new Color(0.025f, 0.05f, 0.075f, 0.82f);
+        private static readonly Color RouteCoreColor = new Color(0.286f, 0.776f, 0.933f, 1f);
+        private Texture2D m_routeTex;
+        private byte[] m_routeRaw;
+        private float[] m_routeDist;
+        private int[] m_routeTouched = new int[4096];
+        private int m_routeTouchedCount;
+        private Vector2[] m_routeScreenPts;
+        private int m_routeW, m_routeH;
+        private bool m_routeValid;
+        private Vector2 m_routeCenter;
+        private float m_routeZoom, m_routeScale, m_routeProgress;
+        private int m_routeMapVer = -1;
+        private NavRoute m_routeRef;
         private int m_scaleTxtKey = int.MinValue;
         private string m_scaleTxtCache = "";
 
@@ -188,14 +210,20 @@ namespace CityHorizon
         private int m_bldMapVer = -1;
         private Vector2 m_bldCenter;
         private float m_bldZoom, m_bldPhys, m_bldCanvasW, m_bldCanvasH;
-        // Double-buffer handoff after a settle rebuild: the previous crisp layer stays opaque while
-        // the new layer fades in over BuildingSwapFadeDuration, so sharpness/outline changes read as
-        // one continuous motion instead of a one-frame pop. When idle the spare texture is reused.
-        private Texture2D m_bldPrevTex;
-        private bool m_bldPrevValid;
-        private Vector2 m_bldPrevCenter;
-        private float m_bldPrevZoom, m_bldPrevCanvasW, m_bldPrevCanvasH;
+        // Smooth handoff after a settle rebuild: old/new layers are cross-dissolved per pixel on
+        // the CPU into a single texture (old*(1-t)+new*t in premultiplied space), so the layer is
+        // only drawn once and translucent edges never stack to a brighter flash. When idle the
+        // spare raw buffer is reused as the next raster target.
+        private byte[] m_bldShownRaw;                  // CPU bytes of the currently displayed layer
+        private byte[] m_bldAlignedRaw;                // old layer resampled onto the new cache grid
+        private byte[] m_bldBlendRaw;                  // crossfade output uploaded while fading
+        private bool m_bldFadeActive;
         private float m_bldSwapProgress = 1f;
+        private int m_bldFadeW, m_bldFadeH;
+        private float m_bldFadeT;
+        private byte[] m_rsSrc, m_rsDst;
+        private int m_rsSW, m_rsSH, m_rsDW, m_rsDH;
+        private float m_rsStepX, m_rsBaseX, m_rsStepY, m_rsBaseY;
         private float m_bldNextLiveRebuild;
 
         // Visible buildings transformed to layer texel space once on the main thread, then rasterised
@@ -644,6 +672,240 @@ namespace CityHorizon
             GUI.matrix = saved;
         }
 
+        /// <summary>Draws the visible navigation route from a cached antialiased distance-field texture.</summary>
+        private void DrawMapRoute(Rect canvas, bool layerAnimating)
+        {
+            NavRoute route = Nav != null && Nav.HasGuidance ? Nav.Route : null;
+            if (route == null || route.Points == null || route.Points.Length < 2) return;
+            if (canvas.width < 1f || canvas.height < 1f) return;
+            float scale = Mathf.Max(0.01f, m_scale);
+            int needW = Mathf.Max(1, Mathf.CeilToInt(canvas.width * scale));
+            int needH = Mathf.Max(1, Mathf.CeilToInt(canvas.height * scale));
+            bool reallocated = false;
+            int capW = needW, capH = needH;
+            if (layerAnimating)
+            {
+                // Map/fullscreen transitions resize the canvas every frame while the centre and
+                // zoom stay put. Adopt the settled fullscreen budget up front (during entering's
+                // prebuild hold) so the route texture and its raw/dist buffers are not reallocated
+                // mid-animation; the texture is centred on the canvas and clipped, so any
+                // capacity >= the current canvas works for every frame of the transition.
+                int fullW = Mathf.CeilToInt(Mathf.Max(1f, m_vw) * scale);
+                int fullH = Mathf.CeilToInt(Mathf.Max(1f, m_vh) * scale);
+                if (fullW > capW) capW = fullW;
+                if (fullH > capH) capH = fullH;
+            }
+            if (m_routeTex == null || m_routeW < 1 || m_routeH < 1 || m_routeW < capW || m_routeH < capH)
+            {
+                AllocateRouteTexture(capW, capH);
+                reallocated = true;
+            }
+            else if (!layerAnimating && (m_routeW > needW + 32 || m_routeH > needH + 32))
+            {
+                // Back to a smaller settled canvas after exiting fullscreen: reclaim the oversized
+                // texture once the transition has finished.
+                AllocateRouteTexture(needW, needH);
+                reallocated = true;
+            }
+
+            bool need = reallocated || !m_routeValid
+                || m_routeScale != scale || m_routeCenter != m_mapCenter || m_routeZoom != m_mapZoom
+                || m_routeMapVer != Nav.MapVersion || !ReferenceEquals(m_routeRef, route)
+                || Mathf.Abs(m_routeProgress - Nav.Progress) >= 0.15f;
+            if (need)
+            {
+                try
+                {
+                    RebuildRouteTexture(route, m_routeW, m_routeH, scale);
+                }
+                catch (Exception ex)
+                {
+                    m_routeValid = false;
+                    CHLog.WarnOnce("map_route_tex", "Map route overlay rebuild failed: " + ex.Message);
+                    return;
+                }
+            }
+            if (m_routeTex == null) return;
+            Color old = GUI.color;
+            GUI.color = PageColor(Color.white);
+            GUI.BeginClip(new Rect(canvas.x, canvas.y, canvas.width, canvas.height));
+            try
+            {
+                float drawW = m_routeW / scale;
+                float drawH = m_routeH / scale;
+                float x0 = (canvas.width - drawW) * 0.5f;
+                float y0 = (canvas.height - drawH) * 0.5f;
+                GUI.DrawTexture(new Rect(x0, y0, drawW, drawH), m_routeTex, ScaleMode.StretchToFill, true);
+            }
+            finally
+            {
+                GUI.EndClip();
+            }
+            GUI.color = old;
+        }
+
+        private void AllocateRouteTexture(int tw, int th)
+        {
+            if (m_routeTex != null) UnityEngine.Object.Destroy(m_routeTex);
+            m_routeTex = new Texture2D(tw, th, TextureFormat.RGBA32, false);
+            m_routeTex.hideFlags = HideFlags.HideAndDontSave;
+            m_routeTex.name = "CityHorizonMapRoute";
+            m_routeTex.wrapMode = TextureWrapMode.Clamp;
+            m_routeTex.filterMode = FilterMode.Bilinear;
+            m_routeW = tw;
+            m_routeH = th;
+            m_routeRaw = new byte[tw * th * 4];
+            m_routeDist = new float[tw * th];
+            m_routeTouchedCount = 0;
+            m_routeValid = false;
+        }
+
+        private void RebuildRouteTexture(NavRoute route, int tw, int th, float scale)
+        {
+            // Clear only pixels painted by the previous build; the distance array was already
+            // reset while composing, but clear it again defensively. A freshly allocated texture
+            // starts with m_routeTouchedCount == 0 and zeroed buffers.
+            byte[] raw = m_routeRaw;
+            float[] dist = m_routeDist;
+            int prevCount = Mathf.Min(m_routeTouchedCount, m_routeTouched.Length);
+            for (int i = 0; i < prevCount; i++)
+            {
+                int idx = m_routeTouched[i];
+                dist[idx] = 0f;
+                int y = idx / tw;
+                int x = idx - y * tw;
+                int off = ((th - 1 - y) * tw + x) * 4;
+                raw[off] = 0; raw[off + 1] = 0; raw[off + 2] = 0; raw[off + 3] = 0;
+            }
+            m_routeTouchedCount = 0;
+
+            bool useDisplay = route.DisplayPoints != null && route.DisplayCum != null
+                && route.DisplayPoints.Length >= 2 && route.DisplayPoints.Length == route.DisplayCum.Length;
+            Vector2[] src = useDisplay ? route.DisplayPoints : route.Points;
+            float[] segCum = useDisplay ? route.DisplayCum : route.Cum;
+            int n = src.Length;
+            if (m_routeScreenPts == null || m_routeScreenPts.Length < n) m_routeScreenPts = new Vector2[n];
+
+            float halfW = tw * 0.5f;
+            float halfH = th * 0.5f;
+            float zoomPix = m_mapZoom * scale;
+            for (int i = 0; i < n; i++)
+            {
+                m_routeScreenPts[i] = new Vector2(
+                    halfW + (src[i].x - m_mapCenter.x) * zoomPix,
+                    halfH - (src[i].y - m_mapCenter.y) * zoomPix);
+            }
+
+            float outerHalf = RouteCasingWidth * 0.5f * scale;
+            float fillHalf = RouteCoreWidth * 0.5f * scale;
+            if (fillHalf > outerHalf - 0.25f) fillHalf = Mathf.Max(0.1f, outerHalf - 0.25f);
+            float stampR = outerHalf + 1.25f;
+            float progress = Nav.Progress;
+            int tc = 0;
+            int[] touched = m_routeTouched;
+
+            for (int i = 1; i < n; i++)
+            {
+                if (RouteSegPassed(segCum, i, progress)) continue;
+                Vector2 a = m_routeScreenPts[i - 1], b = m_routeScreenPts[i];
+                float dx = b.x - a.x, dy = b.y - a.y;
+                float len2 = dx * dx + dy * dy;
+                float minX = Mathf.Min(a.x, b.x) - stampR;
+                float maxX = Mathf.Max(a.x, b.x) + stampR;
+                float minY = Mathf.Min(a.y, b.y) - stampR;
+                float maxY = Mathf.Max(a.y, b.y) + stampR;
+                if (maxX < 0f || maxY < 0f || minX > tw || minY > th) continue;
+                int x0 = Mathf.Max(0, Mathf.FloorToInt(minX));
+                int x1 = Mathf.Min(tw - 1, Mathf.CeilToInt(maxX));
+                int y0 = Mathf.Max(0, Mathf.FloorToInt(minY));
+                int y1 = Mathf.Min(th - 1, Mathf.CeilToInt(maxY));
+                if (x1 < x0 || y1 < y0) continue;
+                float invLen2 = len2 > 0.000001f ? 1f / len2 : 0f;
+                for (int y = y0; y <= y1; y++)
+                {
+                    float py = y + 0.5f - a.y;
+                    int row = y * tw;
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        float px = x + 0.5f - a.x;
+                        float t = invLen2 > 0f ? Mathf.Clamp01((px * dx + py * dy) * invLen2) : 0f;
+                        float qx = px - dx * t, qy = py - dy * t;
+                        float stored = qx * qx + qy * qy + 1f; // 0 stays "untouched" sentinel
+                        int idx = row + x;
+                        float cur = dist[idx];
+                        if (cur == 0f)
+                        {
+                            dist[idx] = stored;
+                            if (tc == touched.Length) Array.Resize(ref touched, touched.Length * 2);
+                            touched[tc++] = idx;
+                        }
+                        else if (stored < cur)
+                        {
+                            dist[idx] = stored;
+                        }
+                    }
+                }
+            }
+            m_routeTouched = touched;
+            m_routeTouchedCount = tc;
+
+            float cr = RouteCasingColor.r, cg = RouteCasingColor.g, cb = RouteCasingColor.b, ca = RouteCasingColor.a;
+            float fr = RouteCoreColor.r, fg = RouteCoreColor.g, fb = RouteCoreColor.b;
+            float edgeOut = outerHalf + 0.5f;
+            float edgeFill = fillHalf + 0.5f;
+            for (int k = 0; k < tc; k++)
+            {
+                int idx = touched[k];
+                float stored = dist[idx];
+                dist[idx] = 0f;
+                if (stored <= 0f) continue;
+                float d = Mathf.Sqrt(stored - 1f);
+                if (d >= edgeOut) continue;
+                float covOuter = edgeOut - d;
+                if (covOuter > 1f) covOuter = 1f;
+                float covFill = edgeFill - d;
+                if (covFill < 0f) covFill = 0f;
+                else if (covFill > 1f) covFill = 1f;
+                float a0 = ca * covOuter;
+                float a1 = covFill;
+                float invA = a1 + a0 * (1f - a1);
+                if (invA <= 0.0001f) continue;
+                float wFill = a1 / invA;
+                float wCase = a0 * (1f - a1) / invA;
+                int y = idx / tw;
+                int x = idx - y * tw;
+                int off = ((th - 1 - y) * tw + x) * 4;
+                raw[off] = (byte)(EncodeRouteSrgb(fr * wFill + cr * wCase) * 255f + 0.5f);
+                raw[off + 1] = (byte)(EncodeRouteSrgb(fg * wFill + cg * wCase) * 255f + 0.5f);
+                raw[off + 2] = (byte)(EncodeRouteSrgb(fb * wFill + cb * wCase) * 255f + 0.5f);
+                int ai = (int)(invA * 255f + 0.5f);
+                raw[off + 3] = (byte)(ai > 255 ? 255 : ai);
+            }
+
+            m_routeTex.LoadRawTextureData(raw);
+            m_routeTex.Apply(false, false);
+            m_routeScale = scale;
+            m_routeCenter = m_mapCenter;
+            m_routeZoom = m_mapZoom;
+            m_routeMapVer = Nav.MapVersion;
+            m_routeRef = route;
+            m_routeProgress = progress;
+            m_routeValid = true;
+        }
+
+        /// <summary>
+        /// The route texture is uploaded as sRGB and decoded by Unity's linear colour space, while
+        /// GUI.color values (the old per-segment route) land on screen directly. Gamma-encode the
+        /// finished on-screen channel so the baked cyan/casing keep the same visible colour.
+        /// </summary>
+        private static float EncodeRouteSrgb(float c)
+        {
+            if (c <= 0f) return 0f;
+            if (c >= 1f) return 1f;
+            if (c <= 0.0031308f) return 12.92f * c;
+            return 1.055f * Mathf.Pow(c, 1f / 2.4f) - 0.055f;
+        }
+
         /// <summary>
         /// Matrix-free thick line for content inside a GUI clip. Rotating GUI.matrix inside a clip
         /// also rotates the clip rectangle in Unity 5.6, so 2D overlays inside clips use overlapping
@@ -727,14 +989,17 @@ namespace CityHorizon
         {
             NavRoute route = Nav != null && Nav.HasGuidance ? Nav.Route : null;
             if (route == null || route.Points == null || route.Points.Length < 2) return;
-            int n = route.Points.Length;
+            bool useDisplay = route.DisplayPoints != null && route.DisplayCum != null
+                && route.DisplayPoints.Length >= 2 && route.DisplayPoints.Length == route.DisplayCum.Length;
+            Vector2[] src = useDisplay ? route.DisplayPoints : route.Points;
+            float[] segCum = useDisplay ? route.DisplayCum : route.Cum;
+            int n = src.Length;
             if (m_miniRoutePts == null || m_miniRoutePts.Length < n) m_miniRoutePts = new Vector2[n];
 
             float ppm = size / Mathf.Max(1f, view);
             float half = size * 0.5f;
             float ca = Mathf.Cos(yawDeg * Mathf.Deg2Rad);
             float sa = Mathf.Sin(yawDeg * Mathf.Deg2Rad);
-            Vector2[] src = route.Points;
             for (int i = 0; i < n; i++)
             {
                 float rx = src[i].x - center.x;
@@ -744,20 +1009,25 @@ namespace CityHorizon
             }
 
             float texPerGui = size / Mathf.Max(1f, inner);
-            // Same two-pass stroke (dark casing, cyan core) as before, scaled with the minimap size.
+            // Same two-pass stroke (dark casing, cyan core) as the big map, using the exact same
+            // colours/widths. Minimap pixels are stored sRGB-encoded like the base map, so encode
+            // the final on-screen channels or the texture decode makes the route look too dark.
+            Color casing = RouteCasingColor;
+            Color core = RouteCoreColor;
             for (int pass = 0; pass < 2; pass++)
             {
-                float radius = (pass == 0 ? 7.4f : 4.2f) * 0.5f * texPerGui;
+                float radius = (pass == 0 ? RouteCasingWidth : RouteCoreWidth) * 0.5f * texPerGui;
                 if (radius < 0.6f) radius = 0.6f;
-                float cr = pass == 0 ? 0.03f : 0.286f;
-                float cg = pass == 0 ? 0.06f : 0.776f;
-                float cb = pass == 0 ? 0.09f : 0.933f;
-                float calpha = pass == 0 ? 0.86f : 1f;
+                Color c = pass == 0 ? casing : core;
+                float cr = EncodeRouteSrgb(c.r);
+                float cg = EncodeRouteSrgb(c.g);
+                float cb = EncodeRouteSrgb(c.b);
+                float calpha = c.a;
                 Vector2 prev = m_miniRoutePts[0];
                 for (int i = 1; i < n; i++)
                 {
                     Vector2 cur = m_miniRoutePts[i];
-                    if (!RouteSegPassed(route, i, Nav.Progress))
+                    if (!RouteSegPassed(segCum, i, Nav.Progress))
                         RasterMinimapCapsule(px, size, prev.x, prev.y, cur.x, cur.y, radius, cr, cg, cb, calpha);
                     prev = cur;
                 }
@@ -1622,11 +1892,11 @@ namespace CityHorizon
         }
 
         /// <summary>True once the whole polyline segment ending at point i lies behind the car.</summary>
-        private static bool RouteSegPassed(NavRoute route, int i, float progress)
+        private static bool RouteSegPassed(float[] cum, int i, float progress)
         {
-            if (route == null || route.Cum == null || progress <= 1.5f) return false;
-            if (i <= 0 || i >= route.Cum.Length) return false;
-            return route.Cum[i] <= progress - 3f;
+            if (cum == null || progress <= 1.5f) return false;
+            if (i <= 0 || i >= cum.Length) return false;
+            return cum[i] <= progress - 3f;
         }
 
         private Vector2 MapScreenToWorld(Vector2 guiPos, Rect canvas)
@@ -1923,14 +2193,13 @@ namespace CityHorizon
             GUI.DrawTexture(new Rect(x, y, w, h), tex, ScaleMode.StretchToFill, true);
         }
 
-        /// <summary>Advances the old/new building-layer crossfade; ended fades keep the old texture as a spare.</summary>
+        /// <summary>Advances the old/new building-layer cross-dissolve and re-uploads the blended frame.</summary>
         private void AdvanceBuildingSwapFade()
         {
-            if (!m_bldPrevValid) return;
+            if (!m_bldFadeActive) return;
             if (!m_animEnabled)
             {
-                m_bldPrevValid = false;
-                m_bldSwapProgress = 1f;
+                FinishBuildingFade();
                 return;
             }
             float dt = Time.unscaledDeltaTime;
@@ -1939,18 +2208,142 @@ namespace CityHorizon
             m_bldSwapProgress += dt / BuildingSwapFadeDuration;
             if (m_bldSwapProgress >= 1f)
             {
-                m_bldSwapProgress = 1f;
-                m_bldPrevValid = false;
+                FinishBuildingFade();
+                return;
+            }
+            float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(m_bldSwapProgress));
+            BlendBuildingRawAt(t);
+            if (m_bldTex != null && m_bldBlendRaw != null)
+            {
+                m_bldTex.LoadRawTextureData(m_bldBlendRaw);
+                m_bldTex.Apply(false, false);
             }
         }
 
-        /// <summary>Drops the cached previous building layer (used when the map panel closes/reopens).</summary>
+        private void FinishBuildingFade()
+        {
+            if (m_bldFadeActive && m_bldTex != null && m_bldRaw != null)
+            {
+                m_bldTex.LoadRawTextureData(m_bldRaw);
+                m_bldTex.Apply(false, false);
+            }
+            byte[] oldShown = m_bldShownRaw;
+            m_bldShownRaw = m_bldRaw;
+            m_bldRaw = m_bldBlendRaw ?? oldShown;
+            m_bldBlendRaw = null;
+            m_bldFadeActive = false;
+            m_bldSwapProgress = 1f;
+        }
+
+        /// <summary>Drops CPU fade buffers when the map panel closes/reopens.</summary>
         private void ReleaseBuildingSwapTexture()
         {
-            if (m_bldPrevTex != null) UnityEngine.Object.Destroy(m_bldPrevTex);
-            m_bldPrevTex = null;
-            m_bldPrevValid = false;
+            m_bldShownRaw = null;
+            m_bldAlignedRaw = null;
+            m_bldBlendRaw = null;
+            m_bldFadeActive = false;
             m_bldSwapProgress = 1f;
+        }
+
+        /// <summary>Resamples the previously displayed layer straight-alpha bytes onto the new cache grid.</summary>
+        private void ResampleBuildingRaw(byte[] src, int sw, int sh, float srcPhys, Vector2 srcCenter,
+                                         byte[] dst, int dw, int dh, float dstPhys, Vector2 dstCenter)
+        {
+            m_rsSrc = src; m_rsDst = dst;
+            m_rsSW = sw; m_rsSH = sh; m_rsDW = dw; m_rsDH = dh;
+            float sx = srcPhys / Mathf.Max(0.0001f, dstPhys);
+            float srcOffX = sw * 0.5f - srcCenter.x * srcPhys;
+            float srcOffY = sh * 0.5f - srcCenter.y * srcPhys;
+            float dstOffX = dw * 0.5f - dstCenter.x * dstPhys;
+            float dstOffY = dh * 0.5f - dstCenter.y * dstPhys;
+            m_rsStepX = sx; m_rsBaseX = srcOffX - dstOffX * sx;
+            m_rsStepY = sx; m_rsBaseY = srcOffY - dstOffY * sx;
+            EnsureBandPool();
+            m_bandPool.Run(ResampleBuildingBand);
+            if (m_bandWorkerError != null)
+            {
+                CHLog.Warn("Map building resample worker failed: " + m_bandWorkerError);
+                m_bandWorkerError = null;
+            }
+        }
+
+        private void ResampleBuildingBand(int band, int bands)
+        {
+            int sw = m_rsSW, sh = m_rsSH, dw = m_rsDW, dh = m_rsDH;
+            int y0 = dh * band / bands;
+            int y1 = dh * (band + 1) / bands;
+            byte[] src = m_rsSrc, dst = m_rsDst;
+            int rowBytes = dw * 4;
+            int syBase = y0 * rowBytes;
+            // Compute per-row source Y once, then walk X bilinearly.
+            for (int y = y0; y < y1; y++, syBase += rowBytes)
+            {
+                float sy = Mathf.Clamp((y + 0.5f) * m_rsStepY + m_rsBaseY - 0.5f, 0f, sh - 1f);
+                int iy0 = (int)sy;
+                int iy1 = iy0 + 1 < sh ? iy0 + 1 : iy0;
+                float fy = sy - iy0;
+                float wy0 = 1f - fy, wy1 = fy;
+                int row0 = iy0 * sw * 4, row1 = iy1 * sw * 4;
+                int p = syBase;
+                for (int x = 0; x < dw; x++, p += 4)
+                {
+                    float sx = Mathf.Clamp((x + 0.5f) * m_rsStepX + m_rsBaseX - 0.5f, 0f, sw - 1f);
+                    int ix0 = (int)sx;
+                    int ix1 = ix0 + 1 < sw ? ix0 + 1 : ix0;
+                    float fx = sx - ix0;
+                    float w00 = (1f - fx) * wy0, w10 = fx * wy0;
+                    float w01 = (1f - fx) * wy1, w11 = fx * wy1;
+                    int i00 = row0 + ix0 * 4, i10 = row0 + ix1 * 4;
+                    int i01 = row1 + ix0 * 4, i11 = row1 + ix1 * 4;
+                    // Straight-alpha channels are filtered independently, matching the old
+                    // bilinear-scaled draw this layer used to show during a cache handoff.
+                    dst[p] = (byte)(src[i00] * w00 + src[i10] * w10 + src[i01] * w01 + src[i11] * w11 + 0.5f);
+                    dst[p + 1] = (byte)(src[i00 + 1] * w00 + src[i10 + 1] * w10 + src[i01 + 1] * w01 + src[i11 + 1] * w11 + 0.5f);
+                    dst[p + 2] = (byte)(src[i00 + 2] * w00 + src[i10 + 2] * w10 + src[i01 + 2] * w01 + src[i11 + 2] * w11 + 0.5f);
+                    dst[p + 3] = (byte)(src[i00 + 3] * w00 + src[i10 + 3] * w10 + src[i01 + 3] * w01 + src[i11 + 3] * w11 + 0.5f);
+                }
+            }
+        }
+
+        /// <summary>Cross-dissolves old and new building layers in premultiplied space into one raw buffer.</summary>
+        private void BlendBuildingRawAt(float t)
+        {
+            m_bldFadeT = Mathf.Clamp01(t);
+            m_bldFadeW = m_bldW;
+            m_bldFadeH = m_bldH;
+            EnsureBandPool();
+            m_bandPool.Run(BlendBuildingBand);
+            if (m_bandWorkerError != null)
+            {
+                CHLog.Warn("Map building fade worker failed: " + m_bandWorkerError);
+                m_bandWorkerError = null;
+            }
+        }
+
+        private void BlendBuildingBand(int band, int bands)
+        {
+            int w = m_bldFadeW, h = m_bldFadeH;
+            int y0 = h * band / bands;
+            int y1 = h * (band + 1) / bands;
+            int start = y0 * w * 4, count = (y1 - y0) * w * 4;
+            byte[] oldRaw = m_bldAlignedRaw, newRaw = m_bldRaw, outRaw = m_bldBlendRaw;
+            Array.Clear(outRaw, start, count);
+            float t = m_bldFadeT, u = 1f - t;
+            int end = start + count;
+            for (int i = start; i < end; i += 4)
+            {
+                int oa = oldRaw[i + 3], na = newRaw[i + 3];
+                if ((oa | na) == 0) continue;
+                float w0 = oa * u, w1 = na * t;
+                float sum = w0 + w1;
+                if (sum <= 0.0001f) continue;
+                float inv = 1f / sum;
+                outRaw[i] = (byte)((oldRaw[i] * w0 + newRaw[i] * w1) * inv + 0.5f);
+                outRaw[i + 1] = (byte)((oldRaw[i + 1] * w0 + newRaw[i + 1] * w1) * inv + 0.5f);
+                outRaw[i + 2] = (byte)((oldRaw[i + 2] * w0 + newRaw[i + 2] * w1) * inv + 0.5f);
+                int a = (int)(sum + 0.5f);
+                outRaw[i + 3] = (byte)(a > 255 ? 255 : a);
+            }
         }
 
         private void DrawMapCanvas(ModSettings s, Rect canvas, Rect cacheCanvas,
@@ -2088,6 +2481,8 @@ namespace CityHorizon
                 {
                     if (allowFull)
                     {
+                        // Cross-dissolve the rebuilt crisp layer with the currently displayed one
+                        // (blended on the CPU into a single texture, so edges never double-cover).
                         RebuildBuildingLayer(btw, bth, bPhys, bScale, bCoverW, bCoverH,
                             s.MapColorBuildings, true);
                     }
@@ -2105,21 +2500,8 @@ namespace CityHorizon
                     GUI.BeginClip(canvas);
                     try
                     {
-                        bool fading = m_bldPrevValid && m_bldPrevTex != null && m_bldSwapProgress < 1f;
-                        if (fading)
-                        {
-                            DrawCachedLayer(m_bldPrevTex, m_bldPrevCenter, m_bldPrevZoom, m_bldPrevCanvasW, m_bldPrevCanvasH,
-                                            canvas, new Color(1f, 1f, 1f, m_bldAlpha), viewSettled);
-                            float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(m_bldSwapProgress));
-                            if (t > 0f)
-                                DrawCachedLayer(m_bldTex, m_bldCenter, m_bldZoom, m_bldCanvasW, m_bldCanvasH,
-                                                canvas, new Color(1f, 1f, 1f, m_bldAlpha * t), viewSettled);
-                        }
-                        else
-                        {
-                            DrawCachedLayer(m_bldTex, m_bldCenter, m_bldZoom, m_bldCanvasW, m_bldCanvasH,
-                                            canvas, new Color(1f, 1f, 1f, m_bldAlpha), viewSettled);
-                        }
+                        DrawCachedLayer(m_bldTex, m_bldCenter, m_bldZoom, m_bldCanvasW, m_bldCanvasH,
+                                        canvas, new Color(1f, 1f, 1f, m_bldAlpha), viewSettled);
                     }
                     finally
                     {
@@ -2173,34 +2555,9 @@ namespace CityHorizon
                 }
             }
 
-            // ---- route (drawn outside the clip with pre-clipped segments: rotating GUI.matrix
-            // inside a clip rotates the clip rect in Unity 5.6 and breaks the line into pieces) ----
+            // ---- navigation route overlay: one antialiased distance-field texture, clipped to the map ----
             if (Nav.HasGuidance && Nav.Route != null && Nav.Route.Points != null && Nav.Route.Points.Length >= 2)
-            {
-                Vector2[] pts = Nav.Route.Points;
-                Rect cr = new Rect(canvas.x, canvas.y, canvas.width, canvas.height);
-                Vector2 prevG = Vector2.zero;
-                bool hasPrev = false;
-                for (int i = 0; i < pts.Length; i++)
-                {
-                    Vector2 curG = new Vector2(canvas.x + halfWc + (pts[i].x - m_mapCenter.x) * m_mapZoom,
-                                               canvas.y + halfHc - (pts[i].y - m_mapCenter.y) * m_mapZoom);
-                    if (hasPrev)
-                    {
-                        if (!RouteSegPassed(Nav.Route, i, Nav.Progress))
-                        {
-                            Vector2 ca, cb;
-                            if (ClipSegmentRect(prevG, curG, cr, out ca, out cb))
-                            {
-                                DrawRotatedLine(ca, cb, 7.5f, new Color(0.025f, 0.05f, 0.075f, 0.82f), m_texWhite, Vector2.zero);
-                                DrawRotatedLine(ca, cb, 4.4f, new Color(0.286f, 0.776f, 0.933f, 1f), m_texWhite, Vector2.zero);
-                            }
-                        }
-                    }
-                    prevG = curG;
-                    hasPrev = true;
-                }
-            }
+                DrawMapRoute(canvas, layerAnimating);
 
             Vector2 mapClip = new Vector2(canvas.x, canvas.y);
             GUI.BeginClip(canvas);
@@ -2834,68 +3191,29 @@ namespace CityHorizon
                 }
             }
 
-            bool keepOld = crossfade && m_animEnabled && m_bldValid && m_bldTex != null;
-            Texture2D oldCur = m_bldTex;
-            Texture2D target = null;
-            if (keepOld)
+            // Snapshot the currently displayed CPU bytes before the cache metadata below is replaced.
+            byte[] oldDisplay = m_bldFadeActive ? m_bldBlendRaw : m_bldShownRaw;
+            int oldW = m_bldW, oldH = m_bldH;
+            Vector2 oldCenter = m_bldCenter;
+            float oldPhys = m_bldPhys;
+            bool doFade = crossfade && m_animEnabled && m_bldValid && m_bldTex != null
+                && oldDisplay != null && oldW > 0 && oldH > 0 && oldDisplay.Length == oldW * oldH * 4;
+            if (doFade)
             {
-                // Preserve the currently displayed layer for the crossfade; rasterise into the
-                // spare texture when it matches, otherwise allocate a fresh one.
-                if (m_bldPrevTex != null && m_bldPrevTex.width == tw && m_bldPrevTex.height == th)
-                {
-                    target = m_bldPrevTex;
-                    m_bldPrevTex = null;
-                }
-                else
-                {
-                    if (m_bldPrevTex != null) UnityEngine.Object.Destroy(m_bldPrevTex);
-                    m_bldPrevTex = null;
-                    target = CreateBuildingTexture(tw, th);
-                }
+                if (m_bldAlignedRaw == null || m_bldAlignedRaw.Length != rawBytes)
+                    m_bldAlignedRaw = new byte[rawBytes];
+                ResampleBuildingRaw(oldDisplay, oldW, oldH, oldPhys, oldCenter,
+                                    m_bldAlignedRaw, tw, th, phys, m_mapCenter);
             }
-            else if (m_bldTex != null && m_bldTex.width == tw && m_bldTex.height == th)
+
+            if (m_bldTex != null && (m_bldTex.width != tw || m_bldTex.height != th))
             {
-                // No crossfade: reuse the current texture in place and release any spare.
-                target = m_bldTex;
+                UnityEngine.Object.Destroy(m_bldTex);
                 m_bldTex = null;
-                if (m_bldPrevTex != null) UnityEngine.Object.Destroy(m_bldPrevTex);
-                m_bldPrevTex = null;
             }
-            else
-            {
-                if (m_bldTex != null) UnityEngine.Object.Destroy(m_bldTex);
-                m_bldTex = null;
-                if (m_bldPrevTex != null && m_bldPrevTex.width == tw && m_bldPrevTex.height == th)
-                {
-                    target = m_bldPrevTex;
-                    m_bldPrevTex = null;
-                }
-                else
-                {
-                    if (m_bldPrevTex != null) UnityEngine.Object.Destroy(m_bldPrevTex);
-                    m_bldPrevTex = null;
-                    target = CreateBuildingTexture(tw, th);
-                }
-            }
-            target.LoadRawTextureData(m_bldRaw);
-            target.Apply(false, false);
-            if (keepOld)
-            {
-                m_bldPrevTex = oldCur;
-                m_bldPrevCenter = m_bldCenter;
-                m_bldPrevZoom = m_bldZoom;
-                m_bldPrevCanvasW = m_bldCanvasW;
-                m_bldPrevCanvasH = m_bldCanvasH;
-                m_bldPrevValid = true;
-                m_bldSwapProgress = 0f;
-            }
-            else
-            {
-                m_bldPrevValid = false;
-                m_bldSwapProgress = 1f;
-            }
-            m_bldTex = target;
-            m_bldValid = true;
+            if (m_bldTex == null) m_bldTex = CreateBuildingTexture(tw, th);
+            Texture2D target = m_bldTex;
+
             m_bldColored = colored;
             m_bldSnapVer = m_bSnapVer;
             m_bldMapVer = Nav.MapVersion;
@@ -2906,6 +3224,40 @@ namespace CityHorizon
             m_bldPhys = phys;
             m_bldCanvasW = coverW;
             m_bldCanvasH = coverH;
+
+            if (doFade)
+            {
+                // The just-resampled display buffer is no longer needed as source bytes, so it
+                // doubles as the crossfade output buffer (alternating with the raster target).
+                if (oldDisplay != null && oldDisplay.Length == rawBytes)
+                {
+                    m_bldShownRaw = null;
+                    m_bldBlendRaw = oldDisplay;
+                }
+                else
+                {
+                    m_bldShownRaw = null;
+                    if (m_bldBlendRaw == null || m_bldBlendRaw.Length != rawBytes)
+                        m_bldBlendRaw = new byte[rawBytes];
+                }
+                m_bldFadeActive = true;
+                m_bldSwapProgress = 0f;
+                BlendBuildingRawAt(0f);
+                target.LoadRawTextureData(m_bldBlendRaw);
+            }
+            else
+            {
+                target.LoadRawTextureData(m_bldRaw);
+                byte[] scratch = m_bldBlendRaw ?? m_bldShownRaw;
+                m_bldShownRaw = m_bldRaw;
+                m_bldRaw = scratch;
+                m_bldBlendRaw = null;
+                m_bldFadeActive = false;
+                m_bldSwapProgress = 1f;
+            }
+            target.Apply(false, false);
+            m_bldTex = target;
+            m_bldValid = true;
         }
 
         private static Texture2D CreateBuildingTexture(int tw, int th)

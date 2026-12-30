@@ -29,6 +29,12 @@ namespace CityHorizon
     public class NavRoute
     {
         public Vector2[] Points;
+        // Render-only polyline: same road centrelines as Points, but the straight chord that
+        // Points makes between two clipped edge ends at a junction is replaced by a smooth
+        // tangent-continuous curve sampled into DisplayPoints. Points/Cum stay untouched for
+        // projection, turn distances, progress and all navigation logic.
+        public Vector2[] DisplayPoints;
+        public float[] DisplayCum;
         public Vector3[] Path3;   // driving-lane centreline in 3D (x, road height, z)
         public float[] Cum3;      // route distance (same units as Cum) for each Path3 point
         public ushort[] SegIds;   // road segment id that owns each Path3 point (0 at junctions)
@@ -407,8 +413,9 @@ namespace CityHorizon
                 if (i == cn - 2) roles[cn - 1] = r; // arrival keeps the lane of the last manoeuvre
             }
 
-            // ---- build polyline + 3D lane path + turn events ----
+            // ---- build polyline + display polyline + 3D lane path + turn events ----
             List<Vector2> pts = new List<Vector2>(128);
+            List<Vector2> drawPts = new List<Vector2>(192);
             List<NavTurnEvent> turns = new List<NavTurnEvent>(12);
             List<float> turnCumCheck = new List<float>();
             List<Vector3> lanePts = new List<Vector3>(192);
@@ -416,11 +423,14 @@ namespace CityHorizon
             List<ushort> laneSeg = new List<ushort>(192);
             float cum = 0f;
             pts.Add(sh.Point);
+            drawPts.Add(sh.Point);
             float eta = 0f;
 
             // remainder of start arc (starts in the lane nearest to the car, ends in the planned lane)
             int startLaneOut = RoleLaneIndex(roles[0], startLaneCount);
+            int startBefore = pts.Count;
             AppendEdgeRange(pts, lanePts, laneS, laneSeg, ref cum, sEdge, startF, startMeters, lenStart, startLaneIn, startLaneOut);
+            for (int j = startBefore; j < pts.Count; j++) AddDisplayPoint(drawPts, pts[j]);
             eta += (1f - fStart) * sa.Time;
             float plannedLen = (1f - fStart) * lenStart;
 
@@ -448,18 +458,27 @@ namespace CityHorizon
                 int laneCnt = LaneCount(e, a.Forward);
                 int laneIn = RoleLaneIndex(roles[i - 1], laneCnt);
                 int laneOut = RoleLaneIndex(roles[i], laneCnt);
+                float endMeters = last ? fGoal * a.Length : a.Length;
+                int before = pts.Count;
+                AppendEdgeRange(pts, lanePts, laneS, laneSeg, ref cum, e, a.Forward, 0f, endMeters, laneIn, laneOut);
                 if (last)
                 {
-                    float endMeters = fGoal * a.Length;
-                    AppendEdgeRange(pts, lanePts, laneS, laneSeg, ref cum, e, a.Forward, 0f, endMeters, laneIn, laneOut);
                     eta += fGoal * a.Time;
                     plannedLen += endMeters;
                 }
                 else
                 {
-                    AppendEdgeRange(pts, lanePts, laneS, laneSeg, ref cum, e, a.Forward, 0f, a.Length, laneIn, laneOut);
                     eta += a.Time;
                     plannedLen += a.Length;
+                }
+                if (pts.Count > before)
+                {
+                    // Replace the raw edge-end -> next-edge-start chord with a tangent curve
+                    // running inside the junction, so the map route rounds corners instead of
+                    // cutting across the node with a huge diagonal.
+                    AddDisplayJunction(drawPts, pts[before], prev.DirEnd, a.DirStart,
+                                       map.Nodes[prev.ToNode].Pos);
+                    for (int j = before + 1; j < pts.Count; j++) AddDisplayPoint(drawPts, pts[j]);
                 }
                 prev = a;
                 prevEndCum = cum;
@@ -469,7 +488,9 @@ namespace CityHorizon
             NavEdge destEdge = map.Edges[dh.Edge];
             int destLane = RoleLaneIndex(roles[cn - 1], LaneCount(destEdge, prev.Forward));
             Vector3 dest3 = LanePointAtEdgeDistance(destEdge, dh.U * destEdge.Length, prev.Forward, destLane);
+            int destBefore = pts.Count;
             AddPoint2D(pts, dh.Point, ref cum);
+            for (int j = destBefore; j < pts.Count; j++) AddDisplayPoint(drawPts, pts[j]);
             // recompute cum strictly from final points
             float[] cumArr = new float[pts.Count];
             float totalLen = 0f;
@@ -477,6 +498,19 @@ namespace CityHorizon
             {
                 totalLen += Vector2.Distance(pts[i - 1], pts[i]);
                 cumArr[i] = totalLen;
+            }
+            Vector2[] displayArr = drawPts.ToArray();
+            float[] displayCum = new float[displayArr.Length];
+            float displayLen = 0f;
+            for (int i = 1; i < displayArr.Length; i++)
+            {
+                displayLen += Vector2.Distance(displayArr[i - 1], displayArr[i]);
+                displayCum[i] = displayLen;
+            }
+            if (displayLen > 0.01f && totalLen > 0.01f)
+            {
+                float cumScale = totalLen / displayLen;
+                for (int i = 1; i < displayCum.Length; i++) displayCum[i] *= cumScale;
             }
             // drop degenerate tail turns beyond destination
             for (int i = turns.Count - 1; i >= 0; i--)
@@ -513,6 +547,8 @@ namespace CityHorizon
             NavRoute route = new NavRoute();
             route.Points = pts.ToArray();
             route.Cum = cumArr;
+            route.DisplayPoints = displayArr;
+            route.DisplayCum = displayCum;
             route.Path3 = SanitizeLane(lanePts, dest3);
             route.Cum3 = NormalizeCum3(laneS, route.Path3.Length, totalLen);
             route.SegIds = PadSegIds(laneSeg, route.Path3.Length);
@@ -584,6 +620,8 @@ namespace CityHorizon
             NavRoute route = new NavRoute();
             route.Points = pts.ToArray();
             route.Cum = cumArr;
+            route.DisplayPoints = route.Points;
+            route.DisplayCum = route.Cum;
             route.Path3 = SanitizeLane(lanePts, b3);
             route.Cum3 = NormalizeCum3(laneS, route.Path3.Length, total);
             route.SegIds = PadSegIds(laneSeg, route.Path3.Length);
@@ -655,6 +693,88 @@ namespace CityHorizon
             if (d2 < 0.0036f) return; // < 6 cm
             cum += Mathf.Sqrt(d2);
             pts.Add(p);
+        }
+
+        private static void AddDisplayPoint(List<Vector2> pts, Vector2 p)
+        {
+            if (float.IsNaN(p.x) || float.IsNaN(p.y) || float.IsInfinity(p.x) || float.IsInfinity(p.y)) return;
+            if (pts.Count > 0)
+            {
+                Vector2 last = pts[pts.Count - 1];
+                float dx = p.x - last.x, dy = p.y - last.y;
+                if (dx * dx + dy * dy < 0.0016f) return; // < 4 cm
+            }
+            pts.Add(p);
+        }
+
+        /// <summary>
+        /// Appends a smooth 2D quadratic connector from the last display point to <paramref name="q"/>
+        /// using the incoming/outgoing travel directions. The control point is the intersection of
+        /// the two tangent lines (falling back to the junction node), mirroring the 3D lane
+        /// connector so the map polyline rounds the turn instead of cutting across the node.
+        /// </summary>
+        private static void AddDisplayJunction(List<Vector2> draw, Vector2 q, Vector2 d0, Vector2 d1, Vector2 node)
+        {
+            if (draw.Count == 0) { AddDisplayPoint(draw, q); return; }
+            Vector2 p = draw[draw.Count - 1];
+            float gap = Vector2.Distance(p, q);
+            if (gap < 0.05f) return;
+            float m0 = d0.x * d0.x + d0.y * d0.y;
+            float m1 = d1.x * d1.x + d1.y * d1.y;
+            if (gap < 1.2f || m0 < 0.0001f || m1 < 0.0001f)
+            {
+                AddDisplayPoint(draw, q);
+                return;
+            }
+            float inv0 = 1f / Mathf.Sqrt(m0);
+            float inv1 = 1f / Mathf.Sqrt(m1);
+            d0.x *= inv0; d0.y *= inv0;
+            d1.x *= inv1; d1.y *= inv1;
+
+            Vector2 r = q - p;
+            float cross = d0.x * d1.y - d0.y * d1.x;
+            Vector2 ctrl = Vector2.zero;
+            bool hasCtrl = false;
+            if (Mathf.Abs(cross) > 0.10f)
+            {
+                float t = (r.x * d1.y - r.y * d1.x) / cross;
+                if (t > 0.02f && t < 90f)
+                {
+                    Vector2 c = p + d0 * t;
+                    float cq = Vector2.Distance(c, q);
+                    if (cq > 0.02f && cq < 90f)
+                    {
+                        ctrl = c;
+                        hasCtrl = true;
+                    }
+                }
+            }
+            if (!hasCtrl)
+            {
+                float np = Vector2.Distance(node, p);
+                float nq = Vector2.Distance(node, q);
+                if (np > 0.05f && nq > 0.05f && np < gap * 2.5f && nq < gap * 2.5f)
+                {
+                    ctrl = node;
+                    hasCtrl = true;
+                }
+            }
+            if (!hasCtrl)
+            {
+                AddDisplayPoint(draw, q);
+                return;
+            }
+
+            float arc = Vector2.Distance(p, ctrl) + Vector2.Distance(ctrl, q);
+            int steps = Mathf.Clamp(Mathf.CeilToInt(arc / 2.2f), 4, 18);
+            for (int k = 1; k <= steps; k++)
+            {
+                float t = k / (float)steps;
+                float u = 1f - t;
+                Vector2 pt = p * (u * u) + ctrl * (2f * u * t) + q * (t * t);
+                AddDisplayPoint(draw, pt);
+            }
+            AddDisplayPoint(draw, q);
         }
 
         private static void AddLanePoint(List<Vector3> lane, List<float> laneS, List<ushort> laneSeg, Vector3 p, float s, ushort segId)
