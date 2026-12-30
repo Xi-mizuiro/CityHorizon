@@ -96,6 +96,8 @@ namespace CityHorizon
         private Vector3 m_placeRmbPos;
         private float m_placeRmbTime;
         private float m_flipTimer;
+        private float m_lastResetTapTime = -100f;
+        private const float ResetDoubleTapWindow = 0.35f;
         private float m_lastDt;
         private DriveInput m_lastInput = new DriveInput();
         private readonly DriveInput m_holdInput = new DriveInput { Brake = 1f, Handbrake = true, PanelHold = true };
@@ -394,6 +396,7 @@ namespace CityHorizon
                 }
 
                 bool panelNow = PanelOpen;
+                if (panelNow) m_lastResetTapTime = -100f;
                 if (!panelNow)
                 {
                     if (inp.ExitVehicle)
@@ -429,7 +432,35 @@ namespace CityHorizon
                             : I18n.T("中控屏时间：现实时间", "Screen clock: real time"), 1.6f);
                     }
                     if (inp.ResetVehicle)
-                        ResetVehicle(I18n.T("车辆已复位", "Vehicle reset"));
+                    {
+                        if (!(m_vehicle is PlayerVehicle))
+                        {
+                            m_lastResetTapTime = -100f;
+                            ResetVehicle(I18n.T("车辆已复位", "Vehicle reset"));
+                        }
+                        else
+                        {
+                            float nowTap = Time.unscaledTime;
+                            bool doubleTap = m_lastResetTapTime > 0f
+                                && (nowTap - m_lastResetTapTime) <= ResetDoubleTapWindow;
+                            if (doubleTap)
+                            {
+                                m_lastResetTapTime = -100f;
+                                ResetVehicleToNearestRoad();
+                            }
+                            else
+                            {
+                                m_lastResetTapTime = nowTap;
+                                KeyCode rk = GameKeys.Get(S, GameAction.ResetVehicle);
+                                string resetToast = rk == KeyCode.None
+                                    ? I18n.T("车辆已复位", "Vehicle reset")
+                                    : string.Format(I18n.T("车辆已复位 · 连按两次 {0} 回到最近道路",
+                                                          "Vehicle reset · double-tap {0} for nearest road"),
+                                                    GameKeys.Display(rk));
+                                ResetVehicle(resetToast, 2.2f);
+                            }
+                        }
+                    }
                 }
 
                 if (m_vehicle == null)
@@ -477,6 +508,7 @@ namespace CityHorizon
                                 if (m_flipTimer > 1.35f)
                                 {
                                     m_flipTimer = 0f;
+                                    m_lastResetTapTime = -100f;
                                     ResetVehicle(I18n.T("翻车检测：已自动复位", "Flipped: auto-reset"));
                                 }
                             }
@@ -877,6 +909,7 @@ namespace CityHorizon
                 m_vehicleRenderer.Setup(entry.Info, m_vehicle);
                 m_driving = true;
                 m_flipTimer = 0f;
+                m_lastResetTapTime = -100f;
                 m_lastInput = new DriveInput();
                 GameBridge.ResetGroundTracking();
                 S.LastVehicle = entry.Index;
@@ -916,7 +949,7 @@ namespace CityHorizon
             }
         }
 
-        private void ResetVehicle(string toast)
+        private void ResetVehicle(string toast, float toastSeconds = 1.5f)
         {
             if (m_vehicle == null) return;
             try
@@ -930,7 +963,7 @@ namespace CityHorizon
                         return;
                     }
                     m_camera.ResetLook();
-                    if (!string.IsNullOrEmpty(toast)) m_ui.SetToast(toast, 1.5f);
+                    if (!string.IsNullOrEmpty(toast)) m_ui.SetToast(toast, toastSeconds);
                     return;
                 }
                 PlayerVehicle road = m_vehicle as PlayerVehicle;
@@ -945,11 +978,47 @@ namespace CityHorizon
                 Quaternion rot = Quaternion.LookRotation(f, Vector3.up);
                 road.ResetOnGround(new Vector3(pos.x, gy + 0.12f, pos.z), rot);
                 m_camera.ResetLook();
-                if (!string.IsNullOrEmpty(toast)) m_ui.SetToast(toast, 1.5f);
+                if (!string.IsNullOrEmpty(toast)) m_ui.SetToast(toast, toastSeconds);
             }
             catch (Exception e)
             {
                 CHLog.ErrorOnce("ResetVehicle", e);
+            }
+        }
+
+        private void ResetVehicleToNearestRoad()
+        {
+            PlayerVehicle road = m_vehicle as PlayerVehicle;
+            if (road == null) return;
+            try
+            {
+                Vector3 from = road.Position;
+                Vector3 f = road.Rotation * Vector3.forward;
+                f.y = 0f;
+                if (f.sqrMagnitude < 0.0001f) f = Vector3.forward;
+                f.Normalize();
+
+                Vector3 pos, dir;
+                float dist;
+                if (!GameBridge.TryFindNearestRoad(from, f, out pos, out dir, out dist))
+                {
+                    m_ui.SetToast(I18n.T("附近没有可用道路", "No usable road nearby"), 1.8f);
+                    return;
+                }
+                Vector3 d = dir;
+                d.y = 0f;
+                if (d.sqrMagnitude < 0.0001f) d = f;
+                d.Normalize();
+                Quaternion rot = Quaternion.LookRotation(d, Vector3.up);
+                road.ResetOnGround(new Vector3(pos.x, pos.y + 0.12f, pos.z), rot);
+                GameBridge.ResetGroundTracking();
+                m_flipTimer = 0f;
+                m_camera.ResetLook();
+                m_ui.SetToast(string.Format(I18n.T("已复位到最近道路（{0:0} 米）", "Reset to nearest road ({0:0} m)"), dist), 1.9f);
+            }
+            catch (Exception e)
+            {
+                CHLog.ErrorOnce("ResetVehicleToNearestRoad", e);
             }
         }
 
@@ -967,6 +1036,7 @@ namespace CityHorizon
         {
             if (!m_driving) return;
             m_driving = false;
+            m_lastResetTapTime = -100f;
             try
             {
                 if (animated)

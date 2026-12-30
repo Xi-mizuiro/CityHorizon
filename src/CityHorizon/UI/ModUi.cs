@@ -3274,6 +3274,12 @@ namespace CityHorizon
 
                 Color oldC = GUI.contentColor;
                 string note = GameKeys.VanillaNote(k);
+                bool actionNote = false;
+                if (string.IsNullOrEmpty(note))
+                {
+                    note = GameKeys.ActionNote(act);
+                    actionNote = !string.IsNullOrEmpty(note);
+                }
                 const float noteX = 466f;
                 float noteW = Mathf.Max(60f, rowW - noteX - 10f);
                 if (cap)
@@ -3283,7 +3289,9 @@ namespace CityHorizon
                 }
                 else if (!string.IsNullOrEmpty(note))
                 {
-                    GUI.contentColor = new Color(0.898f, 0.647f, 0.294f, 1f);
+                    GUI.contentColor = actionNote
+                        ? new Color(0.580f, 0.655f, 0.700f, 1f)
+                        : new Color(0.898f, 0.647f, 0.294f, 1f);
                     GUI.Label(new Rect(noteX, y, noteW, 32f), note, m_lblTiny);
                 }
                 if (hasMsg)

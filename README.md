@@ -4,7 +4,7 @@
 
 **在《城市：天际线 1》里，开你自己的车。**
 
-[![Version](https://img.shields.io/badge/version-0.14.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.14.1%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -62,6 +62,8 @@ City Horizon 是《城市：天际线 1》的第一人称物理自由驾驶 Mod�
 | 座驾库 / 设置面板 | `F9` / `F10` | `Back` / `Start` |
 
 > 小键盘 `1`–`0` 依次为：座舱、引擎盖、保险杠、追尾、车顶、贴近追尾、航拍、侧拍、车轮、环绕；主键盘 `1`/`2`/`3` 留给原版模拟速度。默认键位避开原版占用的 `F1` 快存、`F5` 刷新、`F7` 错误日志、`F12` 截图。
+>
+> 车辆复位：单击 `R` 原地即时复位；约 0.35 秒内连按两次会再吸附到最近可行驶车道的中心线并清空状态（轨道载具仍沿原轨道复位）。首次单击复位时，提示里也会显示「连按两次回到最近道路」。
 
 ## 🧩 功能细节
 

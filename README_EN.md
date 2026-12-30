@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.14.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.14.1%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -64,6 +64,8 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 | Garage / settings | `F9` / `F10` | `Back` / `Start` |
 
 > Numpad `1`–`0` map to Cockpit, Hood, Bumper, Chase, Roof, Close Chase, Drone, Side, Wheel and Orbit; main-row `1`/`2`/`3` stay as vanilla simulation speed. Default bindings avoid the vanilla F-row keys (`F1` quick save, `F5` refresh, `F7` debug output, `F12` screenshot).
+>
+> Vehicle reset: tap `R` to reset in place immediately; double-tap within ~0.35 s to snap onto the centreline of the nearest drivable lane and clear vehicle state (rail vehicles still reset along their track). The first tap's toast also reminds you that double-tap returns to the nearest road.
 
 ## 🧩 Feature details
 

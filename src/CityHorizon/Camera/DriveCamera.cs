@@ -1464,6 +1464,7 @@ namespace CityHorizon
         {
             m_lookYaw = 0f;
             m_lookPitch = 0f;
+            m_turnYaw = 0f;
             m_smoothInit = false;
         }
     }

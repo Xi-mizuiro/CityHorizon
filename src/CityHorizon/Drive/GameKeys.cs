@@ -274,6 +274,13 @@ namespace CityHorizon
         }
 
         /// <summary>Non-empty when this key also triggers a base-game function that gets suppressed while driving.</summary>
+        public static string ActionNote(GameAction action)
+        {
+            if (action == GameAction.ResetVehicle)
+                return I18n.T("单击原地复位 · 连按两次回到最近道路", "Tap: reset in place · double-tap: nearest road");
+            return "";
+        }
+
         public static string VanillaNote(KeyCode k)
         {
             if (k == KeyCode.Space)

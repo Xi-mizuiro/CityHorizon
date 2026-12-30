@@ -1519,6 +1519,11 @@ namespace CityHorizon
 
         private static bool SnapOnSegment(NetManager nm, ushort segId, Vector3 near, Vector3 pref, out Vector3 pos, out Vector3 dir)
         {
+            return SnapOnSegment(nm, segId, near, pref, true, out pos, out dir);
+        }
+
+        private static bool SnapOnSegment(NetManager nm, ushort segId, Vector3 near, Vector3 pref, bool allowAnyLane, out Vector3 pos, out Vector3 dir)
+        {
             pos = near;
             dir = Vector3.zero;
             try
@@ -1536,7 +1541,7 @@ namespace CityHorizon
                 if (!ok)
                     ok = seg.GetClosestLanePosition(near, NetInfo.LaneType.Vehicle, VehicleInfo.VehicleType.None, VehicleInfo.VehicleCategory.None,
                         out lp, out laneID, out laneIdx, out laneOff);
-                if (!ok)
+                if (!ok && allowAnyLane)
                     ok = seg.GetClosestLanePosition(near, NetInfo.LaneType.None, VehicleInfo.VehicleType.None, VehicleInfo.VehicleCategory.None,
                         out lp, out laneID, out laneIdx, out laneOff);
                 if (!ok) return false;
@@ -1601,6 +1606,132 @@ namespace CityHorizon
                 return true;
             }
             catch { return false; }
+        }
+
+        private static readonly ushort[] s_resetRoadSegs = new ushort[96];
+        private static readonly float[] s_resetRoadScores = new float[96];
+        private const float ResetRoadVerticalWeight = 2.5f;
+
+        private static bool InfoHasVehicleLane(NetInfo info)
+        {
+            if (info == null || info.m_lanes == null) return false;
+            for (int i = 0; i < info.m_lanes.Length; i++)
+            {
+                NetInfo.Lane lane = info.m_lanes[i];
+                if (lane != null && (lane.m_laneType & NetInfo.LaneType.Vehicle) != NetInfo.LaneType.None)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Finds the nearest usable driving lane to <paramref name="from"/> over the whole road
+        /// network. Surface/level similarity is preferred via a weighted vertical penalty so a
+        /// nearby ground street beats an overpass above or a tunnel below (and vice versa when
+        /// no road exists at the car's level). The lane-snap uses the same legal-direction rules
+        /// as spawn placement.
+        /// </summary>
+        public static bool TryFindNearestRoad(Vector3 from, Vector3 preferredForward,
+            out Vector3 pos, out Vector3 dir, out float distance)
+        {
+            pos = from;
+            dir = preferredForward;
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 0.0001f) dir = Vector3.forward;
+            dir.Normalize();
+            distance = 0f;
+
+            try
+            {
+                NetManager nm = Singleton<NetManager>.instance;
+                if (nm == null) return false;
+                NetSegment[] segments = nm.m_segments.m_buffer;
+                if (segments == null) return false;
+
+                const int cap = 96;
+                float vw2 = ResetRoadVerticalWeight * ResetRoadVerticalWeight;
+                int count = 0;
+                NetInfo lastInfo = null;
+                bool lastUsable = false;
+
+                // Broad phase: fast AABB lower-bound score, keeping only the closest candidates so
+                // the lane query (GetClosestLanePosition) runs on a small set.
+                for (int i = 1; i < segments.Length; i++)
+                {
+                    NetSegment seg = segments[i];
+                    if ((seg.m_flags & (NetSegment.Flags.Created | NetSegment.Flags.Deleted
+                        | NetSegment.Flags.Collapsed | NetSegment.Flags.Flooded)) != NetSegment.Flags.Created)
+                        continue;
+                    NetInfo info = seg.Info;
+                    if (info == null) continue;
+                    if (!ReferenceEquals(info, lastInfo))
+                    {
+                        lastInfo = info;
+                        lastUsable = info.m_class != null
+                            && info.m_class.m_service == ItemClass.Service.Road
+                            && info.m_requireSegmentRenderers
+                            && InfoHasVehicleLane(info);
+                    }
+                    if (!lastUsable) continue;
+
+                    Vector3 mn = seg.m_bounds.min;
+                    Vector3 mx = seg.m_bounds.max;
+                    float bx = from.x < mn.x ? mn.x - from.x : (from.x > mx.x ? from.x - mx.x : 0f);
+                    float bz = from.z < mn.z ? mn.z - from.z : (from.z > mx.z ? from.z - mx.z : 0f);
+                    float by = from.y < mn.y ? mn.y - from.y : (from.y > mx.y ? from.y - mx.y : 0f);
+                    float coarse = bx * bx + bz * bz + vw2 * by * by;
+
+                    if (count >= cap && coarse >= s_resetRoadScores[count - 1]) continue;
+                    int ins = count < cap ? count : count - 1;
+                    if (count < cap) count++;
+                    while (ins > 0 && coarse < s_resetRoadScores[ins - 1])
+                    {
+                        s_resetRoadScores[ins] = s_resetRoadScores[ins - 1];
+                        s_resetRoadSegs[ins] = s_resetRoadSegs[ins - 1];
+                        ins--;
+                    }
+                    s_resetRoadScores[ins] = coarse;
+                    s_resetRoadSegs[ins] = (ushort)i;
+                }
+                if (count == 0) return false;
+
+                // Narrow phase: exact lane centre + legal travel direction.
+                bool found = false;
+                float best = float.MaxValue;
+                Vector3 bestPos = from;
+                Vector3 bestDir = dir;
+                for (int i = 0; i < count; i++)
+                {
+                    ushort sid = s_resetRoadSegs[i];
+                    Vector3 lp, ld;
+                    if (!SnapOnSegment(nm, sid, from, dir, false, out lp, out ld)) continue;
+                    float dx = lp.x - from.x;
+                    float dy = lp.y - from.y;
+                    float dz = lp.z - from.z;
+                    float score = dx * dx + dz * dz + vw2 * dy * dy;
+                    if (score < best)
+                    {
+                        best = score;
+                        bestPos = lp;
+                        bestDir = ld;
+                        found = true;
+                    }
+                }
+                if (!found) return false;
+
+                bestDir.y = 0f;
+                if (bestDir.sqrMagnitude < 0.0001f) bestDir = dir;
+                bestDir.Normalize();
+                pos = bestPos;
+                dir = bestDir;
+                distance = Vector3.Distance(from, bestPos);
+                return true;
+            }
+            catch (Exception e)
+            {
+                CHLog.WarnOnce("TryFindNearestRoad", "Nearest-road search failed: " + e.Message);
+                return false;
+            }
         }
 
         private static Vector3 SegmentForward(ushort segId, Vector3 pref)
