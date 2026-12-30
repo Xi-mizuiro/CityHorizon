@@ -3065,6 +3065,8 @@ namespace CityHorizon
                     {
                         ToggleRow(rowW, y, I18n.T("按建筑类型着色（关闭后统一为中性蓝灰）", "Colour buildings by type (off = neutral slate)"), ref s.MapColorBuildings, ModSettings.Default.MapColorBuildings, s, 20f);
                         y += 34f;
+                        ToggleRow(rowW, y, I18n.T("拖动时保留旧版建筑拖尾残影（趣味效果，默认关闭）", "Keep legacy building drag trails while panning (fun effect, off by default)"), ref s.MapBuildingTrail, ModSettings.Default.MapBuildingTrail, s, 20f);
+                        y += 34f;
                     }
                     y += 2f;
                     string note = I18n.T("快捷操作：按 " + GameKeys.Display(GameKeys.Get(s, GameAction.Map)) + " 打开 / 关闭城市地图（驾驶时打开会自动刹停）；左键点击道路设为目的地；滚轮缩放、中键拖拽平移、右键清除目的地。偏离路线约 30 米会自动重算，接近目的地自动结束导航。",

@@ -369,13 +369,36 @@ namespace CityHorizon
         // ------------------------------------------------------------------ roads
         // Shared with ModUi's high-zoom vector road layer so both layers use identical widths/colours.
         public static readonly float[] TierWidth = { 2.0f, 3.0f, 3.9f, 1.2f };
+
+        // Target on-screen colours for the three drivable map tiers (0 secondary/local, 1 arterial,
+        // 2 highway). The legend draws these directly; TierColor translates them for sRGB textures.
+        public static readonly Color32[] TierDisplayColor =
+        {
+            new Color32(106, 150, 172, 255),   // #6A96AC secondary / local street
+            new Color32(152, 184, 206, 255),   // #98B8CE arterial road
+            new Color32(180, 206, 222, 255)    // #B4CEDE highway
+        };
+
+        // Raw bytes uploaded to the sRGB map / vector textures. The linear-colour-space project
+        // decodes sRGB texture bytes once on sampling, so display targets need one extra gamma
+        // encoding here; writing display bytes directly would darken them a second time.
+        // Pedestrian paths keep their prior texture-space tone.
         public static readonly Color32[] TierColor =
         {
-            new Color32(113, 133, 148, 255),   // local
-            new Color32(163, 186, 201, 255),   // arterial
-            new Color32(219, 232, 240, 255),   // highway
-            new Color32(70, 87, 100, 255)      // pedestrian / path
+            EncodeSrgbColor(TierDisplayColor[0]),
+            EncodeSrgbColor(TierDisplayColor[1]),
+            EncodeSrgbColor(TierDisplayColor[2]),
+            new Color32(70, 87, 100, 255)      // pedestrian / path (unchanged)
         };
+
+        private static Color32 EncodeSrgbColor(Color32 display)
+        {
+            return new Color32(
+                (byte)Mathf.Clamp(Mathf.RoundToInt(EncodeSrgb(display.r / 255f) * 255f), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt(EncodeSrgb(display.g / 255f) * 255f), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt(EncodeSrgb(display.b / 255f) * 255f), 0, 255),
+                255);
+        }
 
         public const float RoadCasingMargin = 0.65f; // thinner ring, map texels per side
         // Pre-encoded for Unity's linear map texture: stored (98,115,127) is displayed as the
@@ -491,8 +514,9 @@ namespace CityHorizon
             }
             else
             {
-                Color32 col = TierColor[tier];
-                float alpha = tier == 3 ? 0.82f : 1f;
+                int colorTier = Mathf.Clamp(e.ColorTier, 0, 3);
+                Color32 col = TierColor[colorTier];
+                float alpha = colorTier == 3 ? 0.82f : 1f;
                 DrawRoadCapsule(ax, ay, bx, by, baseW * 0.5f, col, alpha);
             }
         }
@@ -533,7 +557,7 @@ namespace CityHorizon
             float ay = ((a.y + HALF) / TEXEL) - 0.5f;
             float bx = ((b.x + HALF) / TEXEL) - 0.5f;
             float by = ((b.y + HALF) / TEXEL) - 0.5f;
-            Color32 col = TierColor[tier];
+            Color32 col = TierColor[Mathf.Clamp(e.ColorTier, 0, 3)];
             DrawRoadCapsule(ax, ay, bx, by, TierWidth[tier] * 0.5f, col, 1f);
         }
 
@@ -544,7 +568,7 @@ namespace CityHorizon
             if (point < 0 || point >= n) return;
             float r = TierWidth[tier] * 0.5f;
             float maxReach = (r + NavTextureBuilder.RoadCasingMargin) * TEXEL;
-            Color32 col = TierColor[tier];
+            Color32 col = TierColor[Mathf.Clamp(e.ColorTier, 0, 3)];
             Vector2 c = e.Pts[point];
             if (point > 0) DrawJoinArm(c, e.Pts[point - 1], r, maxReach, col);
             if (point + 1 < n) DrawJoinArm(c, e.Pts[point + 1], r, maxReach, col);
@@ -670,8 +694,8 @@ namespace CityHorizon
         /// <summary>
         /// Encodes a desired linear-light screen value into the sRGB byte space used by Unity's
         /// sRGB textures, so the on-screen colour after Unity's linear sampling is the target
-        /// display value. Used only for the base terrain palette; road/building colours are
-        /// authored directly in their already-approved display bytes.
+        /// display value. Used by the base terrain palette and by <see cref="TierColor"/> so the
+        /// road tiers' approved display colours survive the extra texture decode unchanged.
         /// </summary>
         private static float EncodeSrgb(float c)
         {

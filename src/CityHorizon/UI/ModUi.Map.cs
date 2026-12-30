@@ -224,6 +224,7 @@ namespace CityHorizon
         private byte[] m_rsSrc, m_rsDst;
         private int m_rsSW, m_rsSH, m_rsDW, m_rsDH;
         private float m_rsStepX, m_rsBaseX, m_rsStepY, m_rsBaseY;
+        private bool m_rsStretchEdges;
         private float m_bldNextLiveRebuild;
 
         // Visible buildings transformed to layer texel space once on the main thread, then rasterised
@@ -2247,10 +2248,12 @@ namespace CityHorizon
 
         /// <summary>Resamples the previously displayed layer straight-alpha bytes onto the new cache grid.</summary>
         private void ResampleBuildingRaw(byte[] src, int sw, int sh, float srcPhys, Vector2 srcCenter,
-                                         byte[] dst, int dw, int dh, float dstPhys, Vector2 dstCenter)
+                                         byte[] dst, int dw, int dh, float dstPhys, Vector2 dstCenter,
+                                         bool stretchEdges)
         {
             m_rsSrc = src; m_rsDst = dst;
             m_rsSW = sw; m_rsSH = sh; m_rsDW = dw; m_rsDH = dh;
+            m_rsStretchEdges = stretchEdges;
             float sx = srcPhys / Mathf.Max(0.0001f, dstPhys);
             float srcOffX = sw * 0.5f - srcCenter.x * srcPhys;
             float srcOffY = sh * 0.5f - srcCenter.y * srcPhys;
@@ -2275,10 +2278,20 @@ namespace CityHorizon
             byte[] src = m_rsSrc, dst = m_rsDst;
             int rowBytes = dw * 4;
             int syBase = y0 * rowBytes;
-            // Compute per-row source Y once, then walk X bilinearly.
+            bool stretch = m_rsStretchEdges;
+            // Compute per-row source Y once, then walk X bilinearly. In normal mode anything whose
+            // centre falls outside the old cache's texel-edge bounds is transparent: clamping
+            // edge texels there would stretch a building cut by the old cache border into a long
+            // ghost streak across newly exposed map area. Legacy trail mode keeps that clamp.
             for (int y = y0; y < y1; y++, syBase += rowBytes)
             {
-                float sy = Mathf.Clamp((y + 0.5f) * m_rsStepY + m_rsBaseY - 0.5f, 0f, sh - 1f);
+                float syRaw = (y + 0.5f) * m_rsStepY + m_rsBaseY - 0.5f;
+                if (!stretch && (syRaw < -0.5f || syRaw > sh - 0.5f))
+                {
+                    Array.Clear(dst, syBase, rowBytes);
+                    continue;
+                }
+                float sy = Mathf.Clamp(syRaw, 0f, sh - 1f);
                 int iy0 = (int)sy;
                 int iy1 = iy0 + 1 < sh ? iy0 + 1 : iy0;
                 float fy = sy - iy0;
@@ -2287,7 +2300,13 @@ namespace CityHorizon
                 int p = syBase;
                 for (int x = 0; x < dw; x++, p += 4)
                 {
-                    float sx = Mathf.Clamp((x + 0.5f) * m_rsStepX + m_rsBaseX - 0.5f, 0f, sw - 1f);
+                    float sxRaw = (x + 0.5f) * m_rsStepX + m_rsBaseX - 0.5f;
+                    if (!stretch && (sxRaw < -0.5f || sxRaw > sw - 0.5f))
+                    {
+                        dst[p] = 0; dst[p + 1] = 0; dst[p + 2] = 0; dst[p + 3] = 0;
+                        continue;
+                    }
+                    float sx = Mathf.Clamp(sxRaw, 0f, sw - 1f);
                     int ix0 = (int)sx;
                     int ix1 = ix0 + 1 < sw ? ix0 + 1 : ix0;
                     float fx = sx - ix0;
@@ -2483,13 +2502,17 @@ namespace CityHorizon
                     {
                         // Cross-dissolve the rebuilt crisp layer with the currently displayed one
                         // (blended on the CPU into a single texture, so edges never double-cover).
+                        // During a drag, fade only when the legacy trail option is enabled; normal
+                        // pan rebuilds swap directly so new areas never lag or ghost.
+                        bool legacyTrail = s.MapBuildingTrail;
+                        bool crossfade = legacyTrail || viewSettled || paletteChanged;
                         RebuildBuildingLayer(btw, bth, bPhys, bScale, bCoverW, bCoverH,
-                            s.MapColorBuildings, true);
+                            s.MapColorBuildings, crossfade, legacyTrail);
                     }
                     else
                     {
                         RebuildBuildingLayer(ltw, lth, m_mapZoom * liveScale, liveScale,
-                            liveCoverW, liveCoverH, s.MapColorBuildings, false);
+                            liveCoverW, liveCoverH, s.MapColorBuildings, false, false);
                         m_bldNextLiveRebuild = Time.unscaledTime + BuildingLiveMinInterval;
                     }
                     rebuiltBuilding = true;
@@ -2688,6 +2711,7 @@ namespace CityHorizon
                 NavEdge e = edges[step.Edge];
                 if (e == null || e.Pts == null || e.Pts.Length < 2) continue;
                 int tier = Mathf.Clamp(e.Tier, 0, 3);
+                int colorTier = Mathf.Clamp(e.ColorTier, 0, 3);
                 if (step.Kind == NavRoadDrawKind.EdgeCasing)
                 {
                     if (tier >= 3) continue;
@@ -2703,16 +2727,16 @@ namespace CityHorizon
                 {
                     float roadR = NavTextureBuilder.TierWidth[tier] * 0.5f * MapTexel * m_drPhys;
                     if (!EdgeOnCanvas(e, roadR)) continue;
-                    Color32 tc = NavTextureBuilder.TierColor[tier];
+                    Color32 tc = NavTextureBuilder.TierColor[colorTier];
                     AddEdgeStrokes(e, step.P0, step.P1, roadR, tc.r / 255f, tc.g / 255f, tc.b / 255f,
-                                   tier == 3 ? 0.82f : 1f, -1f);
+                                   colorTier == 3 ? 0.82f : 1f, -1f);
                 }
                 else
                 {
                     if (tier >= 3) continue; // paths have no casing to patch over
                     float roadR = NavTextureBuilder.TierWidth[tier] * 0.5f * MapTexel * m_drPhys;
                     if (!EdgeOnCanvas(e, roadR)) continue;
-                    Color32 tc = NavTextureBuilder.TierColor[tier];
+                    Color32 tc = NavTextureBuilder.TierColor[colorTier];
                     if (step.Kind == NavRoadDrawKind.JoinFill)
                         AddJoinStroke(e, step.P0, roadR, tc.r / 255f, tc.g / 255f, tc.b / 255f);
                     else
@@ -3130,7 +3154,8 @@ namespace CityHorizon
         /// at full resolution once the view settles.
         /// </summary>
         private void RebuildBuildingLayer(int tw, int th, float phys, float layerScale,
-                                          float coverW, float coverH, bool colored, bool crossfade)
+                                          float coverW, float coverH, bool colored, bool crossfade,
+                                          bool stretchOldEdges)
         {
             int n = tw * th;
             int rawBytes = n * 4;
@@ -3203,7 +3228,7 @@ namespace CityHorizon
                 if (m_bldAlignedRaw == null || m_bldAlignedRaw.Length != rawBytes)
                     m_bldAlignedRaw = new byte[rawBytes];
                 ResampleBuildingRaw(oldDisplay, oldW, oldH, oldPhys, oldCenter,
-                                    m_bldAlignedRaw, tw, th, phys, m_mapCenter);
+                                    m_bldAlignedRaw, tw, th, phys, m_mapCenter, stretchOldEdges);
             }
 
             if (m_bldTex != null && (m_bldTex.width != tw || m_bldTex.height != th))
@@ -3489,6 +3514,13 @@ namespace CityHorizon
             return t;
         }
 
+        /// <summary>Legend swatch colour for a drivable road tier; matches the baked/vector map on screen.</summary>
+        private static Color RoadLegendColor(int colorTier)
+        {
+            Color32 c = NavTextureBuilder.TierDisplayColor[Mathf.Clamp(colorTier, 0, 2)];
+            return new Color(c.r / 255f, c.g / 255f, c.b / 255f, 1f);
+        }
+
         private void LegendRow(float x, ref float y, Color swatch, string label, int mode)
         {
             // mode 0 = road line, 1 = pin, 2 = vehicle arrow, 3 = route line
@@ -3502,10 +3534,8 @@ namespace CityHorizon
             else if (mode == 3)
             {
                 Color old = GUI.color;
-                GUI.color = PageColor(0.03f, 0.06f, 0.09f, 0.85f);
-                GUI.DrawTexture(new Rect(x, y + 5f, 24f, 8f), m_texWhite);
                 GUI.color = PageColor(swatch);
-                GUI.DrawTexture(new Rect(x, y + 6.5f, 24f, 5f), m_texWhite);
+                GUI.DrawTexture(new Rect(x, y + 7f, 24f, 4f), m_texWhite);
                 GUI.color = old;
             }
             else if (mode == 1)
@@ -3649,9 +3679,9 @@ namespace CityHorizon
             y += 14f;
             y = MapSideSection(x, y, w, I18n.T("图例", "LEGEND"));
 
-            LegendRow(x, ref y, new Color(0.86f, 0.91f, 0.95f, 1f), I18n.T("高速公路", "Highway"), 0);
-            LegendRow(x, ref y, new Color(0.64f, 0.73f, 0.79f, 1f), I18n.T("主干道", "Arterial road"), 0);
-            LegendRow(x, ref y, new Color(0.44f, 0.52f, 0.58f, 1f), I18n.T("次干道与支路", "Local street"), 0);
+            LegendRow(x, ref y, RoadLegendColor(2), I18n.T("高速公路", "Highway"), 0);
+            LegendRow(x, ref y, RoadLegendColor(1), I18n.T("主干道", "Arterial road"), 0);
+            LegendRow(x, ref y, RoadLegendColor(0), I18n.T("次干道与支路", "Local street"), 0);
             LegendRow(x, ref y, new Color(0.27f, 0.34f, 0.40f, 1f), I18n.T("步行路径", "Pedestrian path"), 0);
             if (!(Nav != null && Nav.RailMapOnly))
             {

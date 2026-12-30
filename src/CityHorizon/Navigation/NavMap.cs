@@ -37,7 +37,8 @@ namespace CityHorizon
         public bool AllowF;        // start -> end is drivable
         public bool AllowB;        // end -> start is drivable
         public float Speed;        // effective speed used for routing & ETA (m/s)
-        public int Tier;           // 0 local road, 1 arterial, 2 highway, 3 pedestrian / path
+        public int Tier;           // 0 local road, 1 arterial, 2 highway, 3 pedestrian / path; controls width and draw order
+        public int ColorTier;      // 0 secondary/local, 1 arterial, 2 highway, 3 path; controls map colour only
         public Vector2 StartPos, EndPos; // node centres; Pts[] starts/ends at the node boundary, so the map joins these to close junctions
         public NavRoadClass MapClass; // map draw category: tunnel below ground, raised road, or normal ground road
         public float MapHeight;    // representative height above terrain (m), used to order raised roads low -> high
@@ -473,23 +474,50 @@ namespace CityHorizon
                     edge.AllowB = allowB && carLanes > 0;
 
                     int tier;
+                    int colorTier;
                     if (carLanes == 0)
                     {
                         tier = 3;
+                        colorTier = 3;
                     }
                     else
                     {
                         bool highwayName = !string.IsNullOrEmpty(info.name)
                                            && info.name.IndexOf("highway", StringComparison.OrdinalIgnoreCase) >= 0;
                         float avgSpd = maxSpeed > 0.05f ? maxSpeed : info.m_averageVehicleLaneSpeed;
+                        // Tier drives map stroke width and painter's-algorithm priority. Keep its
+                        // historical rules so the existing road thickness / junction layering stays stable.
                         if (highwayName || avgSpd >= 0.9f || (carLanes >= 4 && info.m_halfWidth >= 14f && avgSpd >= 0.75f))
                             tier = 2;
                         else if (carLanes >= 4 || avgSpd >= 0.7f || info.m_halfWidth >= 14f)
                             tier = 1;
                         else
                             tier = 0;
+
+                        // Colour hierarchy is intentionally independent from stroke width. In game
+                        // units 1.0 = 50 km/h and 2.0 = 100 km/h, so only roads limited to 100 km/h
+                        // or more (or explicitly named highway) keep the highway tone; 6+ equivalent
+                        // lanes (or a wide, fast 4-lane arterial) read as arterial; ordinary
+                        // 4-lane-or-narrower streets read as secondary/local. A one-way road counts
+                        // its lanes twice so a 3-lane one-way avenue compares with a two-way 6-lane
+                        // road instead of falling to local.
+                        int effectiveLanes = carLanes * ((allowF != allowB) ? 2 : 1);
+                        // NetInfo lane m_speedLimit is normalized so 1.0 = 50 km/h, 2.0 = 100 km/h.
+                        const float GameKmhPerSpeedUnit = 50f;
+                        const float HighwayMinSpeedKmh = 100f;
+                        const float ArterialMinSpeedKmh = 50f;
+                        float speedKmh = avgSpd * GameKmhPerSpeedUnit;
+                        bool wideFastArterial = effectiveLanes >= 4 && info.m_halfWidth >= 14f
+                                                && speedKmh >= ArterialMinSpeedKmh;
+                        if (highwayName || speedKmh >= HighwayMinSpeedKmh)
+                            colorTier = 2;
+                        else if (effectiveLanes >= 6 || wideFastArterial)
+                            colorTier = 1;
+                        else
+                            colorTier = 0;
                     }
                     edge.Tier = tier;
+                    edge.ColorTier = colorTier;
                     edge.Speed = SampleSpeed(info, carLanes, maxSpeed);
                     m_edges.Add(edge);
                 }
