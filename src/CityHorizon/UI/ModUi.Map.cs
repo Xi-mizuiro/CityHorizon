@@ -130,6 +130,11 @@ namespace CityHorizon
         private const float BuildingFadeZoom = 0.07f;    // px/m: completely gone at or below this zoom
         private const float BuildingFadeTau = 0.11f;    // seconds, exponential smoothing of the fade
         private const float BuildingInset = 0.4f;       // metres trimmed per side (clean road gap)
+        private const float BuildingStrokeRatio = 0.045f; // per-side outline as a fraction of the footprint's short side
+        private const float BuildingStrokeMinPx = 2f; // physical pixels; a 1 px AA line straddling pixels has no solid core
+        private const float BuildingStrokeMaxPx = 6f; // safety cap for very large footprints at high zoom
+        private const float BuildingStrokeOuterPx = 1f; // tiny footprints use an outside hairline instead of being swallowed
+        private const float BuildingSwapFadeDuration = 0.18f; // seconds, old/new cache crossfade after a settle rebuild
 
         private enum BuildingKind : byte
         {
@@ -181,6 +186,14 @@ namespace CityHorizon
         private int m_bldMapVer = -1;
         private Vector2 m_bldCenter;
         private float m_bldZoom, m_bldPhys, m_bldCanvasW, m_bldCanvasH;
+        // Double-buffer handoff after a settle rebuild: the previous crisp layer stays opaque while
+        // the new layer fades in over BuildingSwapFadeDuration, so sharpness/outline changes read as
+        // one continuous motion instead of a one-frame pop. When idle the spare texture is reused.
+        private Texture2D m_bldPrevTex;
+        private bool m_bldPrevValid;
+        private Vector2 m_bldPrevCenter;
+        private float m_bldPrevZoom, m_bldPrevCanvasW, m_bldPrevCanvasH;
+        private float m_bldSwapProgress = 1f;
 
         // Visible buildings transformed to layer texel space once on the main thread, then rasterised
         // in parallel by row bands (disjoint rows -> no locks). Working dimensions are separate from
@@ -189,6 +202,7 @@ namespace CityHorizon
         {
             public float cx, cy, hw, hl, cos, sin, ex, ey, stroke;
             public int kind;
+            public bool outerStroke;
         }
         private BldDraw[] m_bDraw = new BldDraw[1024];
         private int m_bDrawCount;
@@ -448,6 +462,7 @@ namespace CityHorizon
             m_mapHoverPickZoom = -1f;
             m_detailValid = false;
             m_bldValid = false;
+            ReleaseBuildingSwapTexture();
             m_bldAlpha = -1f;
             m_bNextScan = 0f;
             try { GUIUtility.keyboardControl = 0; } catch { }
@@ -466,6 +481,7 @@ namespace CityHorizon
             m_mapZoomTarget = m_mapZoom;
             m_mapHoverValid = false;
             m_mapHoverPickZoom = -1f;
+            ReleaseBuildingSwapTexture();
             if (Nav == null || !Nav.HasDestination)
             {
                 m_turnCardAnim.V = 0f;
@@ -1767,7 +1783,7 @@ namespace CityHorizon
         /// rebuild runs once the view settles.
         /// </summary>
         private void DrawCachedLayer(Texture2D tex, Vector2 cacheCenter, float cacheZoom, float cacheW, float cacheH,
-                                     Rect canvas, Color color)
+                                     Rect canvas, Color color, bool pixelSnap = false)
         {
             if (tex == null || cacheZoom <= 0f || cacheW <= 0f || cacheH <= 0f) return;
             float scale = m_mapZoom / cacheZoom;
@@ -1775,8 +1791,53 @@ namespace CityHorizon
             float h = cacheH * scale;
             float x = canvas.width * 0.5f + (cacheCenter.x - m_mapCenter.x) * m_mapZoom - w * 0.5f;
             float y = canvas.height * 0.5f - (cacheCenter.y - m_mapCenter.y) * m_mapZoom - h * 0.5f;
+            // At rest the cache is allocated with an exact integer texel size matching its physical
+            // footprint. Snap non-zooming draws to physical pixels so bilinear sampling is 1:1 and
+            // sharp 1-2 px outlines do not get smeared across two screen pixels. Gestures keep the
+            // continuous floating transform so pan/zoom stays smooth.
+            if (pixelSnap && Mathf.Abs(scale - 1f) < 0.0001f
+                && Mathf.Abs(w * m_scale - tex.width) < 0.25f
+                && Mathf.Abs(h * m_scale - tex.height) < 0.25f)
+            {
+                float px = Mathf.Round((canvas.x + x) * m_scale) / m_scale - canvas.x;
+                float py = Mathf.Round((canvas.y + y) * m_scale) / m_scale - canvas.y;
+                x = px;
+                y = py;
+                w = tex.width / m_scale;
+                h = tex.height / m_scale;
+            }
             GUI.color = color;
             GUI.DrawTexture(new Rect(x, y, w, h), tex, ScaleMode.StretchToFill, true);
+        }
+
+        /// <summary>Advances the old/new building-layer crossfade; ended fades keep the old texture as a spare.</summary>
+        private void AdvanceBuildingSwapFade()
+        {
+            if (!m_bldPrevValid) return;
+            if (!m_animEnabled)
+            {
+                m_bldPrevValid = false;
+                m_bldSwapProgress = 1f;
+                return;
+            }
+            float dt = Time.unscaledDeltaTime;
+            if (dt <= 0f) return;
+            if (dt > 0.05f) dt = 0.05f;
+            m_bldSwapProgress += dt / BuildingSwapFadeDuration;
+            if (m_bldSwapProgress >= 1f)
+            {
+                m_bldSwapProgress = 1f;
+                m_bldPrevValid = false;
+            }
+        }
+
+        /// <summary>Drops the cached previous building layer (used when the map panel closes/reopens).</summary>
+        private void ReleaseBuildingSwapTexture()
+        {
+            if (m_bldPrevTex != null) UnityEngine.Object.Destroy(m_bldPrevTex);
+            m_bldPrevTex = null;
+            m_bldPrevValid = false;
+            m_bldSwapProgress = 1f;
         }
 
         private void DrawMapCanvas(ModSettings s, Rect canvas, Rect cacheCanvas,
@@ -1820,6 +1881,7 @@ namespace CityHorizon
                 m_bldAlpha += (bldTarget - m_bldAlpha) * bk;
                 if (Mathf.Abs(bldTarget - m_bldAlpha) < 0.003f) m_bldAlpha = bldTarget;
             }
+            AdvanceBuildingSwapFade();
             if (s.MapShowBuildings && m_mapZoom > BuildingFadeZoom && Time.unscaledTime >= m_bNextScan)
                 RefreshBuildingSnapshot();
 
@@ -1865,6 +1927,10 @@ namespace CityHorizon
                 float bPhys = m_mapZoom * bScale;
                 int btw = Mathf.Max(1, Mathf.CeilToInt(bCoverW * bScale));
                 int bth = Mathf.Max(1, Mathf.CeilToInt(bCoverH * bScale));
+                // Tie the cached world footprint to the exact integer texel size so a settled draw
+                // maps one texel to one physical pixel instead of being slightly resampled by ceil().
+                bCoverW = btw / bScale;
+                bCoverH = bth / bScale;
                 bool hasCache = m_bldValid && m_bldTex != null;
                 bool cacheFresh = hasCache
                     && m_bldColored == s.MapColorBuildings
@@ -1878,7 +1944,7 @@ namespace CityHorizon
                 bool prebuildFull = enteringFullscreen && !cacheFresh;
                 if (!covers && (viewSettled || !hasCache || paletteChanged || prebuildFull))
                 {
-                    RebuildBuildingLayer(btw, bth, bPhys, bCoverW, bCoverH, s.MapColorBuildings);
+                    RebuildBuildingLayer(btw, bth, bPhys, bScale, bCoverW, bCoverH, s.MapColorBuildings);
                     rebuiltBuilding = true;
                     m_mapLayerRebuilt = true;
                 }
@@ -1887,8 +1953,21 @@ namespace CityHorizon
                     GUI.BeginClip(canvas);
                     try
                     {
-                        DrawCachedLayer(m_bldTex, m_bldCenter, m_bldZoom, m_bldCanvasW, m_bldCanvasH,
-                                        canvas, new Color(1f, 1f, 1f, m_bldAlpha));
+                        bool fading = m_bldPrevValid && m_bldPrevTex != null && m_bldSwapProgress < 1f;
+                        if (fading)
+                        {
+                            DrawCachedLayer(m_bldPrevTex, m_bldPrevCenter, m_bldPrevZoom, m_bldPrevCanvasW, m_bldPrevCanvasH,
+                                            canvas, new Color(1f, 1f, 1f, m_bldAlpha), viewSettled);
+                            float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(m_bldSwapProgress));
+                            if (t > 0f)
+                                DrawCachedLayer(m_bldTex, m_bldCenter, m_bldZoom, m_bldCanvasW, m_bldCanvasH,
+                                                canvas, new Color(1f, 1f, 1f, m_bldAlpha * t), viewSettled);
+                        }
+                        else
+                        {
+                            DrawCachedLayer(m_bldTex, m_bldCenter, m_bldZoom, m_bldCanvasW, m_bldCanvasH,
+                                            canvas, new Color(1f, 1f, 1f, m_bldAlpha), viewSettled);
+                        }
                     }
                     finally
                     {
@@ -1909,6 +1988,8 @@ namespace CityHorizon
                 float dPhys = m_mapZoom * dScale;
                 int tw = Mathf.Max(1, Mathf.CeilToInt(dCoverW * dScale));
                 int th = Mathf.Max(1, Mathf.CeilToInt(dCoverH * dScale));
+                dCoverW = tw / dScale;
+                dCoverH = th / dScale;
                 bool hasCache = m_detailValid && m_detailTex != null;
                 bool cacheFresh = hasCache
                     && m_detailMapVer == Nav.MapVersion
@@ -1930,7 +2011,7 @@ namespace CityHorizon
                     try
                     {
                         DrawCachedLayer(m_detailTex, m_detailCenter, m_detailZoom, m_detailCanvasW, m_detailCanvasH,
-                                        canvas, Color.white);
+                                        canvas, Color.white, viewSettled);
                     }
                     finally
                     {
@@ -2415,12 +2496,16 @@ namespace CityHorizon
 
         /// <summary>
         /// Rasterises the visible building footprints into a straight-alpha RGBA layer at layer
-        /// resolution. Each footprint is an exact rotated rectangle with analytic edge coverage and a
-        /// hairline inner outline; only pixels inside the (slightly oversized) cache viewport are
-        /// visited. The cached texture is reused across pans via <see cref="DrawCachedLayer"/> and
-        /// rebuilt at full resolution once the view settles.
+        /// resolution. Each footprint is an exact rotated rectangle with analytic edge coverage and
+        /// a proportional outline (4.5% of the short side, floored at 2 physical pixels and capped
+        /// at 6 px; only pixels inside the slightly oversized cache viewport are visited). Tiny
+        /// footprints that cannot hold that inner outline plus at least half their width in fill
+        /// use a 1 px outward outline so every building stays outlined without swallowing its fill.
+        /// The cached texture is reused across pans via <see cref="DrawCachedLayer"/> and rebuilt
+        /// at full resolution once the view settles.
         /// </summary>
-        private void RebuildBuildingLayer(int tw, int th, float phys, float coverW, float coverH, bool colored)
+        private void RebuildBuildingLayer(int tw, int th, float phys, float layerScale,
+                                          float coverW, float coverH, bool colored)
         {
             int n = tw * th;
             int rawBytes = n * 4;
@@ -2428,6 +2513,9 @@ namespace CityHorizon
 
             float offX = tw * 0.5f - m_mapCenter.x * phys;
             float offY = th * 0.5f - m_mapCenter.y * phys;
+            // One physical screen pixel expressed in layer texels (normally exactly 1 texel when
+            // the layer is rasterised 1:1 with physical pixels).
+            float texelsPerPx = layerScale / Mathf.Max(0.01f, m_scale);
             // Transform and frustum-cull the footprints once on the main thread; workers then
             // rasterise disjoint row bands straight into the RGBA32 upload buffer.
             m_bwW = tw;
@@ -2436,7 +2524,7 @@ namespace CityHorizon
             m_bwOffX = offX;
             m_bwOffY = offY;
             m_bDrawCount = 0;
-            const float pad = 1.5f;
+            const float pad = 2f;
             for (int k = 0; k < m_bFootCount; k++)
             {
                 BuildingFoot f = m_bFoot[k];
@@ -2451,17 +2539,22 @@ namespace CityHorizon
                 if (cx + ex + pad < 0f || cx - ex - pad > tw || cy + ey + pad < 0f || cy - ey - pad > th)
                     continue;
 
-                // Hairline inner outline: 1 texel at normal zooms, thinning on small footprints so
-                // the fill always reads and the outline never swamps a building that is a few
-                // pixels wide. It fades with the layer as the map zooms out.
-                float stroke = Mathf.Min(1.05f, 0.32f * Mathf.Min(hw, hl));
-                if (stroke < 0.05f) stroke = 0.05f;
+                // Outline width follows the footprint's short side, with a physical-pixel floor large enough
+// to leave a solid line core after analytic anti-aliasing and a cap so huge footprints do not
+// get heavy blocks. Footprints too small to hold that inner outline without losing half their
+// fill use a 1 px outward hairline so every building remains outlined and readable.
+                float shortPx = 2f * Mathf.Min(f.hw, f.hl) * m_mapZoom * m_scale;
+                float strokePx = Mathf.Clamp(shortPx * BuildingStrokeRatio, BuildingStrokeMinPx, BuildingStrokeMaxPx);
+                bool outerStroke = shortPx < 4f * strokePx;
+                if (outerStroke) strokePx = BuildingStrokeOuterPx;
+                float strokeTexels = strokePx * texelsPerPx;
 
                 if (m_bDrawCount == m_bDraw.Length) Array.Resize(ref m_bDraw, m_bDraw.Length * 2);
                 BldDraw d;
                 d.cx = cx; d.cy = cy; d.hw = hw; d.hl = hl;
                 d.cos = f.cos; d.sin = f.sin;
-                d.ex = ex; d.ey = ey; d.stroke = stroke; d.kind = kindIdx;
+                d.ex = ex; d.ey = ey; d.stroke = strokeTexels; d.kind = kindIdx;
+                d.outerStroke = outerStroke;
                 m_bDraw[m_bDrawCount++] = d;
             }
 
@@ -2480,17 +2573,67 @@ namespace CityHorizon
                 }
             }
 
-            if (m_bldTex == null || m_bldTex.width != tw || m_bldTex.height != th)
+            bool keepOld = m_animEnabled && m_bldValid && m_bldTex != null;
+            Texture2D oldCur = m_bldTex;
+            Texture2D target = null;
+            if (keepOld)
+            {
+                // Preserve the currently displayed layer for the crossfade; rasterise into the
+                // spare texture when it matches, otherwise allocate a fresh one.
+                if (m_bldPrevTex != null && m_bldPrevTex.width == tw && m_bldPrevTex.height == th)
+                {
+                    target = m_bldPrevTex;
+                    m_bldPrevTex = null;
+                }
+                else
+                {
+                    if (m_bldPrevTex != null) UnityEngine.Object.Destroy(m_bldPrevTex);
+                    m_bldPrevTex = null;
+                    target = CreateBuildingTexture(tw, th);
+                }
+            }
+            else if (m_bldTex != null && m_bldTex.width == tw && m_bldTex.height == th)
+            {
+                // No crossfade: reuse the current texture in place and release any spare.
+                target = m_bldTex;
+                m_bldTex = null;
+                if (m_bldPrevTex != null) UnityEngine.Object.Destroy(m_bldPrevTex);
+                m_bldPrevTex = null;
+            }
+            else
             {
                 if (m_bldTex != null) UnityEngine.Object.Destroy(m_bldTex);
-                m_bldTex = new Texture2D(tw, th, TextureFormat.RGBA32, false);
-                m_bldTex.hideFlags = HideFlags.HideAndDontSave;
-                m_bldTex.name = "CityHorizonMapBuildings";
-                m_bldTex.wrapMode = TextureWrapMode.Clamp;
-                m_bldTex.filterMode = FilterMode.Bilinear;
+                m_bldTex = null;
+                if (m_bldPrevTex != null && m_bldPrevTex.width == tw && m_bldPrevTex.height == th)
+                {
+                    target = m_bldPrevTex;
+                    m_bldPrevTex = null;
+                }
+                else
+                {
+                    if (m_bldPrevTex != null) UnityEngine.Object.Destroy(m_bldPrevTex);
+                    m_bldPrevTex = null;
+                    target = CreateBuildingTexture(tw, th);
+                }
             }
-            m_bldTex.LoadRawTextureData(m_bldRaw);
-            m_bldTex.Apply(false, false);
+            target.LoadRawTextureData(m_bldRaw);
+            target.Apply(false, false);
+            if (keepOld)
+            {
+                m_bldPrevTex = oldCur;
+                m_bldPrevCenter = m_bldCenter;
+                m_bldPrevZoom = m_bldZoom;
+                m_bldPrevCanvasW = m_bldCanvasW;
+                m_bldPrevCanvasH = m_bldCanvasH;
+                m_bldPrevValid = true;
+                m_bldSwapProgress = 0f;
+            }
+            else
+            {
+                m_bldPrevValid = false;
+                m_bldSwapProgress = 1f;
+            }
+            m_bldTex = target;
             m_bldValid = true;
             m_bldColored = colored;
             m_bldSnapVer = m_bSnapVer;
@@ -2502,6 +2645,16 @@ namespace CityHorizon
             m_bldPhys = phys;
             m_bldCanvasW = coverW;
             m_bldCanvasH = coverH;
+        }
+
+        private static Texture2D CreateBuildingTexture(int tw, int th)
+        {
+            Texture2D tex = new Texture2D(tw, th, TextureFormat.RGBA32, false);
+            tex.hideFlags = HideFlags.HideAndDontSave;
+            tex.name = "CityHorizonMapBuildings";
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            return tex;
         }
 
         /// <summary>
@@ -2522,7 +2675,7 @@ namespace CityHorizon
 
             int count = m_bDrawCount;
             if (count == 0) return;
-            const float pad = 1.5f;
+            const float pad = 2f;
             for (int k = 0; k < count; k++)
             {
                 BldDraw d = m_bDraw[k];
@@ -2538,6 +2691,7 @@ namespace CityHorizon
                 int fr = fill.r, fg = fill.g, fb = fill.b;
                 int lr = line.r, lg = line.g, lb = line.b;
                 float cx = d.cx, cy = d.cy, hw = d.hw, hl = d.hl, stroke = d.stroke;
+                bool outerStroke = d.outerStroke;
                 float c = d.cos, s = d.sin;
                 for (int y = by0; y <= by1; y++)
                 {
@@ -2555,52 +2709,66 @@ namespace CityHorizon
                         float sd;
                         if (qx > 0f && qy > 0f) sd = Mathf.Sqrt(qx * qx + qy * qy);
                         else sd = qx > qy ? qx : qy;
-                        float cov = 0.5f - sd;
-                        if (cov <= 0f) continue;
-                        if (cov > 1f) cov = 1f;
 
-                        // Fill: fully covered pixels (the vast majority) are a direct opaque write.
-                        if (cov >= 1f)
+                        // Separate the footprint's silhouette coverage from the line's share of
+                        // that coverage. This keeps the line crisp (no stacked AA halos) and
+                        // lets a tiny footprint put its outline outside instead of eating the fill.
+                        float alpha, lineCov;
+                        if (outerStroke)
                         {
-                            raw[b] = (byte)fr; raw[b + 1] = (byte)fg; raw[b + 2] = (byte)fb; raw[b + 3] = 255;
-                        }
-                        else if (raw[b + 3] == 0)
-                        {
-                            int al = (int)(cov * 255f + 0.5f);
-                            if (al > 0)
-                            {
-                                raw[b] = (byte)fr; raw[b + 1] = (byte)fg; raw[b + 2] = (byte)fb;
-                                raw[b + 3] = (byte)(al > 255 ? 255 : al);
-                            }
+                            float fillCov = 0.5f - sd;
+                            if (fillCov < 0f) fillCov = 0f;
+                            else if (fillCov > 1f) fillCov = 1f;
+                            float outerCov = 0.5f - sd + stroke;
+                            if (outerCov <= 0f) continue;
+                            if (outerCov > 1f) outerCov = 1f;
+                            alpha = outerCov;
+                            lineCov = outerCov - fillCov;
+                            if (lineCov < 0f) lineCov = 0f;
                         }
                         else
                         {
-                            BlendBuildingRaw(raw, b, fr, fg, fb, cov);
+                            float footCov = 0.5f - sd;
+                            if (footCov <= 0f) continue;
+                            if (footCov > 1f) footCov = 1f;
+                            float innerCov = 0.5f - sd - stroke;
+                            if (innerCov < 0f) innerCov = 0f;
+                            else if (innerCov > 1f) innerCov = 1f;
+                            alpha = footCov;
+                            lineCov = footCov - innerCov;
+                            if (lineCov < 0f) lineCov = 0f;
                         }
+                        if (alpha <= 0f) continue;
+                        float lineFrac = lineCov / alpha;
+                        if (lineFrac < 0f) lineFrac = 0f;
+                        else if (lineFrac > 1f) lineFrac = 1f;
 
-                        float inner = 0.5f - sd - stroke;
-                        if (inner < 1f)
+                        if (lineFrac <= 0.0001f)
                         {
-                            if (inner < 0f) inner = 0f;
-                            float scov = cov - inner;
-                            if (scov > 0f)
+                            if (alpha >= 1f)
                             {
-                                if (scov >= 1f)
-                                {
-                                    raw[b] = (byte)lr; raw[b + 1] = (byte)lg; raw[b + 2] = (byte)lb; raw[b + 3] = 255;
-                                }
-                                else if (raw[b + 3] == 255)
-                                {
-                                    float ia = 1f - scov;
-                                    raw[b] = RoundByte(lr * scov + raw[b] * ia);
-                                    raw[b + 1] = RoundByte(lg * scov + raw[b + 1] * ia);
-                                    raw[b + 2] = RoundByte(lb * scov + raw[b + 2] * ia);
-                                }
-                                else
-                                {
-                                    BlendBuildingRaw(raw, b, lr, lg, lb, scov);
-                                }
+                                raw[b] = (byte)fr; raw[b + 1] = (byte)fg; raw[b + 2] = (byte)fb; raw[b + 3] = 255;
                             }
+                            else BlendBuildingRaw(raw, b, fr, fg, fb, alpha);
+                        }
+                        else if (lineFrac >= 0.9999f)
+                        {
+                            if (alpha >= 1f)
+                            {
+                                raw[b] = (byte)lr; raw[b + 1] = (byte)lg; raw[b + 2] = (byte)lb; raw[b + 3] = 255;
+                            }
+                            else BlendBuildingRaw(raw, b, lr, lg, lb, alpha);
+                        }
+                        else
+                        {
+                            float cr = fr + (lr - fr) * lineFrac;
+                            float cg = fg + (lg - fg) * lineFrac;
+                            float cb = fb + (lb - fb) * lineFrac;
+                            if (alpha >= 1f)
+                            {
+                                raw[b] = RoundByte(cr); raw[b + 1] = RoundByte(cg); raw[b + 2] = RoundByte(cb); raw[b + 3] = 255;
+                            }
+                            else BlendBuildingRaw(raw, b, cr, cg, cb, alpha);
                         }
                     }
                 }
@@ -2614,13 +2782,13 @@ namespace CityHorizon
             return (byte)(i < 0 ? 0 : (i > 255 ? 255 : i));
         }
 
-        /// <summary>Straight-alpha source-over of an opaque colour at coverage sa into one RGBA32 layer pixel.</summary>
-        private static void BlendBuildingRaw(byte[] raw, int i, int sr, int sg, int sb, float sa)
+        /// <summary>Straight-alpha source-over of a colour at coverage sa into one RGBA32 layer pixel.</summary>
+        private static void BlendBuildingRaw(byte[] raw, int i, float sr, float sg, float sb, float sa)
         {
             if (sa <= 0f) return;
             if (sa >= 1f)
             {
-                raw[i] = (byte)sr; raw[i + 1] = (byte)sg; raw[i + 2] = (byte)sb; raw[i + 3] = 255;
+                raw[i] = RoundByte(sr); raw[i + 1] = RoundByte(sg); raw[i + 2] = RoundByte(sb); raw[i + 3] = 255;
                 return;
             }
             int da = raw[i + 3];
@@ -2628,7 +2796,7 @@ namespace CityHorizon
             {
                 int al = (int)(sa * 255f + 0.5f);
                 if (al <= 0) return;
-                raw[i] = (byte)sr; raw[i + 1] = (byte)sg; raw[i + 2] = (byte)sb;
+                raw[i] = RoundByte(sr); raw[i + 1] = RoundByte(sg); raw[i + 2] = RoundByte(sb);
                 raw[i + 3] = (byte)(al > 255 ? 255 : al);
                 return;
             }
