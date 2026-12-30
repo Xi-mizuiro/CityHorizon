@@ -157,6 +157,7 @@ namespace CityHorizon
         private bool m_havePrevSpeed;
         private float m_pitchSmoothed;
         private float m_rollSmoothed;
+        private readonly DriveMotionBlur m_motionBlur = new DriveMotionBlur();
 
         public static string ViewNameFor(int view)
         {
@@ -391,6 +392,7 @@ namespace CityHorizon
                 m_havePrevSpeed = false;
                 m_pitchSmoothed = 0f;
                 m_rollSmoothed = 0f;
+                m_motionBlur.Reset();
                 m_active = true;
             }
             catch (Exception e)
@@ -413,6 +415,7 @@ namespace CityHorizon
             try
             {
                 DestroyCockpit();
+                m_motionBlur.Reset();
 
                 m_exitFromPos = m_cam.transform.position;
                 m_exitFromRot = m_cam.transform.rotation;
@@ -508,6 +511,7 @@ namespace CityHorizon
             try
             {
                 DestroyCockpit();
+                m_motionBlur.Reset();
                 if (m_transitioning)
                 {
                     if (m_cam != null)
@@ -1406,6 +1410,9 @@ namespace CityHorizon
                 }
                 catch { }
                 UpdateCockpitOverlay(cockpitVisible, dt);
+                Vector3 camSpaceVelocity = Quaternion.Inverse(camRot) * (fwd * v.ForwardSpeed);
+                m_motionBlur.Update(m_cam, camSpaceVelocity, speedRatio, s.MotionBlurStrength,
+                    ViewMode, s.MotionBlurEnabled, uiPanelOpen, dt);
             }
             catch (Exception e)
             {

@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.13.4%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.14.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -117,6 +117,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 - Every exterior view clamps against terrain, road deck, kerbs, elevated ramps and bridges (with a boom sweep for orbiting views). The clamp is anchored to the road level the car is on, so driving under an interchange, overpass or footbridge never treats the overhead deck as ground and lifts the camera.
 - Hold RMB or the arrow keys `←→↑↓` to look around (chase-family, drone, side and orbit shift position/height); release to recenter. Arrow-key look speed is adjustable.
 - Acceleration pitch, cornering roll, look-into-turn for chase cameras, road shake and speed-based FOV are included; street lights and other local lights stay stable at night.
+- High-speed motion blur: enabled by default at 50% strength; completely clean below 42% of stock top speed and fades in smoothly toward top speed. Active in all ten views with per-view strength scaling. Forward speed produces radial streaking around screen centre; lateral/horizontal look produces linear streaking. Full-resolution compositing keeps the screen centre, cockpit and HUD sharp. Toggle and tune strength (0–100%) in `F10` → Camera.
 - Exiting blends the camera over ~0.45 s while the car smoothly fades out. `F10` → Camera offers three exit modes: Restore original / Stay · Map camera (keeps the pre-drive map angle and zoom) / Stay · Driving-like.
 
 </details>

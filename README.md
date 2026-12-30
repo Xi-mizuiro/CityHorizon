@@ -4,7 +4,7 @@
 
 **在《城市：天际线 1》里，开你自己的车。**
 
-[![Version](https://img.shields.io/badge/version-0.13.4%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.14.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -115,6 +115,7 @@ City Horizon 是《城市：天际线 1》的第一人称物理自由驾驶 Mod�
 - 所有外部视角对地形、路面、路缘、高架和桥面做地面钳制与悬臂扫掠，相机不会穿进地面或桥面；钳制以车辆自身所在的路面层级为参照，经过立交、高架、天桥下方时头顶桥面不会被当成地面把视角顶起来。
 - 按住鼠标右键或方向键 `←→↑↓` 自由环视（追尾类、航拍、侧拍、环绕会随之改变机位角度 / 高度），松开自动回正；方向键环视速度可调。
 - 带加减速俯仰、过弯侧倾、追尾入弯视线、路面颠簸与随速度变化的视野缩放；夜间行驶路灯等光源稳定不发闪。
+- 高速动态模糊：默认开启、默认强度 50%，42% 极速以下完全干净，接近极速时平滑显现；十种视角全部生效并按视角控制强度。前向速度产生以画面中心为焦点的径向拖影，侧向/视线横移产生线性拖影，全分辨率合成保持画面中心、座舱与 HUD 清晰；可在 `F10` →「视角相机」开关并调节强度（0–100%）。
 - 下车时镜头约 0.45 秒平滑过渡，座驾同时半透明渐隐消失。`F10` →「视角相机」可选退出镜头：恢复原位 / 原地 · 地图镜头（保留开车前的地图角度与缩放）/ 原地 · 贴近驾驶。
 
 </details>

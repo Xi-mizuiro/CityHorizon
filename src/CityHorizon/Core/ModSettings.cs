@@ -74,6 +74,9 @@ namespace CityHorizon
         public float ChaseHeight = 1f;    // chase-family height multiplier
         public bool LookIntoTurn = true;  // chase camera leans toward the corner
         public float SpeedFov = 15f;
+        // Speed-gated driving motion blur (high speed only; default on, default strength 50%).
+        public bool MotionBlurEnabled = true;
+        public float MotionBlurStrength = 50f;
         public float MouseSensitivity = 2.0f;
         public float GamepadLookSensitivity = 150f;
         public float ArrowLookSensitivity = 120f;
@@ -304,6 +307,7 @@ namespace CityHorizon
             ChaseDistance = Clamp(ChaseDistance, 0.7f, 1.5f, 1f);
             ChaseHeight = Clamp(ChaseHeight, 0.7f, 1.5f, 1f);
             SpeedFov = Clamp(SpeedFov, 0f, 40f, 15f);
+            MotionBlurStrength = Clamp(MotionBlurStrength, 0f, 100f, 50f);
             MouseSensitivity = Clamp(MouseSensitivity, 0.2f, 8f, 2.0f);
             GamepadLookSensitivity = Clamp(GamepadLookSensitivity, 30f, 360f, 150f);
             ArrowLookSensitivity = Clamp(ArrowLookSensitivity, 30f, 360f, 120f);
@@ -405,6 +409,8 @@ namespace CityHorizon
             ChaseHeight = d.ChaseHeight;
             LookIntoTurn = d.LookIntoTurn;
             SpeedFov = d.SpeedFov;
+            MotionBlurEnabled = d.MotionBlurEnabled;
+            MotionBlurStrength = d.MotionBlurStrength;
             MouseSensitivity = d.MouseSensitivity;
             GamepadLookSensitivity = d.GamepadLookSensitivity;
             ArrowLookSensitivity = d.ArrowLookSensitivity;
