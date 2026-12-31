@@ -18,9 +18,10 @@ namespace CityHorizon
     ///   4. Reconstruct (full res): symmetric 32-tap gather along the neighbour-max velocity with a
     ///      static per-pixel stratified jitter, and a soft asymmetric depth weight which rejects
     ///      far background samples leaking into foreground but allows nearer foreground to cover
-    ///      background. The player's own vehicle is protected in exterior views by a tight rounded
-    ///      silhouette mask gated by its view-space depth slab, and gather samples landing on the
-    ///      protected car are skipped so the body never smears into the surrounding background.
+    ///      background. The player's own vehicle is protected in exterior views by an exact
+    ///      rasterised silhouette texture (the mesh silhouette, not a box), and gather samples
+    ///      landing on the protected car are skipped so the body never smears into the
+    ///      surrounding background.
     ///
     /// All four shaders ship as tiny Unity AssetBundles embedded in the mod DLL, so the mod still
     /// installs as a single DLL with no loose shader files.
@@ -66,7 +67,8 @@ namespace CityHorizon
         private bool m_hasCarMask;
         private Vector4 m_carRect; // minX, minY, maxX, maxY in normalized viewport coordinates
         private float m_carFeather;
-        private bool m_carSilhouette;
+        private int m_carMaskMode; // 0 plain rect, 1 depth-gated box, 2 silhouette texture
+        private Texture m_carMaskTexture;
         private Vector4 m_carDepthWindow; // protectNear, protectFar, fadeNear, fadeFar (linear eye depth)
         private Quaternion m_prevRotation = Quaternion.identity;
         private bool m_hasPrevRotation;
@@ -77,19 +79,19 @@ namespace CityHorizon
         /// z forward, already scaled by shutter time, strength, speed gate and view multiplier).
         /// motionScale is the smoothed 0..1 strength scalar used to scale the camera's per-frame
         /// rotation into shutter rotation. carMask is a normalized-viewport region around the
-        /// player's own vehicle that should stay sharp; pass hasCarMask=false to skip. When
-        /// silhouetteGate is true the region is treated as a rounded silhouette intersected with
-        /// carDepthWindow (protectNear, protectFar, fadeNear, fadeFar).
+        /// player's own vehicle that should stay sharp; pass hasCarMask=false to skip. carMaskMode
+        /// selects plain rect (0), depth-gated AABB (1) or silhouette texture (2, with carMaskTexture).
         /// </summary>
         public void SetMotion(Vector3 flow, float motionScale, bool hasCarMask, Rect carMask, float carFeather,
-            bool silhouetteGate, Vector4 carDepthWindow)
+            int carMaskMode, Texture carMaskTexture, Vector4 carDepthWindow)
         {
             m_flow = flow;
             m_motionScale = Mathf.Clamp01(motionScale);
             m_hasCarMask = hasCarMask;
             m_carRect = new Vector4(carMask.xMin, carMask.yMin, carMask.xMax, carMask.yMax);
             m_carFeather = Mathf.Max(0.005f, carFeather);
-            m_carSilhouette = hasCarMask && silhouetteGate;
+            m_carMaskMode = hasCarMask ? Mathf.Clamp(carMaskMode, 0, 2) : 0;
+            m_carMaskTexture = (hasCarMask && m_carMaskMode == 2) ? carMaskTexture : null;
             m_carDepthWindow = carDepthWindow;
             bool active = m_flow.sqrMagnitude > ActiveEpsilon || m_motionScale > 0.0005f;
             if (enabled != active) enabled = active;
@@ -370,8 +372,9 @@ namespace CityHorizon
                 m_reconstructMaterial.SetVector("_CHParams", new Vector4(aspect, DepthTolNear, DepthTolFar, 0f));
                 m_reconstructMaterial.SetVector("_CHScreenInfo", new Vector4(w, h, aspect, 1f / h));
                 m_reconstructMaterial.SetVector("_CHCarMask", m_carRect);
-                m_reconstructMaterial.SetVector("_CHMaskParams", new Vector4(m_carFeather, m_hasCarMask ? 1f : 0f, flipY, m_carSilhouette ? 1f : 0f));
+                m_reconstructMaterial.SetVector("_CHMaskParams", new Vector4(m_carFeather, m_hasCarMask ? 1f : 0f, flipY, (float)m_carMaskMode));
                 m_reconstructMaterial.SetVector("_CHCarDepth", m_carDepthWindow);
+                m_reconstructMaterial.SetTexture("_CHCarMaskTex", m_carMaskTexture);
                 m_reconstructMaterial.SetTexture("_NeighbourMaxTex", neighRT);
                 Graphics.Blit(source, destination, m_reconstructMaterial);
 
@@ -395,6 +398,7 @@ namespace CityHorizon
                 if (m_reconstructMaterial != null)
                 {
                     try { m_reconstructMaterial.SetTexture("_NeighbourMaxTex", null); } catch { }
+                    try { m_reconstructMaterial.SetTexture("_CHCarMaskTex", null); } catch { }
                 }
                 if (neighRT != null) RenderTexture.ReleaseTemporary(neighRT);
                 if (tileRT != null) RenderTexture.ReleaseTemporary(tileRT);

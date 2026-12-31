@@ -534,6 +534,71 @@ namespace CityHorizon
             return state;
         }
 
+        /// <summary>
+        /// Collects the exact mesh + world matrices currently drawn for this vehicle (rig body
+        /// and animated wheel parts for road cars, every consist car for rail). Used by the
+        /// motion-blur car silhouette mask so its outline matches what is on screen, including
+        /// wheel steering, spin and suspension offsets.
+        /// </summary>
+        public void CollectMaskDraws(List<Mesh> meshes, List<Matrix4x4> matrices)
+        {
+            if (!m_ready || meshes == null || matrices == null) return;
+            if (m_railVehicle != null)
+            {
+                if (m_carMeshes == null) return;
+                for (int i = 0; i < m_carMeshes.Length; i++)
+                {
+                    Mesh mesh = m_carMeshes[i];
+                    if (mesh == null) continue;
+                    Vector3 pos;
+                    Quaternion rot;
+                    if (!m_railVehicle.GetCarPose(i, out pos, out rot)) continue;
+                    Matrix4x4 m = Matrix4x4.TRS(pos, rot, Vector3.one);
+                    if (m_carOffsets != null && i < m_carOffsets.Length)
+                        m = m * Matrix4x4.Translate(m_carOffsets[i]);
+                    meshes.Add(mesh);
+                    matrices.Add(m);
+                }
+                return;
+            }
+
+            if (m_mesh == null) return;
+            Vector3 rpos = transform.position;
+            Quaternion rrot = transform.rotation;
+            float bodyY = m_vehicle != null ? m_vehicle.BodyOffsetY : 0f;
+            Matrix4x4 rootM = Matrix4x4.TRS(rpos, rrot, Vector3.one);
+            if (m_rig == null)
+            {
+                meshes.Add(m_mesh);
+                matrices.Add(rootM * Matrix4x4.Translate(new Vector3(0f, bodyY, 0f)));
+                return;
+            }
+
+            if (m_rig.Body != null)
+            {
+                meshes.Add(m_rig.Body);
+                matrices.Add(rootM * Matrix4x4.Translate(new Vector3(0f, bodyY, 0f)));
+            }
+            int wc = m_vehicle != null ? m_vehicle.WheelCount : 4;
+            for (int i = 0; i < wc; i++)
+            {
+                if (!m_rig.HasWheel[i] || m_rig.Wheels[i] == null) continue;
+                float comp = m_vehicle != null ? m_vehicle.WheelCompression(i) : bodyY;
+                float dy = comp + m_wheelRestDy[i];
+                float spinDeg = m_vehicle != null ? m_vehicle.WheelSpinAngle(i) * Mathf.Rad2Deg : 0f;
+                float steerDeg = 0f;
+                if (m_vehicle != null && m_vehicle.Spec != null && m_vehicle.Spec.IsFront[i])
+                    steerDeg = m_vehicle.SteerAngle * Mathf.Rad2Deg;
+                Quaternion localRot = Quaternion.Euler(0f, steerDeg, 0f) * Quaternion.Euler(spinDeg, 0f, 0f);
+                Vector3 pivot = m_rig.Pivot[i];
+                Matrix4x4 localM = Matrix4x4.Translate(new Vector3(0f, dy, 0f))
+                    * Matrix4x4.TRS(pivot, localRot, Vector3.one)
+                    * Matrix4x4.Translate(-pivot);
+                meshes.Add(m_rig.Wheels[i]);
+                matrices.Add(rootM * localM);
+            }
+        }
+
         public void Draw(Camera cam)
         {
             if (!m_ready || m_mesh == null || m_material == null) return;

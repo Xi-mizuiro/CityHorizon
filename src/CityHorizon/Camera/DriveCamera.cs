@@ -160,6 +160,7 @@ namespace CityHorizon
         private float m_pitchSmoothed;
         private float m_rollSmoothed;
         private readonly DriveMotionBlur m_motionBlur = new DriveMotionBlur();
+        private readonly DriveCarMask m_carMask = new DriveCarMask();
 
         public static string ViewNameFor(int view)
         {
@@ -396,6 +397,7 @@ namespace CityHorizon
                 m_pitchSmoothed = 0f;
                 m_rollSmoothed = 0f;
                 m_motionBlur.Reset();
+                m_carMask.Dispose();
                 m_active = true;
             }
             catch (Exception e)
@@ -419,6 +421,7 @@ namespace CityHorizon
             {
                 DestroyCockpit();
                 m_motionBlur.Reset();
+                m_carMask.Dispose();
 
                 m_exitFromPos = m_cam.transform.position;
                 m_exitFromRot = m_cam.transform.rotation;
@@ -515,6 +518,7 @@ namespace CityHorizon
             {
                 DestroyCockpit();
                 m_motionBlur.Reset();
+                m_carMask.Dispose();
                 if (m_transitioning)
                 {
                     if (m_cam != null)
@@ -1435,14 +1439,17 @@ namespace CityHorizon
                 bool hasCarMask;
                 Rect carMask;
                 float carFeather;
-                bool carSilhouette;
+                int carMaskMode;
+                Texture carMaskTex;
                 Vector4 carDepthWindow;
-                ComputeMotionBlurCarMask(rootPos, rot, v.BodyOffsetY, spec, camPos, camRot,
-                    out hasCarMask, out carMask, out carFeather, out carSilhouette, out carDepthWindow);
+                bool allowMask = s.MotionBlurEnabled && !uiPanelOpen && s.MotionBlurStrength > 0.01f
+                    && m_motionBlur.NeedsMask(speedRatio);
+                ComputeMotionBlurCarMask(v, rootPos, rot, v.BodyOffsetY, spec, camPos, camRot, allowMask,
+                    out hasCarMask, out carMask, out carFeather, out carMaskMode, out carMaskTex, out carDepthWindow);
                 Vector3 camSpaceVelocity = Quaternion.Inverse(camRot) * (fwd * (v.ForwardSpeed * worldScale));
                 m_motionBlur.Update(m_cam, camSpaceVelocity, speedRatio, s.MotionBlurStrength,
                     ViewMode, s.MotionBlurEnabled, uiPanelOpen, dt,
-                    hasCarMask, carMask, carFeather, carSilhouette, carDepthWindow);
+                    hasCarMask, carMask, carFeather, carMaskMode, carMaskTex, carDepthWindow);
             }
             catch (Exception e)
             {
@@ -1451,23 +1458,24 @@ namespace CityHorizon
         }
 
         /// <summary>
-        /// Screen-space protection region for the player's own vehicle. Exterior views project
-        /// the real vehicle bounds into a tight rounded silhouette box and also return the
-        /// vehicle's view-space depth slab, so the blur only keeps the car itself sharp instead
-        /// of leaving a rectangular patch of unblurred road around it. Hood/roof/wheel close-ups
-        /// and the rare projection fallback keep simple screen-space regions.
+        /// Screen-space protection region for the player's own vehicle. Exterior views rasterise
+        /// the real vehicle mesh into a silhouette texture so only the body stays sharp (no
+        /// rectangular patch of unblurred road around it). Hood/roof/wheel close-ups keep their
+        /// simple screen-space regions; non-readable custom meshes fall back to the old projected
+        /// AABB + view-depth slab.
         /// </summary>
-        private void ComputeMotionBlurCarMask(Vector3 rootPos, Quaternion rot, float bodyOffsetY,
-            VehicleSpec spec, Vector3 camPos, Quaternion camRot,
+        private void ComputeMotionBlurCarMask(IDriveVehicle vehicle, Vector3 rootPos, Quaternion rot, float bodyOffsetY,
+            VehicleSpec spec, Vector3 camPos, Quaternion camRot, bool allowMask,
             out bool hasMask, out Rect maskRect, out float feather,
-            out bool silhouetteGate, out Vector4 depthWindow)
+            out int maskMode, out Texture maskTex, out Vector4 depthWindow)
         {
             hasMask = false;
             maskRect = new Rect();
             feather = 0.06f;
-            silhouetteGate = false;
+            maskMode = DriveCarMask.ModeRect;
+            maskTex = null;
             depthWindow = Vector4.zero;
-            if (spec == null) return;
+            if (spec == null || !allowMask) return;
 
             switch (ViewMode)
             {
@@ -1492,6 +1500,21 @@ namespace CityHorizon
                     return;
             }
 
+            Rect bounds;
+            bool meshFailed;
+            if (m_carMask.Build(m_cam, vehicle, rootPos, rot, bodyOffsetY, spec, out bounds, out meshFailed))
+            {
+                hasMask = true;
+                maskRect = bounds;
+                feather = 0.008f;
+                maskMode = DriveCarMask.ModeTexture;
+                maskTex = m_carMask.Texture;
+                return;
+            }
+            if (!meshFailed) return; // vehicle is completely off-screen / behind the camera
+
+            // Fallback for non-readable custom meshes: project the vehicle bounds into a tight
+            // rounded box and gate it with the view-space depth slab.
             float fov = Mathf.Clamp(m_cam != null ? m_cam.fieldOfView : m_fovSmoothed, 1f, 170f);
             float tanHalf = Mathf.Max(0.05f, Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad));
             float aspect = (m_cam != null && m_cam.aspect > 0.05f) ? m_cam.aspect : (16f / 9f);
@@ -1530,8 +1553,6 @@ namespace CityHorizon
             {
                 float w = maxU - minU;
                 float h = maxV - minV;
-                // Tight anti-aliasing margin only; the depth slab removes the air and road
-                // that an AABB projection inevitably includes around the vehicle.
                 float padU = w * 0.015f + 0.004f;
                 float padV = h * 0.015f + 0.004f;
                 minU -= padU; maxU += padU;
@@ -1547,7 +1568,7 @@ namespace CityHorizon
                     hasMask = true;
                     maskRect = Rect.MinMaxRect(minU, minV, maxU, maxV);
                     feather = 0.008f;
-                    silhouetteGate = true;
+                    maskMode = DriveCarMask.ModeDepthBox;
                     float span = Mathf.Max(0.01f, maxZ - minZ);
                     float depthMargin = Mathf.Clamp(span * 0.06f + 0.08f, 0.12f, 0.60f);
                     float depthFade = Mathf.Clamp(span * 0.04f + 0.06f, 0.10f, 0.45f);
@@ -1562,7 +1583,7 @@ namespace CityHorizon
                 }
             }
 
-            // Fallback if the body cannot be projected cleanly (e.g. camera almost inside it).
+            // Last resort if the body cannot be projected cleanly (e.g. camera almost inside it).
             hasMask = true;
             maskRect = Rect.MinMaxRect(0.26f, 0.12f, 0.74f, 0.56f);
             feather = 0.06f;

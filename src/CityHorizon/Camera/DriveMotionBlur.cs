@@ -11,8 +11,9 @@ namespace CityHorizon
     /// The flow is a real camera-space shutter displacement (metres = velocity * shutter time).
     /// DriveSpeedBlurEffect turns it (plus the camera's per-frame rotation) into a velocity buffer,
     /// dilates it through tile/neighbour max so foreground silhouettes smear, and reconstructs the
-    /// final blur with a jittered multi-tap gather and soft depth occlusion weighting. Exterior views
-    /// protect the player's own vehicle with a tight silhouette mask gated by its view-space depth slab.
+    /// final blur with a jittered multi-tap gather and soft depth occlusion weighting. Exterior
+    /// views protect the player's own vehicle with an exact rasterised mesh silhouette texture
+    /// (falling back to a depth-gated box only when a custom mesh is not readable).
     /// </summary>
     internal sealed class DriveMotionBlur
     {
@@ -56,22 +57,29 @@ namespace CityHorizon
             m_scaleSmoothed = 0f;
             if (m_effect != null)
             {
-                try { m_effect.SetMotion(Vector3.zero, 0f, false, new Rect(), 0f, false, Vector4.zero); } catch { }
+                try { m_effect.SetMotion(Vector3.zero, 0f, false, new Rect(), 0f, DriveCarMask.ModeRect, null, Vector4.zero); } catch { }
                 try { UnityEngine.Object.Destroy(m_effect); } catch { }
                 m_effect = null;
             }
+        }
+
+        /// <summary>True while the blur gate is live or about to open, so building the car mask is worthwhile.</summary>
+        public bool NeedsMask(float speedRatio)
+        {
+            return m_gate > 0.0005f || speedRatio > GateStart;
         }
 
         /// <summary>
         /// Updates the blur for this camera frame. localVelocity is the vehicle's world velocity
         /// converted into the camera's local space (x right, y up, z forward), in metres/second.
         /// hasCarMask/carMask describe a normalized-viewport region around the player's own
-        /// vehicle that must stay sharp in exterior views; silhouetteGate enables the rounded
-        /// silhouette + view-depth-slab mask (depthWindow = protectNear, protectFar, fadeNear, fadeFar).
+        /// vehicle that must stay sharp in exterior views; carMaskMode selects plain rect (0),
+        /// depth-gated AABB (1) or silhouette texture (2, with carMaskTexture). depthWindow is
+        /// protectNear, protectFar, fadeNear, fadeFar (linear eye depth) for mode 1.
         /// </summary>
         public void Update(Camera cam, Vector3 localVelocity, float speedRatio,
             float strengthPercent, int view, bool enabled, bool uiPanelOpen, float dt,
-            bool hasCarMask, Rect carMask, float carFeather, bool silhouetteGate, Vector4 depthWindow)
+            bool hasCarMask, Rect carMask, float carFeather, int carMaskMode, Texture carMaskTexture, Vector4 depthWindow)
         {
             if (cam == null || !enabled || uiPanelOpen || strengthPercent <= 0.01f)
             {
@@ -110,7 +118,7 @@ namespace CityHorizon
             {
                 m_flowSmoothed = Vector3.zero;
                 m_scaleSmoothed = 0f;
-                if (m_effect != null) m_effect.SetMotion(Vector3.zero, 0f, false, new Rect(), 0f, false, Vector4.zero);
+                if (m_effect != null) m_effect.SetMotion(Vector3.zero, 0f, false, new Rect(), 0f, DriveCarMask.ModeRect, null, Vector4.zero);
                 return;
             }
 
@@ -119,7 +127,8 @@ namespace CityHorizon
                 m_effect = cam.gameObject.AddComponent<DriveSpeedBlurEffect>();
             }
             if (m_effect != null)
-                m_effect.SetMotion(m_flowSmoothed, m_scaleSmoothed, hasCarMask, carMask, carFeather, silhouetteGate, depthWindow);
+                m_effect.SetMotion(m_flowSmoothed, m_scaleSmoothed, hasCarMask, carMask, carFeather,
+                    carMaskMode, carMaskTexture, depthWindow);
         }
 
         private void Disable()
@@ -127,7 +136,7 @@ namespace CityHorizon
             m_gate = 0f;
             m_flowSmoothed = Vector3.zero;
             m_scaleSmoothed = 0f;
-            if (m_effect != null) m_effect.SetMotion(Vector3.zero, 0f, false, new Rect(), 0f, false, Vector4.zero);
+            if (m_effect != null) m_effect.SetMotion(Vector3.zero, 0f, false, new Rect(), 0f, DriveCarMask.ModeRect, null, Vector4.zero);
         }
     }
 }
