@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.15.2%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.15.3%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -95,7 +95,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 <details>
 <summary><b>🪄 Summon your own ride (mouse-picked spawn)</b></summary>
 
-- The `F9` garage lists vanilla four-wheel road vehicles (sedans, sports cars, SUVs, vans, buses, trucks, ambulances, police cars and more), two/three-wheelers (Scooter and Personal Electric Transport Ride) and rail stock (metro trains 01–04 with long/short variants, the intercity train, cargo trains including 02, and the classic train — 11 vehicles), with Chinese names, class badges and filters (two- and three-wheelers are grouped under 2/3-Wheel).
+- The `F9` garage lists vanilla four-wheel road vehicles (sedans, sports cars, SUVs, vans, buses, trucks, ambulances, police cars and more), two/three-wheelers (Scooter and Personal Electric Transport Ride) and rail stock (metro trains 01–04 with long/short variants, the intercity train, cargo trains including 02, and the classic train — 11 vehicles), with Chinese names, class badges and filters (two- and three-wheelers are grouped under 2/3-Wheel); the search box accepts Chinese, full pinyin, pinyin initials and English names, including space-separated terms and model numbers.
 - Click **Place**: a translucent preview plus heading arrow follows the cursor. Pointing at a road snaps to the driving-lane centre and aligns with the lane; pointing at terrain drops exactly on that ground point; water at any depth (shallow water, lakes/rivers above sea level, sampled over the whole footprint) and buildings turn red and refuse confirmation.
 - `Q`/`E` rotate the heading (without rotating the vanilla camera), LMB confirms, `Esc` or right-click cancels; scroll/pan/rotate still work.
 - Your car is never registered in the vanilla `VehicleManager`, takes no AI traffic slot and is never dispatched by the game.

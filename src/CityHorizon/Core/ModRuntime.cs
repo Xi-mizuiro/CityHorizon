@@ -278,8 +278,13 @@ namespace CityHorizon
                         CleanupAll();
                     else if (m_tireFx.HasEffects)
                         m_tireFx.Clear();
+                    try { m_ui.SyncSearchIme(); } catch { }
                     return;
                 }
+
+                // Keep the OS IME enabled only while the garage search field is truly focused
+                // (also covers alt-tab / focus loss without waiting for another OnGUI event).
+                try { m_ui.SyncSearchIme(); } catch { }
 
                 bool capturing = m_ui.CapturingKey;
                                 bool panelBefore = PanelOpen;
@@ -296,7 +301,7 @@ namespace CityHorizon
                 //   4) otherwise    -> untouched, base game pause menu works normally
                 // Handled here (Input.GetKeyDown) for ALL layers, never in OnGUI, so a single press
                 // can never fall through to a second layer in the same frame.
-                if (Input.GetKeyDown(KeyCode.Escape))
+                if (Input.GetKeyDown(KeyCode.Escape) && !m_ui.SearchImeComposing)
                 {
                     if (m_ui.CancelNumberEdit())
                     {

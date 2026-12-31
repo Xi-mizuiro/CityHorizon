@@ -45,6 +45,17 @@ namespace CityHorizon
         public Action OnDefaultsReset;
 
         private string m_search = "";
+        // OS IME is disabled by the base game at startup (Starter.Awake sets
+        // Input.imeCompositionMode = Off). Re-enable it only while our garage search field is
+        // focused, and always restore the mode captured beforehand so nothing outside the
+        // search box (especially driving keys) ever sees an active IME.
+        private bool m_searchImeActive;
+        private IMECompositionMode m_searchImeRestore = IMECompositionMode.Off;
+        // Dedicated search-box motion state; kept out of m_hoverAnims because that dictionary
+        // is cleared whenever the search text or filter changes, which must not restart the
+        // focus animation mid-typing.
+        private SmoothVal m_searchHoverAnim;
+        private SmoothVal m_searchFocusAnim;
         private const int FilterRider = -2; // garage filter grouping TwoWheeler + Trike under "骑行"
         private int m_classFilter = -1;
         private Vector2 m_garageScroll;
@@ -84,6 +95,61 @@ namespace CityHorizon
 
         /// <summary>True during the short Garage &lt;-&gt; Settings page transition (input is held).</summary>
         public bool PanelSwapping { get { return m_swapActive && (GarageOpen || SettingsOpen); } }
+
+        /// <summary>True while the search field has an active IME composition (preedit) string.</summary>
+        public bool SearchImeComposing
+        {
+            get
+            {
+                if (!m_searchImeActive) return false;
+                try { return !string.IsNullOrEmpty(Input.compositionString); }
+                catch { return false; }
+            }
+        }
+
+        /// <summary>
+        /// Keeps the OS IME enabled only while the garage search field is focused and the game
+        /// window has focus. Called every Update and around IMGUI drawing so focus loss, panel
+        /// close, page swaps and alt-tab all restore the original IME mode immediately.
+        /// </summary>
+        public void SyncSearchIme()
+        {
+            bool want = false;
+            try
+            {
+                want = GarageOpen && SearchFocused && !m_pageDrawOnly && Application.isFocused;
+            }
+            catch { want = false; }
+
+            if (!want)
+            {
+                RestoreSearchIme();
+                return;
+            }
+
+            try
+            {
+                if (!m_searchImeActive)
+                {
+                    m_searchImeRestore = Input.imeCompositionMode;
+                    m_searchImeActive = true;
+                }
+                if (Input.imeCompositionMode != IMECompositionMode.On)
+                    Input.imeCompositionMode = IMECompositionMode.On;
+            }
+            catch
+            {
+                RestoreSearchIme();
+            }
+        }
+
+        /// <summary>Restores the IME composition mode captured before search focus was gained.</summary>
+        public void RestoreSearchIme()
+        {
+            if (!m_searchImeActive) return;
+            try { Input.imeCompositionMode = m_searchImeRestore; } catch { }
+            m_searchImeActive = false;
+        }
 
         /// <summary>Cancels an active slider number edit and restores its previous value (Esc layer).</summary>
         public bool CancelNumberEdit()
@@ -238,6 +304,8 @@ namespace CityHorizon
         private GUIStyle m_btn, m_btnSmall, m_btnAccent, m_btnAccentSmall, m_btnClose, m_btnDanger;
         private GUIStyle m_btnGhost, m_btnText, m_btnKey, m_btnKeyCapture, m_btnLabel;
         private GUIStyle m_searchField, m_toggleLabel, m_sliderFieldFrame;
+        private GUIStyle m_searchFill, m_searchHoverWash, m_searchBorder;
+        private GUIStyle m_rescanMeasure;
         private Texture2D m_texSliderKnob;
 
         // Text
@@ -294,6 +362,7 @@ namespace CityHorizon
             m_turnLine1 = "";
             m_turnLine2 = "";
             SearchFocused = false;
+            RestoreSearchIme();
             m_catalogLoaded = false;
             m_entries = null;
             m_captureAction = -1;
@@ -390,6 +459,8 @@ namespace CityHorizon
             bool wasOpen = MapOpen || GarageOpen || SettingsOpen;
             CancelPanelClose();
             ResetActivePress();
+            SearchFocused = false;
+            RestoreSearchIme();
             if (!m_catalogLoaded || m_entries == null)
             {
                 m_entries = VehicleCatalog.Build();
@@ -433,6 +504,7 @@ namespace CityHorizon
             ResetActivePress();
             GarageOpen = false;
             SearchFocused = false;
+            RestoreSearchIme();
             m_scrollDragging = false;
             try { GUIUtility.keyboardControl = 0; } catch { }
             if (OnGarageClosed != null) OnGarageClosed();
@@ -444,6 +516,8 @@ namespace CityHorizon
             bool wasOpen = MapOpen || GarageOpen || SettingsOpen;
             CancelPanelClose();
             ResetActivePress();
+            SearchFocused = false;
+            RestoreSearchIme();
             if (MapOpen) CloseMapInternal(false);
             SettingsOpen = true;
             MapOpen = false;
@@ -484,6 +558,7 @@ namespace CityHorizon
             CancelPanelSwap();
             ResetActivePress();
             SettingsOpen = false;
+            RestoreSearchIme();
             m_resetConfirmUntil = 0f;
             m_captureAction = -1;
             m_captureMsg = "";
@@ -563,6 +638,12 @@ namespace CityHorizon
             // 9-sliced 1px solid accent outline for the active slider value field. The 8px
             // slice border keeps all four edges exactly 1px instead of stretching the texture.
             m_sliderFieldFrame = BoxStyle(RoundTex(clear, clear, accent, 1, 4), 8);
+            // Search box chrome is drawn manually so hover / focus can cross-fade smoothly.
+            // The TextField itself uses transparent backgrounds to keep native text, caret,
+            // selection and IME composition rendering untouched.
+            m_searchFill = BoxStyle(RoundTex(deepBg, deepBg, clear, 0, 4), 8);
+            m_searchHoverWash = BoxStyle(RoundTex(Color.white, Color.white, clear, 0, 4), 8);
+            m_searchBorder = BoxStyle(RoundTex(clear, clear, Color.white, 1, 4), 8);
             m_boxTrack = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.14f), new Color(1f, 1f, 1f, 0.14f), clear, 0, 2), 6);
             m_boxToggle = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.24f), 1, 4), 6);
             m_boxToggleOn = BoxStyle(RoundTex(accent, accent, clear, 0, 4), 6);
@@ -591,8 +672,9 @@ namespace CityHorizon
             m_btnAccentSmall = MakeButton(cyanN, cyanH, cyanA, 12, new Color(0.039f, 0.110f, 0.141f, 1f), TextAnchor.MiddleCenter, true);
             m_btnDanger = MakeButton(dangerN, dangerH, dangerN, 13, new Color(0.980f, 0.941f, 0.925f, 1f), TextAnchor.MiddleCenter, true);
             m_btnGhost = MakeButton(null, ghostH, ghostA, 13, textSoft, TextAnchor.MiddleCenter, false);
-            m_btnText = MakeButton(null, ghostH, ghostA, 12, new Color(0.64f, 0.71f, 0.75f, 1f), TextAnchor.MiddleRight, false);
-            m_btnText.padding = new RectOffset(8, 6, 4, 4);
+            m_btnText = MakeButton(null, ghostH, ghostA, 12, new Color(0.64f, 0.71f, 0.75f, 1f), TextAnchor.MiddleCenter, false);
+            m_btnText.padding = new RectOffset(12, 12, 4, 4);
+            m_rescanMeasure = BaseLabel(12, new Color(0.64f, 0.71f, 0.75f, 1f));
             // All buttons share the same flat plate, border and 4px corner so panels, footers and icons feel like one family.
             m_btnClose = MakeButton(btnN, btnH, btnA, 16, new Color(0.839f, 0.882f, 0.910f, 1f), TextAnchor.MiddleCenter, false);
             m_btnClose.padding = new RectOffset(0, 0, 0, 0);
@@ -603,9 +685,10 @@ namespace CityHorizon
             m_btnLabel.alignment = TextAnchor.MiddleLeft;
 
             m_searchField = new GUIStyle();
-            m_searchField.normal.background = RoundTex(deepBg, deepBg, new Color(1f, 1f, 1f, 0.11f), 1, 4);
-            m_searchField.focused.background = RoundTex(deepBg, deepBg, new Color(accent.r, accent.g, accent.b, 0.65f), 1, 4);
-            m_searchField.hover.background = m_searchField.normal.background;
+            m_searchField.normal.background = null;
+            m_searchField.focused.background = null;
+            m_searchField.hover.background = null;
+            m_searchField.active.background = null;
             m_searchField.border = new RectOffset(8, 8, 8, 8);
             m_searchField.normal.textColor = textMain;
             m_searchField.focused.textColor = textMain;
@@ -1389,6 +1472,7 @@ namespace CityHorizon
             try
             {
                 EnsureInit();
+                SyncSearchIme();
                 float scale = Mathf.Clamp(Screen.height / 900f, 0.62f, 1.75f);
                 m_scale = scale;
                 m_vw = Screen.width / scale;
@@ -1484,6 +1568,9 @@ namespace CityHorizon
                 {
                     GUI.matrix = old;
                     if (drawEvent != null && drawEvent.rawType == EventType.MouseUp) ResetActivePress();
+                    // SearchFocused was refreshed by DrawGarage in this event; apply the IME
+                    // state right away so focus gain/loss takes effect on the same event.
+                    SyncSearchIme();
                 }
             }
             catch (Exception e)
@@ -1656,6 +1743,10 @@ namespace CityHorizon
             }
             m_scrollAnim.V = 0f;
             m_scrollAnim.Frame = -1;
+            m_searchHoverAnim.V = 0f;
+            m_searchHoverAnim.Frame = -1;
+            m_searchFocusAnim.V = 0f;
+            m_searchFocusAnim.Frame = -1;
             m_hoverAnims.Clear();
         }
 
@@ -2490,12 +2581,7 @@ namespace CityHorizon
             if (!string.IsNullOrEmpty(m_search))
             {
                 string q = m_search.Trim();
-                if (q.Length > 0)
-                {
-                    bool hit = (e.DisplayName != null && e.DisplayName.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
-                        || (e.DisplayNameZh != null && e.DisplayNameZh.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0);
-                    if (!hit) return false;
-                }
+                if (q.Length > 0 && !VehicleSearch.Matches(e, q)) return false;
             }
             return true;
         }
@@ -2584,16 +2670,57 @@ namespace CityHorizon
             // Search field + text action on the right of the tab row
             float searchX = ix1 - 92f - 188f;
             float searchY = tabsY;
+            Rect searchRect = new Rect(searchX, searchY, 188f, 32f);
+            Event sev = Event.current;
+            bool searchHover = !m_pageDrawOnly && sev != null && searchRect.Contains(sev.mousePosition);
+            float searchHv = StepSmooth(ref m_searchHoverAnim, searchHover ? 1f : 0f, AnimHoverTau);
+            float searchFc = StepSmooth(ref m_searchFocusAnim, (!m_pageDrawOnly && SearchFocused) ? 1f : 0f, AnimFieldTau);
+
+            // Animated chrome: the neutral border brightens on hover, then cross-fades into
+            // the accent outline on focus. The fill stays neutral dark; only the outline and
+            // icon take the accent colour. Drawn underneath the text field so text, caret,
+            // selection and IME preedit stay rendered by the native control.
+            Color oldSearchColor = GUI.color;
+            GUI.color = PageColor(1f, 1f, 1f, 1f);
+            GUI.Box(searchRect, GUIContent.none, m_searchFill);
+            if (searchHv > 0.003f && searchFc < 0.997f)
+            {
+                GUI.color = PageColor(1f, 1f, 1f, 0.055f * searchHv * (1f - searchFc));
+                GUI.Box(searchRect, GUIContent.none, m_searchHoverWash);
+            }
+            float neutralBorderA = (0.11f + 0.09f * searchHv) * (1f - searchFc);
+            if (neutralBorderA > 0.003f)
+            {
+                GUI.color = PageColor(1f, 1f, 1f, neutralBorderA);
+                GUI.Box(searchRect, GUIContent.none, m_searchBorder);
+            }
+            if (searchFc > 0.003f)
+            {
+                GUI.color = PageColor(1f, 1f, 1f, 0.65f * searchFc);
+                GUI.Box(searchRect, GUIContent.none, m_sliderFieldFrame);
+            }
+            GUI.color = oldSearchColor;
+
             string newSearch = m_search;
             if (m_pageDrawOnly)
             {
-                GUI.Label(new Rect(searchX, searchY, 188f, 32f), m_search, m_searchField);
+                GUI.Label(searchRect, m_search, m_searchField);
             }
             else
             {
                 GUI.SetNextControlName("CH_Search");
-                newSearch = GUI.TextField(new Rect(searchX, searchY, 188f, 32f), m_search, 40, m_searchField);
+                newSearch = GUI.TextField(searchRect, m_search, 40, m_searchField);
                 SearchFocused = GUI.GetNameOfFocusedControl() == "CH_Search";
+                // Clicking anywhere outside the field drops search focus (and the temporary
+                // IME enable) right away; custom ClickRegion controls do not steal IMGUI
+                // keyboard focus by themselves.
+                if (SearchFocused && sev != null && sev.rawType == EventType.MouseDown && sev.button == 0
+                    && !searchRect.Contains(sev.mousePosition))
+                {
+                    try { GUIUtility.keyboardControl = 0; } catch { }
+                    SearchFocused = false;
+                    RestoreSearchIme();
+                }
             }
             if (!m_pageDrawOnly && newSearch != m_search)
             {
@@ -2603,13 +2730,30 @@ namespace CityHorizon
                 m_scrollDragging = false;
                 m_hoverAnims.Clear();
             }
+            // Search icon follows the same hover / focus blend as the field outline.
+            Color searchIconCol = new Color(0.55f, 0.63f, 0.68f, 1f);
+            searchIconCol = Color.Lerp(searchIconCol, new Color(0.68f, 0.76f, 0.81f, 1f), searchHv);
+            searchIconCol = Color.Lerp(searchIconCol, new Color(0.510f, 0.878f, 0.988f, 1f), searchFc);
             Color oc = GUI.color;
-            GUI.color = PageColor(0.55f, 0.63f, 0.68f, 1f);
+            GUI.color = PageColor(searchIconCol);
             GUI.DrawTexture(new Rect(searchX + 10f, searchY + 9f, 14f, 14f), m_iconSearch, ScaleMode.ScaleToFit, true);
             GUI.color = oc;
-            if (m_search.Length == 0 && (m_pageDrawOnly || !SearchFocused))
-                GUI.Label(new Rect(searchX + 29f, searchY, 150f, 32f), I18n.T("搜索车型…", "Search vehicles…"), m_searchPlaceholder);
-            if (AnimButton(new Rect(ix1 - 92f, searchY, 92f, 32f), I18n.T("重新扫描", "Rescan"), m_btnText, 300))
+            // Placeholder fades with focus: out on focus, back in on blur when the box is empty.
+            if (m_search.Length == 0)
+            {
+                float placeholderA = m_pageDrawOnly ? 1f : Mathf.Clamp01(1f - searchFc);
+                if (placeholderA > 0.003f)
+                {
+                    Color oldPh = GUI.color;
+                    GUI.color = PageColor(1f, 1f, 1f, placeholderA);
+                    GUI.Label(new Rect(searchX + 29f, searchY, 150f, 32f), I18n.T("搜索车型 / 拼音 / 首字母…", "Search name / pinyin…"), m_searchPlaceholder);
+                    GUI.color = oldPh;
+                }
+            }
+            string rescanLabel = I18n.T("重新扫描", "Rescan");
+            float rescanW = Mathf.Ceil(m_rescanMeasure.CalcSize(new GUIContent(rescanLabel)).x) + 24f;
+            Rect rescanRect = new Rect(ix1 - rescanW, searchY, rescanW, 32f);
+            if (AnimButton(rescanRect, rescanLabel, m_btnText, 300))
             {
                 RefreshCatalog();
                 RefreshFiltered();
@@ -2699,10 +2843,6 @@ namespace CityHorizon
                         {
                             DrawDot(rr.x + 597f, rr.y + rowH * 0.5f - 3f, 6f, new Color(0.898f, 0.647f, 0.294f, 1f));
                             GUI.Label(new Rect(rr.x + 611f, rr.y, 100f, rowH), I18n.T("上次驾驶", "Last used"), m_rowSub);
-                        }
-                        else
-                        {
-                            GUI.Label(new Rect(rr.x + 601f, rr.y, 60f, rowH), "—", m_lblTiny);
                         }
 
                         float btnW = 84f, btnH = 25f;

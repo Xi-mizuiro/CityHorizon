@@ -43,6 +43,13 @@ namespace CityHorizon
         public string PrefabName;
         public VehicleClass Class;
 
+        // Prebuilt garage search keys (see VehicleSearch.Prepare).
+        internal string SearchZh;
+        internal string SearchEn;
+        internal string SearchPinyin;
+        internal string SearchPinyinAlt;
+        internal string SearchInitials;
+
         public string LocalName
         {
             get { return I18n.IsChinese && !string.IsNullOrEmpty(DisplayNameZh) ? DisplayNameZh : DisplayName; }
@@ -947,6 +954,7 @@ namespace CityHorizon
                     e.DisplayNameZh = spec.DisplayNameZh;
                     e.PrefabName = spec.DisplayName;
                     e.Class = spec.Class;
+                    VehicleSearch.Prepare(e);
                     list.Add(e);
                 }
             }
