@@ -331,6 +331,12 @@ namespace CityHorizon
                     }
                     if (m_ui.GarageOpen)
                     {
+                        // IMGUI may already have consumed this Esc to leave the search field
+                        // earlier in the same frame; never let that press also close the garage.
+                        if (m_ui.SearchKeyHandledThisFrame) return;
+                        // First Esc leaves the search field and clears its query (garage stays
+                        // open); a second Esc then closes the garage.
+                        if (m_ui.TryExitSearchFocus(true)) return;
                         m_ui.CloseGarage();
                         ApplyCursorState();
                         return;
@@ -348,6 +354,15 @@ namespace CityHorizon
                         ApplyCursorState();
                         return;
                     }
+                }
+
+                // Enter confirms the garage search: leave the field while keeping the query and
+                // results. Ignore Enter while the IME is composing so it commits the candidate
+                // instead of closing the search state.
+                if (m_ui.GarageOpen && m_ui.SearchFocused && !m_ui.SearchImeComposing
+                    && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)))
+                {
+                    m_ui.TryExitSearchFocus(false);
                 }
 
                 // ---- Spawn placement mode: mouse picks the spot, LMB confirms, Esc / RMB-click cancels ----

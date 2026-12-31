@@ -56,7 +56,10 @@ namespace CityHorizon
         // focus animation mid-typing.
         private SmoothVal m_searchHoverAnim;
         private SmoothVal m_searchFocusAnim;
+        private int m_searchKeyHandledFrame = -1;
+        private bool m_searchFocusPending;
         private const int FilterRider = -2; // garage filter grouping TwoWheeler + Trike under "骑行"
+        private const string SearchControlName = "CH_Search";
         private int m_classFilter = -1;
         private Vector2 m_garageScroll;
         private Vector2 m_settingsScroll;
@@ -89,12 +92,22 @@ namespace CityHorizon
         private string m_sliderRestoreKey = "";
         private float m_sliderRestoreValue;
         private int m_sliderCancelFrame = -1;
+        // Shared selection highlight for editable text fields (garage search + slider value).
+        // IMGUI otherwise falls back to the default orange skin selection.
+        private static readonly Color FieldSelectionColor = new Color(0.286f, 0.776f, 0.933f, 0.42f);
 
         /// <summary>True while a slider value text field is being edited.</summary>
         public bool EditingNumber { get { return m_sliderEditKey.Length > 0; } }
 
         /// <summary>True during the short Garage &lt;-&gt; Settings page transition (input is held).</summary>
         public bool PanelSwapping { get { return m_swapActive && (GarageOpen || SettingsOpen); } }
+
+        /// <summary>True if the focused search box consumed Esc/Enter in the current frame's
+        /// IMGUI event, so UpdateCore must not treat the same Esc as a garage-close press.</summary>
+        public bool SearchKeyHandledThisFrame
+        {
+            get { return m_searchKeyHandledFrame == Time.frameCount; }
+        }
 
         /// <summary>True while the search field has an active IME composition (preedit) string.</summary>
         public bool SearchImeComposing
@@ -109,15 +122,26 @@ namespace CityHorizon
 
         /// <summary>
         /// Keeps the OS IME enabled only while the garage search field is focused and the game
-        /// window has focus. Called every Update and around IMGUI drawing so focus loss, panel
-        /// close, page swaps and alt-tab all restore the original IME mode immediately.
+        /// window has focus. Called every frame and right when the field is clicked, so IME
+        /// activation happens before the click is handed to the text field.
         /// </summary>
         public void SyncSearchIme()
         {
+            bool appFocused;
+            try { appFocused = Application.isFocused; } catch { appFocused = true; }
+            if (!appFocused)
+            {
+                // The game window is inactive: drop the overlay's focus too, otherwise coming
+                // back would show a stale focus ring and re-enable the IME without a live caret.
+                if (SearchFocused) EndSearchFocus();
+                else RestoreSearchIme();
+                return;
+            }
+
             bool want = false;
             try
             {
-                want = GarageOpen && SearchFocused && !m_pageDrawOnly && Application.isFocused;
+                want = GarageOpen && SearchFocused && !m_pageDrawOnly;
             }
             catch { want = false; }
 
@@ -149,6 +173,37 @@ namespace CityHorizon
             if (!m_searchImeActive) return;
             try { Input.imeCompositionMode = m_searchImeRestore; } catch { }
             m_searchImeActive = false;
+        }
+
+        /// <summary>Leaves the garage search field and restores the IME mode.</summary>
+        private void EndSearchFocus()
+        {
+            SearchFocused = false;
+            m_searchFocusPending = false;
+            try { GUIUtility.keyboardControl = 0; } catch { }
+            RestoreSearchIme();
+        }
+
+        /// <summary>Esc/Enter layer: leave the garage search field without closing the garage.
+        /// Esc passes clearText=true so the query and its filter are discarded; Enter keeps them.
+        /// Returns false when no search field is focused.</summary>
+        public bool TryExitSearchFocus(bool clearText = false)
+        {
+            if (!GarageOpen || !SearchFocused) return false;
+            EndSearchFocus();
+            if (clearText) SetSearchQuery("");
+            return true;
+        }
+
+        private void SetSearchQuery(string value)
+        {
+            value = value ?? "";
+            if (value == m_search) return;
+            m_search = value;
+            RefreshFiltered();
+            m_garageScroll = Vector2.zero;
+            m_scrollDragging = false;
+            m_hoverAnims.Clear();
         }
 
         /// <summary>Cancels an active slider number edit and restores its previous value (Esc layer).</summary>
@@ -361,8 +416,7 @@ namespace CityHorizon
             m_turnIcon = null;
             m_turnLine1 = "";
             m_turnLine2 = "";
-            SearchFocused = false;
-            RestoreSearchIme();
+            EndSearchFocus();
             m_catalogLoaded = false;
             m_entries = null;
             m_captureAction = -1;
@@ -459,8 +513,7 @@ namespace CityHorizon
             bool wasOpen = MapOpen || GarageOpen || SettingsOpen;
             CancelPanelClose();
             ResetActivePress();
-            SearchFocused = false;
-            RestoreSearchIme();
+            EndSearchFocus();
             if (!m_catalogLoaded || m_entries == null)
             {
                 m_entries = VehicleCatalog.Build();
@@ -472,6 +525,10 @@ namespace CityHorizon
             // Keep PanelOpen true while the old page fires its close hook (cursor state).
             if (SettingsOpen) CloseSettingsInternal(false);
             m_garageTabAnim.Reset();
+            m_searchHoverAnim.V = 0f;
+            m_searchHoverAnim.Frame = -1;
+            m_searchFocusAnim.V = 0f;
+            m_searchFocusAnim.Frame = -1;
             m_mapDragging = false;
             m_garageScroll = Vector2.zero;
             m_scrollDragging = false;
@@ -503,10 +560,8 @@ namespace CityHorizon
             CancelPanelSwap();
             ResetActivePress();
             GarageOpen = false;
-            SearchFocused = false;
-            RestoreSearchIme();
+            EndSearchFocus();
             m_scrollDragging = false;
-            try { GUIUtility.keyboardControl = 0; } catch { }
             if (OnGarageClosed != null) OnGarageClosed();
         }
 
@@ -516,8 +571,7 @@ namespace CityHorizon
             bool wasOpen = MapOpen || GarageOpen || SettingsOpen;
             CancelPanelClose();
             ResetActivePress();
-            SearchFocused = false;
-            RestoreSearchIme();
+            EndSearchFocus();
             if (MapOpen) CloseMapInternal(false);
             SettingsOpen = true;
             MapOpen = false;
@@ -1472,7 +1526,6 @@ namespace CityHorizon
             try
             {
                 EnsureInit();
-                SyncSearchIme();
                 float scale = Mathf.Clamp(Screen.height / 900f, 0.62f, 1.75f);
                 m_scale = scale;
                 m_vw = Screen.width / scale;
@@ -1568,9 +1621,6 @@ namespace CityHorizon
                 {
                     GUI.matrix = old;
                     if (drawEvent != null && drawEvent.rawType == EventType.MouseUp) ResetActivePress();
-                    // SearchFocused was refreshed by DrawGarage in this event; apply the IME
-                    // state right away so focus gain/loss takes effect on the same event.
-                    SyncSearchIme();
                 }
             }
             catch (Exception e)
@@ -1855,7 +1905,7 @@ namespace CityHorizon
             {
                 // Opaque fills: keep the base fully opaque and lay the hover/press colours
                 // on top (pure colour cross-fade, no see-through dip mid-transition).
-                GUI.Box(r, GUIContent.none, style);
+                style.Draw(r, GUIContent.none, false, false, false, false);
                 if (style.hover.background != null && hv > 0.002f) DrawBgTex(r, style, style.hover.background, hv);
                 if (style.active.background != null && pv > 0.002f) DrawBgTex(r, style, style.active.background, pv);
             }
@@ -1865,7 +1915,7 @@ namespace CityHorizon
                 if (baseA > 0.002f)
                 {
                     GUI.color = PageColor(1f, 1f, 1f, baseA);
-                    GUI.Box(r, GUIContent.none, style);
+                    style.Draw(r, GUIContent.none, false, false, false, false);
                     GUI.color = oldCol;
                 }
                 if (style.hover.background != null && hoverA > 0.002f) DrawBgTex(r, style, style.hover.background, hoverA);
@@ -2672,6 +2722,42 @@ namespace CityHorizon
             float searchY = tabsY;
             Rect searchRect = new Rect(searchX, searchY, 188f, 32f);
             Event sev = Event.current;
+            // Consume Esc / Enter on the IMGUI key event itself. While a TextField owns
+            // keyboard focus the key may be consumed before Input.GetKeyDown is observed, and
+            // IMGUI input events can arrive before UpdateCore in the same frame.
+            if (!m_pageDrawOnly && SearchFocused && sev != null && sev.rawType == EventType.KeyDown
+                && m_searchKeyHandledFrame != Time.frameCount && !SearchImeComposing)
+            {
+                KeyCode key = sev.keyCode;
+                if (key == KeyCode.Escape || key == KeyCode.Return || key == KeyCode.KeypadEnter)
+                {
+                    sev.Use();
+                    m_searchKeyHandledFrame = Time.frameCount;
+                    TryExitSearchFocus(key == KeyCode.Escape);
+                }
+            }
+            // Focus is event-driven: a click inside grants focus (and enables the IME before
+            // GUI.TextField sees the click), any click outside or leaving the game window drops
+            // it. Resolving this before the motion step keeps the focus animation same-frame and
+            // avoids polling GUI.GetNameOfFocusedControl(), whose transient Layout-pass empties
+            // used to make the outline and placeholder blink.
+            if (!m_pageDrawOnly && sev != null && sev.rawType == EventType.MouseDown)
+            {
+                bool inside = searchRect.Contains(sev.mousePosition);
+                if (inside)
+                {
+                    if (sev.button == 0)
+                    {
+                        SearchFocused = true;
+                        m_searchFocusPending = true;
+                        SyncSearchIme();
+                    }
+                }
+                else if (SearchFocused)
+                {
+                    EndSearchFocus();
+                }
+            }
             bool searchHover = !m_pageDrawOnly && sev != null && searchRect.Contains(sev.mousePosition);
             float searchHv = StepSmooth(ref m_searchHoverAnim, searchHover ? 1f : 0f, AnimHoverTau);
             float searchFc = StepSmooth(ref m_searchFocusAnim, (!m_pageDrawOnly && SearchFocused) ? 1f : 0f, AnimFieldTau);
@@ -2682,22 +2768,25 @@ namespace CityHorizon
             // selection and IME preedit stay rendered by the native control.
             Color oldSearchColor = GUI.color;
             GUI.color = PageColor(1f, 1f, 1f, 1f);
-            GUI.Box(searchRect, GUIContent.none, m_searchFill);
+            // Draw the decorative chrome with GUIStyle.Draw (no control IDs). Conditional
+            // GUI.Box calls here used to shift the search field's IMGUI control ID as the
+            // focus animation crossed thresholds, silently dropping its keyboard focus.
+            m_searchFill.Draw(searchRect, GUIContent.none, false, false, false, false);
             if (searchHv > 0.003f && searchFc < 0.997f)
             {
                 GUI.color = PageColor(1f, 1f, 1f, 0.055f * searchHv * (1f - searchFc));
-                GUI.Box(searchRect, GUIContent.none, m_searchHoverWash);
+                m_searchHoverWash.Draw(searchRect, GUIContent.none, false, false, false, false);
             }
             float neutralBorderA = (0.11f + 0.09f * searchHv) * (1f - searchFc);
             if (neutralBorderA > 0.003f)
             {
                 GUI.color = PageColor(1f, 1f, 1f, neutralBorderA);
-                GUI.Box(searchRect, GUIContent.none, m_searchBorder);
+                m_searchBorder.Draw(searchRect, GUIContent.none, false, false, false, false);
             }
             if (searchFc > 0.003f)
             {
                 GUI.color = PageColor(1f, 1f, 1f, 0.65f * searchFc);
-                GUI.Box(searchRect, GUIContent.none, m_sliderFieldFrame);
+                m_sliderFieldFrame.Draw(searchRect, GUIContent.none, false, false, false, false);
             }
             GUI.color = oldSearchColor;
 
@@ -2708,28 +2797,35 @@ namespace CityHorizon
             }
             else
             {
-                GUI.SetNextControlName("CH_Search");
-                newSearch = GUI.TextField(searchRect, m_search, 40, m_searchField);
-                SearchFocused = GUI.GetNameOfFocusedControl() == "CH_Search";
-                // Clicking anywhere outside the field drops search focus (and the temporary
-                // IME enable) right away; custom ClickRegion controls do not steal IMGUI
-                // keyboard focus by themselves.
-                if (SearchFocused && sev != null && sev.rawType == EventType.MouseDown && sev.button == 0
-                    && !searchRect.Contains(sev.mousePosition))
+                GUISkin skin = GUI.skin;
+                Color oldSel = Color.white;
+                bool hasSkin = skin != null;
+                if (hasSkin)
                 {
-                    try { GUIUtility.keyboardControl = 0; } catch { }
-                    SearchFocused = false;
-                    RestoreSearchIme();
+                    oldSel = skin.settings.selectionColor;
+                    skin.settings.selectionColor = FieldSelectionColor;
+                }
+                try
+                {
+                    GUI.SetNextControlName(SearchControlName);
+                    newSearch = GUI.TextField(searchRect, m_search, 40, m_searchField);
+                    // Apply the pending focus on every event until the next Repaint (same
+                    // proven pattern as the slider value editor); MouseDown alone can be too
+                    // early for IMGUI to retain keyboard control on the control.
+                    if (m_searchFocusPending)
+                    {
+                        GUI.FocusControl(SearchControlName);
+                        if (sev != null && sev.type == EventType.Repaint)
+                            m_searchFocusPending = false;
+                    }
+                }
+                finally
+                {
+                    if (hasSkin) skin.settings.selectionColor = oldSel;
                 }
             }
             if (!m_pageDrawOnly && newSearch != m_search)
-            {
-                m_search = newSearch;
-                RefreshFiltered();
-                m_garageScroll = Vector2.zero;
-                m_scrollDragging = false;
-                m_hoverAnims.Clear();
-            }
+                SetSearchQuery(newSearch);
             // Search icon follows the same hover / focus blend as the field outline.
             Color searchIconCol = new Color(0.55f, 0.63f, 0.68f, 1f);
             searchIconCol = Color.Lerp(searchIconCol, new Color(0.68f, 0.76f, 0.81f, 1f), searchHv);
@@ -2746,7 +2842,7 @@ namespace CityHorizon
                 {
                     Color oldPh = GUI.color;
                     GUI.color = PageColor(1f, 1f, 1f, placeholderA);
-                    GUI.Label(new Rect(searchX + 29f, searchY, 150f, 32f), I18n.T("搜索车型 / 拼音 / 首字母…", "Search name / pinyin…"), m_searchPlaceholder);
+                    GUI.Label(new Rect(searchX + 29f, searchY, 150f, 32f), I18n.T("车型 / 拼音 / 首字母", "Name / pinyin / initials"), m_searchPlaceholder);
                     GUI.color = oldPh;
                 }
             }
@@ -3858,7 +3954,7 @@ namespace CityHorizon
                 {
                     oldSel = skin.settings.selectionColor;
                     oldCur = skin.settings.cursorColor;
-                    skin.settings.selectionColor = new Color(0.286f, 0.776f, 0.933f, 0.42f);
+                    skin.settings.selectionColor = FieldSelectionColor;
                     skin.settings.cursorColor = new Color(0.510f, 0.878f, 0.988f, 1f);
                 }
                 try
