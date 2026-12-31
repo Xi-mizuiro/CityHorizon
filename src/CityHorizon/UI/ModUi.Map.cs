@@ -3595,7 +3595,7 @@ namespace CityHorizon
             {
                 GUI.Label(new Rect(x, y, w, 44f), I18n.T("点击地图上的道路，设为导航目的地。", "Click any road on the map to set a destination."), m_mapBody);
                 y += 48f;
-                GUI.Label(new Rect(x, y, w, 40f), I18n.T("点击道路中心线附近可精确选取；滚轮缩放，按住中键拖拽或 WASD 平移。", "Click near a road centreline to pick it. Scroll to zoom; middle-drag or WASD to pan."), m_mapBodyDim);
+                GUI.Label(new Rect(x, y, w, 40f), I18n.T("滚轮缩放，按住中键拖拽或 WASD 平移。", "Scroll to zoom; middle-drag or WASD to pan."), m_mapBodyDim);
                 y += 46f;
             }
 
