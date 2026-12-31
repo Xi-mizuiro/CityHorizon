@@ -1635,7 +1635,7 @@ namespace CityHorizon
         {
             public float px, py, pw, ph;
             public float ix0, ix1, iw;
-            public float bodyY, fy, bodyH;
+            public float bodyY, bodyH;
             public Rect mapRect, infoRect, canvas;
         }
 
@@ -1650,8 +1650,7 @@ namespace CityHorizon
             l.ix1 = l.px + l.pw - 30f;
             l.iw = l.ix1 - l.ix0;
             l.bodyY = l.py + 88f;
-            l.fy = l.py + l.ph - 58f;
-            l.bodyH = Mathf.Max(120f, l.fy - 14f - l.bodyY);
+            l.bodyH = Mathf.Max(120f, l.ph - 88f - 30f);
             const float gap = 20f;
             const float rightW = 252f;
             float mapW = l.iw - rightW - gap;
@@ -1667,23 +1666,6 @@ namespace CityHorizon
                             Mathf.LerpUnclamped(a.y, b.y, t),
                             Mathf.LerpUnclamped(a.width, b.width, t),
                             Mathf.LerpUnclamped(a.height, b.height, t));
-        }
-
-        private bool DrawMapFooter(string keyMap, bool railOnly, float ix0, float ix1, float iw, float fy)
-        {
-            Color oc = GUI.color;
-            GUI.color = PageColor(Color.white);
-            GUI.DrawTexture(new Rect(ix0, fy, iw, 1f), m_texHairline);
-            GUI.color = oc;
-            float by = fy + 11f;
-            string closeLabel = I18n.T("关闭 (" + keyMap + ")", "Close (" + keyMap + ")");
-            float closeW = Mathf.Max(104f, m_btn.CalcSize(new GUIContent(closeLabel)).x + 26f);
-            float closeX = ix1 - closeW;
-            GUI.Label(new Rect(ix0, fy, Mathf.Max(80f, closeX - 16f - ix0), 54f),
-                railOnly
-                    ? I18n.T("提示：中键拖拽 / WASD 平移 · 滚轮缩放 · " + keyMap + " / Esc 关闭地图", "Tip: middle-drag / WASD to pan · scroll to zoom · " + keyMap + " / Esc closes the map")
-                    : I18n.T("提示：左键点击道路设目的地 · 中键拖拽 / WASD 平移 · 右键清除 · " + keyMap + " / Esc 关闭地图", "Tip: left-click a road for destination · middle-drag / WASD to pan · right-click to clear · " + keyMap + " / Esc closes the map"), m_lblTiny);
-            return AnimButton(new Rect(closeX, by, closeW, 32f), closeLabel, m_btn);
         }
 
         private void DrawMapPanel(ModSettings s)
@@ -1738,7 +1720,6 @@ namespace CityHorizon
             MapWindowLayout l = GetMapWindowLayout();
             bool railOnly = Nav != null && Nav.RailMapOnly;
             WindowChrome(l.px, l.py, l.pw, l.ph, railOnly ? I18n.T("城市地图", "City Map") : I18n.T("城市地图 · 导航", "City Map · Navigation"));
-            string keyMap = GameKeys.Display(GameKeys.Get(s, GameAction.Map));
             Rect canvas = l.canvas;
             m_mapCanvasSize = new Vector2(canvas.width, canvas.height);
             Rect fsBtn = MapFullscreenButtonRect(canvas);
@@ -1747,7 +1728,6 @@ namespace CityHorizon
             GUI.Box(canvas, GUIContent.none, m_boxFrameLine);
             DrawMapFullscreenButton(fsBtn, m_closeMapFsTarget);
             DrawMapInfo(s, l.infoRect, canvas);
-            DrawMapFooter(keyMap, railOnly, l.ix0, l.ix1, l.iw, l.fy);
         }
 
         private void DrawMapCloseFullscreen(ModSettings s)
@@ -1767,12 +1747,10 @@ namespace CityHorizon
             Rect canvas = LerpRect(l.canvas, fsCanvas, t);
             m_mapCanvasSize = new Vector2(canvas.width, canvas.height);
             bool railOnly = Nav != null && Nav.RailMapOnly;
-            string keyMap = GameKeys.Display(GameKeys.Get(s, GameAction.Map));
 
             WindowChrome(l.px, l.py, l.pw, l.ph, railOnly ? I18n.T("城市地图", "City Map") : I18n.T("城市地图 · 导航", "City Map · Navigation"));
             GUI.Box(l.mapRect, GUIContent.none, m_boxMapFrame);
             DrawMapInfo(s, l.infoRect, l.canvas);
-            DrawMapFooter(keyMap, railOnly, l.ix0, l.ix1, l.iw, l.fy);
 
             bool targetFull = m_closeMapFsTarget;
             Rect layerCanvas = targetFull ? fsCanvas : l.canvas;
@@ -1809,7 +1787,6 @@ namespace CityHorizon
                 return;
             }
 
-            string keyMap = GameKeys.Display(GameKeys.Get(s, GameAction.Map));
             Rect canvas = l.canvas;
             m_mapCanvasSize = new Vector2(canvas.width, canvas.height);
             Rect fsBtn = MapFullscreenButtonRect(canvas);
@@ -1828,12 +1805,6 @@ namespace CityHorizon
             GUI.Box(canvas, GUIContent.none, m_boxFrameLine);
             DrawMapFullscreenButton(fsBtn);
             DrawMapInfo(s, l.infoRect, canvas);
-
-            if (DrawMapFooter(keyMap, railOnly, l.ix0, l.ix1, l.iw, l.fy))
-            {
-                CloseMap();
-                return;
-            }
         }
 
         private void DrawMapFullscreenTransition(ModSettings s, float t)
@@ -1854,7 +1825,6 @@ namespace CityHorizon
 
             DrawDimBackdrop();
             bool railOnly = Nav != null && Nav.RailMapOnly;
-            string keyMap = GameKeys.Display(GameKeys.Get(s, GameAction.Map));
 
             // Draw the window contents underneath without accepting input; the expanding map canvas
             // is painted over them, and the reverse animation naturally reveals them again.
@@ -1865,7 +1835,6 @@ namespace CityHorizon
                 WindowChrome(l.px, l.py, l.pw, l.ph, railOnly ? I18n.T("城市地图", "City Map") : I18n.T("城市地图 · 导航", "City Map · Navigation"));
                 GUI.Box(l.mapRect, GUIContent.none, m_boxMapFrame);
                 DrawMapInfo(s, l.infoRect, l.canvas);
-                DrawMapFooter(keyMap, railOnly, l.ix0, l.ix1, l.iw, l.fy);
             }
             finally
             {

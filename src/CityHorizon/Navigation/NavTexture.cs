@@ -374,7 +374,7 @@ namespace CityHorizon
         // 2 highway). The legend draws these directly; TierColor translates them for sRGB textures.
         public static readonly Color32[] TierDisplayColor =
         {
-            new Color32(106, 150, 172, 255),   // #6A96AC secondary / local street
+            new Color32(123, 149, 168, 255),   // #7B95A8 secondary / local street
             new Color32(152, 184, 206, 255),   // #98B8CE arterial road
             new Color32(180, 206, 222, 255)    // #B4CEDE highway
         };

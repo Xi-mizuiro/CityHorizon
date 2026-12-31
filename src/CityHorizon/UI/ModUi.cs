@@ -2680,24 +2680,14 @@ namespace CityHorizon
             GUI.DrawTexture(new Rect(ix0, fy, iw, 1f), m_texHairline);
             GUI.color = fc;
             float by = fy + 11f;
-            string gKey = GameKeys.Display(GameKeys.Get(s, GameAction.Garage));
-            string closeLabel = I18n.T("关闭 (" + gKey + ")", "Close (" + gKey + ")");
-            float closeW = Mathf.Max(104f, m_btn.CalcSize(new GUIContent(closeLabel)).x + 26f);
-            float closeX = ix1 - closeW;
             string sKey = GameKeys.Display(GameKeys.Get(s, GameAction.Settings));
             string settingsLabel = I18n.T("驾驶设置 (" + sKey + ")", "Driving Settings (" + sKey + ")");
             float settingsW = Mathf.Max(140f, IconButtonWidth(settingsLabel, m_iconBtnSettings, m_btn));
-            float settingsX = closeX - 8f - settingsW;
-            GUI.Label(new Rect(ix0, fy, Mathf.Max(80f, settingsX - 16f - ix0), 54f),
-                I18n.T(gKey + " / Esc 关闭车库", gKey + " or Esc closes the garage"), m_lblTiny);
+            float settingsX = ix1 - settingsW;
             if (DrawIconButton(new Rect(settingsX, by, settingsW, 32f), m_iconBtnSettings, settingsLabel, m_btn))
             {
                 OpenSettings();
                 return;
-            }
-            if (AnimButton(new Rect(closeX, by, closeW, 32f), closeLabel, m_btn))
-            {
-                CloseGarage();
             }
         }
 
