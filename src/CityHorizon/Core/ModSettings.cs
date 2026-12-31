@@ -74,9 +74,9 @@ namespace CityHorizon
         public float ChaseHeight = 1f;    // chase-family height multiplier
         public bool LookIntoTurn = true;  // chase camera leans toward the corner
         public float SpeedFov = 15f;
-        // Speed-gated driving motion blur (high speed only; default on, default strength 50%).
+        // Speed-gated driving motion blur (high speed only; default on, default strength 100%).
         public bool MotionBlurEnabled = true;
-        public float MotionBlurStrength = 50f;
+        public float MotionBlurStrength = 100f;
         public float MouseSensitivity = 2.0f;
         public float GamepadLookSensitivity = 150f;
         public float ArrowLookSensitivity = 120f;
@@ -241,6 +241,17 @@ namespace CityHorizon
                     migrated = true;
                     CHLog.Info("Migrated speed FOV boost stock value (10 -> 15 degrees).");
                 }
+                if (s.CameraDefaultsVersion < 4)
+                {
+                    // Motion blur stock default raised from 50% to 100% and the slider cap from
+                    // 100% to 200%. Migrate only the untouched old stock value; custom stays intact.
+                    float mb = s.MotionBlurStrength;
+                    if (!float.IsNaN(mb) && !float.IsInfinity(mb) && Math.Abs(mb - 50f) < 0.01f)
+                        s.MotionBlurStrength = 100f;
+                    s.CameraDefaultsVersion = 4;
+                    migrated = true;
+                    CHLog.Info("Migrated motion blur strength stock value (50% -> 100%, cap 200%).");
+                }
                 if (s.HeavyTuningDefaultsVersion < 1)
                 {
                     // Heavy-vehicle lateral cap stock moved from 75% to 80% of the static
@@ -259,7 +270,7 @@ namespace CityHorizon
             if (!loaded)
             {
                 s.CollisionDefaultsVersion = 2;
-                s.CameraDefaultsVersion = 3;
+                s.CameraDefaultsVersion = 4;
                 s.HeavyTuningDefaultsVersion = 1;
             }
             return s;
@@ -308,7 +319,7 @@ namespace CityHorizon
             ChaseDistance = Clamp(ChaseDistance, 0.7f, 1.5f, 1f);
             ChaseHeight = Clamp(ChaseHeight, 0.7f, 1.5f, 1f);
             SpeedFov = Clamp(SpeedFov, 0f, 40f, 15f);
-            MotionBlurStrength = Clamp(MotionBlurStrength, 0f, 100f, 50f);
+            MotionBlurStrength = Clamp(MotionBlurStrength, 0f, 200f, 100f);
             MouseSensitivity = Clamp(MouseSensitivity, 0.2f, 8f, 2.0f);
             GamepadLookSensitivity = Clamp(GamepadLookSensitivity, 30f, 360f, 150f);
             ArrowLookSensitivity = Clamp(ArrowLookSensitivity, 30f, 360f, 120f);
@@ -370,7 +381,7 @@ namespace CityHorizon
             CollideVehicles = d.CollideVehicles;
             CollidePedestrians = d.CollidePedestrians;
             CollisionDefaultsVersion = 2;
-            CameraDefaultsVersion = 3;
+            CameraDefaultsVersion = 4;
             SteeringSensitivity = d.SteeringSensitivity;
             SteeringMaxAngle = d.SteeringMaxAngle;
             SteeringSpeedFactor = d.SteeringSpeedFactor;

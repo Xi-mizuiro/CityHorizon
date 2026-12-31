@@ -2879,7 +2879,7 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("速度感 FOV", "Speed FOV boost"), I18n.T("越快视野越广，增加速度感", "Wider FOV at high speed"), ref s.SpeedFov, 0f, 40f, "0.0", "°", ModSettings.Default.SpeedFov, s);
                     ToggleRow(rowW, y, I18n.T("开启动态模糊（高速时出现）", "Enable motion blur (high speed)"), ref s.MotionBlurEnabled, ModSettings.Default.MotionBlurEnabled, s);
                     y += 34f;
-                    Slider(rowW, ref y, I18n.T("动态模糊强度", "Motion blur strength"), I18n.T("高速行驶时画面边缘的拖影强度（0 = 关闭）", "Edge streaking at high speed (0 = off)"), ref s.MotionBlurStrength, 0f, 100f, "0", "%", ModSettings.Default.MotionBlurStrength, s, disabled: !s.MotionBlurEnabled);
+                    Slider(rowW, ref y, I18n.T("动态模糊强度", "Motion blur strength"), I18n.T("高速行驶时画面边缘的拖影强度（100% = 默认，0 = 关闭）", "Edge streaking at high speed (100% = default, 0 = off)"), ref s.MotionBlurStrength, 0f, 200f, "0", "%", ModSettings.Default.MotionBlurStrength, s, disabled: !s.MotionBlurEnabled);
                     ToggleRow(rowW, y, I18n.T("开启镜头微振动（关闭后镜头与座舱保持平稳）", "Enable camera shake (off = steady camera and cabin)"), ref s.CameraShakeEnabled, ModSettings.Default.CameraShakeEnabled, s);
                     y += 34f;
                     Slider(rowW, ref y, I18n.T("镜头颠簸", "Camera shake"), I18n.T("路面与高速震动强度（1 = 旧版 0.5 的手感）", "Road/speed vibration (1 = old 0.5 feel)"), ref s.CameraShake, 0f, 4f, "0.0", "", ModSettings.Default.CameraShake, s, disabled: !s.CameraShakeEnabled);

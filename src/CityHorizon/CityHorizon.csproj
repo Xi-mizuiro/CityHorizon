@@ -7,13 +7,13 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <AssemblyVersion>0.14.7.0</AssemblyVersion>
-    <FileVersion>0.14.7.0</FileVersion>
+    <AssemblyVersion>0.15.0.0</AssemblyVersion>
+    <FileVersion>0.15.0.0</FileVersion>
     <AssemblyTitle>City Horizon</AssemblyTitle>
     <Product>City Horizon</Product>
     <Company>Xi-mizuiro</Company>
     <Copyright>MIT License - Xi-mizuiro</Copyright>
-    <Version>0.14.7</Version>
+    <Version>0.15.0</Version>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <DebugType>portable</DebugType>
@@ -32,6 +32,7 @@
     <EmbeddedResource Include="Assets\UiIcons\*.png" LogicalName="CityHorizon.UiIcons.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Assets\Cockpit\cockpit.bin" LogicalName="CityHorizon.Cockpit.cockpit.bin" />
     <EmbeddedResource Include="Assets\Cockpit\Textures\*.png" LogicalName="CityHorizon.Cockpit.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets\Shaders\*.unity3d" LogicalName="CityHorizon.Shaders.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

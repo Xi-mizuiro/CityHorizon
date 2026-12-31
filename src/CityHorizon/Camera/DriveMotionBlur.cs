@@ -4,16 +4,15 @@ using UnityEngine;
 namespace CityHorizon
 {
     /// <summary>
-    /// Controls the speed-gated driving motion blur. Speed ratio uses the vehicle's stock top
+    /// Controls the speed-gated camera motion blur. Speed ratio uses the vehicle's stock top
     /// speed (same basis as Speed FOV), so raising the global top-speed scale does not dilute the
     /// blur curve. Low speeds stay completely clean; the effect fades in as speed builds.
     ///
-    /// The effect is driven as a camera-space translation flow rather than a screen-centred zoom:
-    /// the vehicle's real velocity direction in camera space defines where the focus of expansion
-    /// is. Looking forward produces a radial flow around the road's vanishing point, while
-    /// looking sideways automatically becomes a directional lateral streak. The render layer
-    /// masks the flow to the outer part of the screen and protects the player's own vehicle, so
-    /// the centre/road stays crisp and the car does not smear.
+    /// The flow is a real camera-space shutter displacement (metres = velocity * shutter time).
+    /// DriveSpeedBlurEffect turns it (plus the camera's per-frame rotation) into a velocity buffer,
+    /// dilates it through tile/neighbour max so foreground silhouettes smear, and reconstructs the
+    /// final blur with a jittered multi-tap gather and soft depth occlusion weighting. Exterior views
+    /// still protect the player's own vehicle with a screen-space rectangle.
     /// </summary>
     internal sealed class DriveMotionBlur
     {
@@ -21,16 +20,16 @@ namespace CityHorizon
         private const float GateEnd = 0.90f;     // full gate near stock top speed
         private const float GateAttack = 0.18f;  // time constant when speeding up
         private const float GateRelease = 0.30f; // slightly slower fade when slowing down
-        // Trail length in normalized-device units at 100% strength, gate 1, view multiplier 1.
-        // For forward driving, the far edge of the screen shifts by 5.5% of the half-width on the
-        // furthest shutter sample (about 53 px at 1080p before the edge mask), while the centre
-        // remains sharp. The edge mask keeps the perceived amount controlled by the slider.
-        private const float BaseTrail = 0.055f;
-        private const float BlendSmooth = 0.12f; // smooths direction/amount changes when looking around or switching views
+        // Shutter duration in seconds. Camera-space displacement = velocity * ShutterSeconds * strength.
+        // At 130 km/h and 100% strength the shutter travel is about 0.8 m, which gives a clear
+        // speed streak on nearby roadside geometry while leaving 50 m+ scenery crisp.
+        internal const float ShutterSeconds = 0.022f;
+        private const float BlendSmooth = 0.12f; // smooths amount/direction changes when looking around or switching views
 
         private DriveSpeedBlurEffect m_effect;
         private float m_gate;
         private Vector3 m_flowSmoothed;
+        private float m_scaleSmoothed;
 
         /// <summary>Per-view strength ceiling. Keeps third-person self-car smear controlled.</summary>
         public static float ViewMultiplier(int view)
@@ -54,9 +53,10 @@ namespace CityHorizon
         {
             m_gate = 0f;
             m_flowSmoothed = Vector3.zero;
+            m_scaleSmoothed = 0f;
             if (m_effect != null)
             {
-                try { m_effect.SetFlow(Vector3.zero, false, new Rect(), 0f); } catch { }
+                try { m_effect.SetMotion(Vector3.zero, 0f, false, new Rect(), 0f); } catch { }
                 try { UnityEngine.Object.Destroy(m_effect); } catch { }
                 m_effect = null;
             }
@@ -64,7 +64,7 @@ namespace CityHorizon
 
         /// <summary>
         /// Updates the blur for this camera frame. localVelocity is the vehicle's world velocity
-        /// converted into the camera's local space (x right, y up, z forward).
+        /// converted into the camera's local space (x right, y up, z forward), in metres/second.
         /// hasCarMask/carMask describe a normalized-viewport rectangle around the player's own
         /// vehicle that must stay sharp in exterior views.
         /// </summary>
@@ -100,14 +100,16 @@ namespace CityHorizon
             }
 
             float strength = Mathf.Clamp01(strengthPercent / 100f) * m_gate * ViewMultiplier(view);
-            Vector3 flowTarget = (localVelocity / speed) * (BaseTrail * strength);
+            Vector3 flowTarget = localVelocity * (ShutterSeconds * strength);
 
             float blendK = 1f - Mathf.Exp(-dt / BlendSmooth);
             m_flowSmoothed = Vector3.Lerp(m_flowSmoothed, flowTarget, blendK);
-            if (m_flowSmoothed.sqrMagnitude < 0.00000004f)
+            m_scaleSmoothed = Mathf.Lerp(m_scaleSmoothed, strength, blendK);
+            if (m_flowSmoothed.sqrMagnitude < 0.00000001f)
             {
                 m_flowSmoothed = Vector3.zero;
-                if (m_effect != null) m_effect.SetFlow(Vector3.zero, false, new Rect(), 0f);
+                m_scaleSmoothed = 0f;
+                if (m_effect != null) m_effect.SetMotion(Vector3.zero, 0f, false, new Rect(), 0f);
                 return;
             }
 
@@ -115,14 +117,15 @@ namespace CityHorizon
             {
                 m_effect = cam.gameObject.AddComponent<DriveSpeedBlurEffect>();
             }
-            if (m_effect != null) m_effect.SetFlow(m_flowSmoothed, hasCarMask, carMask, carFeather);
+            if (m_effect != null) m_effect.SetMotion(m_flowSmoothed, m_scaleSmoothed, hasCarMask, carMask, carFeather);
         }
 
         private void Disable()
         {
             m_gate = 0f;
             m_flowSmoothed = Vector3.zero;
-            if (m_effect != null) m_effect.SetFlow(Vector3.zero, false, new Rect(), 0f);
+            m_scaleSmoothed = 0f;
+            if (m_effect != null) m_effect.SetMotion(Vector3.zero, 0f, false, new Rect(), 0f);
         }
     }
 }
