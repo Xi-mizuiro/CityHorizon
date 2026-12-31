@@ -15,6 +15,7 @@ namespace CityHorizon
     {
         public VehicleSpec Spec { get; private set; }
         public ModSettings Settings;
+        ModSettings IDriveVehicle.Settings { get { return Settings; } }
         public Transform Root { get; private set; }
         public Transform VisualChild;
         public Vector3 Position { get; private set; }

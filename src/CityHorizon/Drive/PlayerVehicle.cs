@@ -68,6 +68,7 @@ namespace CityHorizon
     {
         public VehicleSpec Spec;
         public ModSettings Settings;
+        ModSettings IDriveVehicle.Settings { get { return Settings; } }
         public Transform Root;
         public Transform VisualChild;
 

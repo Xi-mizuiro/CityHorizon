@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.16.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.16.1%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -75,7 +75,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 - No Unity `Rigidbody` / `WheelCollider`: raw input is sampled in `Update` and a custom multi-wheel model is sub-stepped at ~240 Hz — independent suspension, two-wheeler lean, trike rollover protection, tire slip/side force, grip, drive distribution, automatic gearbox, handbrake and vehicle-scaled engine curves.
 - Realistic by default without being punishing: drift and leave the lanes freely; ABS / TC / ESC and downforce are tunable.
 - Wheel animation: the four wheels are split out of the vanilla mesh and drawn separately, spinning around their fitted hub centre (no off-centre wobble); front wheels follow steering and every wheel compresses and rebounds with its suspension while the body rises and settles.
-- Stock vehicle lights: the driven vehicle uses the vanilla paint and light shader, lighting the `_ACIMap` headlights, tail / brake lamps and indicators, rail head / tail lamps and night window lights, plus ambulance / police / fire-truck strobes. Brake lamps follow the actual brake pedal only (0.08 on / 0.04 release hysteresis); ABS, TCS, ESC, collisions, slopes and engine braking never switch them on. `F10` → Driving offers "Brake lamps with handbrake" (off by default, also applies to panel auto-hold).
+- Stock vehicle lights: the driven vehicle uses the vanilla paint and light shader, lighting the `_ACIMap` headlights, tail / brake lamps and indicators, rail head / tail lamps and night window lights, plus ambulance / police / fire-truck strobes. Brake lamps follow the actual brake pedal only (0.08 on / 0.04 release hysteresis); ABS, TCS, ESC, collisions, slopes and engine braking never switch them on. `F10` → Driving → Vehicle Lights can disable all vehicle lamps (keeps the stock paint material and simply zeroes the light state), and offers "Brake lamps with handbrake" separately (off by default, also applies to panel auto-hold).
 - Tire effects: only real side-slip drifts or handbrake-locked rear wheels leave marks and a light puff of white smoke. Marks hug the actual ground height, are occluded by cars and buildings, and fade out over ~42 s (the oldest segment is overwritten when a wheel's ring buffer fills); they also appear on grass and terrain, slightly fainter. Toggle marks and smoke separately and tune mark strength (20–100%) in `F10` → Camera → Tire Effects.
 
 </details>

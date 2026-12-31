@@ -41,6 +41,9 @@ namespace CityHorizon
         // Brake lamps follow the driver's service brake pedal only by default; this optional
         // switch also lights them while the handbrake / panel auto-hold is applied. Off by default.
         public bool HandbrakeBrakeLight = false;
+        // Master switch for the stock vehicle light channels. Off keeps the stock paint
+        // material/shader and only zeroes _LightState / emergency blink so every lamp is off.
+        public bool VehicleStockLights = true;
         // Rebindable keyboard keys, indexed by (int)GameAction (see GameKeys.cs).
         public int[] Keys = GameKeys.Defaults();
 
@@ -404,6 +407,7 @@ namespace CityHorizon
             SpeedScale = d.SpeedScale;
             MatchVanillaTrafficSpeed = d.MatchVanillaTrafficSpeed;
             HandbrakeBrakeLight = d.HandbrakeBrakeLight;
+            VehicleStockLights = d.VehicleStockLights;
             Keys = GameKeys.Defaults();
             Grip = d.Grip;
             SuspensionStiffness = d.SuspensionStiffness;

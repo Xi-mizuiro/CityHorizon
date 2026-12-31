@@ -9,6 +9,7 @@ namespace CityHorizon
     public interface IDriveVehicle
     {
         VehicleSpec Spec { get; }
+        ModSettings Settings { get; }
         Transform Root { get; }
         Vector3 Position { get; }
         Quaternion Rotation { get; }

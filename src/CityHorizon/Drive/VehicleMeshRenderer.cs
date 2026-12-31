@@ -549,14 +549,16 @@ namespace CityHorizon
                 float bodyY = m_vehicle != null ? m_vehicle.BodyOffsetY : 0f;
                 Matrix4x4 rootM = Matrix4x4.TRS(pos, rot, Vector3.one);
                 bool useFade = m_fading && m_fadeMaterial != null;
+                bool lightsOn = m_vehicle == null || m_vehicle.Settings == null || m_vehicle.Settings.VehicleStockLights;
                 bool useStock = !m_fading && m_stockMaterial != null;
                 Material mat = useFade ? m_fadeMaterial : m_material;
                 Material stockMat = null;
                 if (useStock)
                 {
-                    bool emergency = m_vehicle != null && m_vehicle.Spec != null
+                    bool emergency = lightsOn && m_vehicle != null && m_vehicle.Spec != null
                         && m_vehicle.Spec.EmergencyKind != EmergencyVehicleKind.None;
-                    ApplyStockBlock(m_info, m_tyres, m_baseColor, ComputeRoadLightState(), emergency);
+                    Vector4 lightState = lightsOn ? ComputeRoadLightState() : Vector4.zero;
+                    ApplyStockBlock(m_info, m_tyres, m_baseColor, lightState, emergency);
                     stockMat = m_stockMaterial;
                 }
 
@@ -607,6 +609,7 @@ namespace CityHorizon
             if (m_carMeshes == null) return;
             int n = m_carMeshes.Length;
             bool fade = m_fading && m_fadeMaterial != null;
+            bool lightsOn = m_vehicle == null || m_vehicle.Settings == null || m_vehicle.Settings.VehicleStockLights;
             // Vanilla TrainAI: x = forward headlights, y = rear tail lamps; a reversed train
             // swaps the two, and an inverted car (mounted facing backwards, e.g. a tail cab)
             // swaps them again so the white lamp always leads and the red lamp always trails.
@@ -631,12 +634,16 @@ namespace CityHorizon
                 {
                     VehicleInfo ci = (m_carInfos != null && i < m_carInfos.Length) ? m_carInfos[i] : m_info;
                     Color cc = (m_carColors != null && i < m_carColors.Length) ? m_carColors[i] : m_baseColor;
-                    Vector4 lightState = railBase;
-                    if (m_railVehicle.CarInverted(i))
+                    Vector4 lightState = Vector4.zero;
+                    if (lightsOn)
                     {
-                        float tmp = lightState.x;
-                        lightState.x = lightState.y;
-                        lightState.y = tmp;
+                        lightState = railBase;
+                        if (m_railVehicle.CarInverted(i))
+                        {
+                            float tmp = lightState.x;
+                            lightState.x = lightState.y;
+                            lightState.y = tmp;
+                        }
                     }
                     ApplyStockBlock(ci, (m_carTyres != null && i < m_carTyres.Length) ? m_carTyres[i] : null, cc, lightState, false);
                 }
