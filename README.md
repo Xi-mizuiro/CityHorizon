@@ -4,7 +4,7 @@
 
 **在《城市：天际线 1》里，开你自己的车。**
 
-[![Version](https://img.shields.io/badge/version-0.17.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.17.1%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -73,7 +73,7 @@ City Horizon 是《城市：天际线 1》的第一人称物理自由驾驶 Mod�
 - 不使用 Unity `Rigidbody` / `WheelCollider`：`Update` 读取输入后以约 240Hz 子步推进自研多轮模型——四轮独立悬挂、两轮侧倾与三轮防翻、轮胎侧偏与滑移、抓地、动力分配、自动挡、手刹和随车型适配的发动机曲线。
 - 默认偏拟真但不劝退：可以漂移，也可以脱离车道自由行驶；支持 ABS / TC / ESC 与下压力调节。
 - 车轮动画：从原版车模拆出四个车轮独立绘制，绕实测轮毂圆心自转（不再偏心抖动），前轮随转向偏转，各轮随悬挂行程压缩回弹，车身随之起伏。
-- 原版车辆灯光：驾驶车辆沿用原版车漆与灯光 shader，点亮带 `_ACIMap` 照明通道的头灯、尾灯 / 刹车灯、转向灯，轨道载具的头尾灯与夜间车窗灯，以及救护车 / 警车 / 消防车爆闪。刹车灯只跟随实际制动踏板（带 0.08 / 0.04 回差防抖），ABS、TCS、ESC、碰撞、坡道与发动机制动不会误点亮；`F10` →「驾驶手感」→「车辆灯光」可开关整套原版灯光（关闭后保留原版车漆，仅将灯光状态清零、熄灭所有车灯），并可单独开启「拉手刹时点亮刹车灯」（默认关闭，面板自动驻车同样生效）。
+- 原版车辆灯光：驾驶车辆沿用原版车漆与灯光 shader，点亮带 `_ACIMap` 照明通道的头灯、尾灯 / 刹车灯、转向灯，轨道载具的头尾灯与夜间车窗灯，以及救护车 / 警车 / 消防车爆闪。刹车灯只跟随实际制动踏板（带 0.08 / 0.04 回差防抖），ABS、TCS、ESC、碰撞、坡道与发动机制动不会误点亮；`F10` →「驾驶手感」→「车辆灯光」可开关整套原版灯光（关闭后保留原版车漆，仅将灯光状态清零、熄灭所有车灯），并可单独开启「拉手刹时点亮刹车灯」（默认关闭，面板自动驻车同样生效）；「暂停时灯光仍然有效」默认开启，城市暂停时转向灯与警报灯仍按正常节奏闪烁，关闭后恢复暂停冻结灯光。
 - 轮胎特效：只有侧滑漂移或手刹锁住后轮时才留印并冒少量白烟；轮胎印贴在真实地面高度上，会被车身与建筑正常遮挡，约 42 秒后渐隐消失（环形缓冲满了顶掉最旧的印），草地与地形上也留痕但略淡。可在 `F10` → 视角相机 → 轮胎特效 分别开关轮胎印和白烟，并调节轮胎印浓度（20%–100%）。
 
 </details>

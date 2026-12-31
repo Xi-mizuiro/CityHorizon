@@ -28,6 +28,18 @@ namespace CityHorizon
         private static readonly int IdTyreMatrix = Shader.PropertyToID("_TyreMatrix");
         private static readonly int IdTyrePosition = Shader.PropertyToID("_TyrePosition");
         private static readonly int IdTyreLocation = Shader.PropertyToID("_TyreLocation");
+        private static readonly int IdSimulationTime = Shader.PropertyToID("_SimulationTime");
+        // While the city simulation is paused the stock shader still reads the (frozen)
+        // _SimulationTime global for emergency strobes, and vanilla turn signals advance on
+        // m_currentFrameIndex. When PauseLightsActive is on, these trackers let both keep a
+        // continuous real-time phase from the moment the pause began.
+        private static bool s_pauseClockValid;
+        private static bool s_simPaused;
+        private static float s_pauseSimTimeAtStart;
+        private static float s_pauseRealTimeAtStart;
+        private static uint s_pauseFrameAtStart;
+        private static float s_pausedTimeOffset;
+        private static uint s_pausedFrameOffset;
         private static readonly Vector4[] kEmptyTyreArray = new Vector4[]
         {
             new Vector4(0f, 0f, 0f, 1f)
@@ -432,12 +444,14 @@ namespace CityHorizon
         /// the shader indexes this array to locate each wheel; an empty/dummy table collapses
         /// every wheel except the one index that happens to read a valid entry.
         /// </summary>
-        private void ApplyStockBlock(VehicleInfo info, Vector4[] tyres, Color color, Vector4 lightState, bool emergencyFlash)
+        private void ApplyStockBlock(VehicleInfo info, Vector4[] tyres, Color color, Vector4 lightState, bool emergencyFlash,
+            bool overrideSimTime = false, float simTimeOverride = 0f)
         {
             m_block.Clear();
             color.a = emergencyFlash ? 10f : 0f;
             m_block.SetColor(IdColor, color);
             m_block.SetVector(IdLightState, lightState);
+            if (overrideSimTime) m_block.SetVector(IdSimulationTime, BuildSimulationTimeVector(simTimeOverride));
             m_block.SetMatrix(IdTyreMatrix, Matrix4x4.identity);
             m_block.SetVector(IdTyrePosition, Vector4.zero);
             m_block.SetVectorArray(IdTyreLocation, (tyres != null && tyres.Length > 0) ? tyres : kEmptyTyreArray);
@@ -458,12 +472,85 @@ namespace CityHorizon
                 Graphics.DrawMesh(mesh, matrix, fallbackMat, 0);
         }
 
-        private static bool BlinkPhaseOn()
+        private static Vector4 BuildSimulationTimeVector(float t)
+        {
+            t = Mathf.Repeat(t, 60f);
+            return new Vector4(t, t / 60f, t * (float)Math.PI * 2f, t * (float)Math.PI / 30f);
+        }
+
+        private void Update()
+        {
+            RefreshPauseClock();
+        }
+
+        private static float PauseElapsedSeconds()
+        {
+            return Mathf.Max(0f, Time.unscaledTime - s_pauseRealTimeAtStart);
+        }
+
+        private static uint PauseElapsedFrames()
+        {
+            float fixedStep = Mathf.Max(0.001f, Time.fixedDeltaTime);
+            return (uint)(PauseElapsedSeconds() / fixedStep);
+        }
+
+        private static void RefreshPauseClock()
+        {
+            SimulationManager sim = null;
+            try { sim = Singleton<SimulationManager>.instance; } catch { }
+            bool paused = sim != null && (sim.SimulationPaused || sim.ForcedSimulationPaused);
+            if (paused)
+            {
+                if (!s_pauseClockValid || !s_simPaused)
+                {
+                    s_pauseSimTimeAtStart = sim.m_simulationTimer;
+                    s_pauseRealTimeAtStart = Time.unscaledTime;
+                    s_pauseFrameAtStart = sim.m_currentFrameIndex;
+                }
+            }
+            else if (s_pauseClockValid && s_simPaused)
+            {
+                // Just resumed: fold the paused span into offsets so real-time phases keep
+                // running seamlessly instead of jumping back to the frozen simulation time.
+                s_pausedTimeOffset += PauseElapsedSeconds();
+                s_pausedFrameOffset += PauseElapsedFrames();
+            }
+            s_simPaused = paused;
+            s_pauseClockValid = true;
+        }
+
+        private static float ContinuousSimulationTimer()
+        {
+            float t;
+            if (s_simPaused && s_pauseClockValid)
+            {
+                t = s_pauseSimTimeAtStart + PauseElapsedSeconds();
+            }
+            else
+            {
+                SimulationManager sim = null;
+                try { sim = Singleton<SimulationManager>.instance; } catch { }
+                t = sim != null ? sim.m_simulationTimer : 0f;
+            }
+            return s_pausedTimeOffset + t;
+        }
+
+        private static bool BlinkPhaseOn(bool pauseLightsActive)
         {
             try
             {
                 SimulationManager sim = Singleton<SimulationManager>.instance;
-                if (sim != null) return (sim.m_currentFrameIndex & 0x10u) != 0u;
+                if (sim != null)
+                {
+                    if (pauseLightsActive)
+                    {
+                        uint frame = s_simPaused
+                            ? s_pauseFrameAtStart + s_pausedFrameOffset + PauseElapsedFrames()
+                            : sim.m_currentFrameIndex + s_pausedFrameOffset;
+                        return (frame & 0x10u) != 0u;
+                    }
+                    return (sim.m_currentFrameIndex & 0x10u) != 0u;
+                }
             }
             catch { }
             return (Time.frameCount & 0x10) != 0;
@@ -476,7 +563,7 @@ namespace CityHorizon
         /// wheel returns to centre (prevents flicker), and use the game's simulation-frame blink
         /// phase so the cadence matches vanilla traffic. Positive steering input turns right.
         /// </summary>
-        private Vector4 ComputeRoadLightState()
+        private Vector4 ComputeRoadLightState(bool pauseLightsActive)
         {
             Vector4 state = new Vector4(5f, 0.5f, 0f, 0f);
             PlayerVehicle car = m_vehicle as PlayerVehicle;
@@ -529,7 +616,7 @@ namespace CityHorizon
                 }
             }
 
-            if (m_blinkDir != 0 && BlinkPhaseOn())
+            if (m_blinkDir != 0 && BlinkPhaseOn(pauseLightsActive))
             {
                 if (m_blinkDir > 0) state.w = 5f;
                 else state.z = 5f;
@@ -612,12 +699,15 @@ namespace CityHorizon
                     DrawRail();
                     return;
                 }
+                RefreshPauseClock();
                 Vector3 pos = transform.position;
                 Quaternion rot = transform.rotation;
                 float bodyY = m_vehicle != null ? m_vehicle.BodyOffsetY : 0f;
                 Matrix4x4 rootM = Matrix4x4.TRS(pos, rot, Vector3.one);
                 bool useFade = m_fading && m_fadeMaterial != null;
-                bool lightsOn = m_vehicle == null || m_vehicle.Settings == null || m_vehicle.Settings.VehicleStockLights;
+                ModSettings settings = m_vehicle != null ? m_vehicle.Settings : null;
+                bool lightsOn = settings == null || settings.VehicleStockLights;
+                bool pauseLightsActive = settings == null || settings.PauseLightsActive;
                 bool useStock = !m_fading && m_stockMaterial != null;
                 Material mat = useFade ? m_fadeMaterial : m_material;
                 Material stockMat = null;
@@ -625,8 +715,13 @@ namespace CityHorizon
                 {
                     bool emergency = lightsOn && m_vehicle != null && m_vehicle.Spec != null
                         && m_vehicle.Spec.EmergencyKind != EmergencyVehicleKind.None;
-                    Vector4 lightState = lightsOn ? ComputeRoadLightState() : Vector4.zero;
-                    ApplyStockBlock(m_info, m_tyres, m_baseColor, lightState, emergency);
+                    Vector4 lightState = lightsOn ? ComputeRoadLightState(pauseLightsActive) : Vector4.zero;
+                    // Vanilla freezes _SimulationTime with the city; feed our continuous per-draw
+                    // time so emergency strobes keep their exact shader cadence while paused and
+                    // carry straight on after resuming.
+                    bool overrideSimTime = emergency && pauseLightsActive;
+                    ApplyStockBlock(m_info, m_tyres, m_baseColor, lightState, emergency,
+                        overrideSimTime, overrideSimTime ? ContinuousSimulationTimer() : 0f);
                     stockMat = m_stockMaterial;
                 }
 

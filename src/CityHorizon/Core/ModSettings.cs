@@ -44,6 +44,9 @@ namespace CityHorizon
         // Master switch for the stock vehicle light channels. Off keeps the stock paint
         // material/shader and only zeroes _LightState / emergency blink so every lamp is off.
         public bool VehicleStockLights = true;
+        // Keep turn signals and emergency/warning flashes running on real time while the city
+        // simulation is paused. On by default; off restores vanilla's frozen-in-pause lamps.
+        public bool PauseLightsActive = true;
         // Rebindable keyboard keys, indexed by (int)GameAction (see GameKeys.cs).
         public int[] Keys = GameKeys.Defaults();
 
@@ -474,6 +477,7 @@ namespace CityHorizon
             MatchVanillaTrafficSpeed = d.MatchVanillaTrafficSpeed;
             HandbrakeBrakeLight = d.HandbrakeBrakeLight;
             VehicleStockLights = d.VehicleStockLights;
+            PauseLightsActive = d.PauseLightsActive;
             Keys = GameKeys.Defaults();
             Grip = d.Grip;
             SuspensionStiffness = d.SuspensionStiffness;

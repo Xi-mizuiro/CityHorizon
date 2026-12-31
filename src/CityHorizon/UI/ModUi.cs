@@ -3345,6 +3345,8 @@ namespace CityHorizon
                     y = Section(y, I18n.T("车辆灯光", "Vehicle Lights"));
                     ToggleRow(rowW, y, I18n.T("启用原版车辆灯光", "Enable stock vehicle lights"), ref s.VehicleStockLights, ModSettings.Default.VehicleStockLights, s);
                     y += 34f;
+                    ToggleRow(rowW, y, I18n.T("暂停时灯光仍然有效（默认开，转向灯与警报灯继续闪烁）", "Keep lights flashing while paused (on by default; turn signals & emergency lights)"), ref s.PauseLightsActive, ModSettings.Default.PauseLightsActive, s);
+                    y += 34f;
                     ToggleRow(rowW, y, I18n.T("拉手刹时点亮刹车灯（默认关，含面板驻车）", "Brake lamps on with handbrake (off by default; applies to panel hold too)"), ref s.HandbrakeBrakeLight, ModSettings.Default.HandbrakeBrakeLight, s);
                     y += 34f;
                     y += 10f;
