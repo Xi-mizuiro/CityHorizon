@@ -168,7 +168,8 @@ namespace CityHorizon
                 float slip = grounded ? t.SmoothSlip : 0f;
                 UpdateWheelHalfWidth(vehicle, i);
 
-                if (marksOn) UpdateWheelTrail(i, t, grounded, pos, normal, slip, now, onRoad ? 1f : GrassMarkAlpha);
+                float worldScale = vehicle != null ? Mathf.Max(1f, vehicle.WorldSpeedScale) : 1f;
+                if (marksOn) UpdateWheelTrail(i, t, grounded, pos, normal, slip, now, onRoad ? 1f : GrassMarkAlpha, worldScale);
                 else t.Emitting = false;
 
                 if (smokeOn) UpdateWheelSmoke(t, grounded, pos, normal, slip, dt, vehicle);
@@ -429,7 +430,7 @@ namespace CityHorizon
             m_wheelHalfWidth[i] = hw;
         }
 
-        private void UpdateWheelTrail(int wheel, WheelTrail t, bool grounded, Vector3 pos, Vector3 normal, float slip, float now, float surfaceScale)
+        private void UpdateWheelTrail(int wheel, WheelTrail t, bool grounded, Vector3 pos, Vector3 normal, float slip, float now, float surfaceScale, float worldScale = 1f)
         {
             // Start only once the smoothed slide is strong enough, then keep the strip alive through
             // small dips (hysteresis) so light/ordinary cornering does not draw stop-and-go dashes.
@@ -453,7 +454,7 @@ namespace CityHorizon
             }
 
             float dist = Vector3.Distance(pos, t.LastSamplePos);
-            if (dist > MaxLinkDistance)
+            if (dist > MaxLinkDistance * Mathf.Max(1f, worldScale))
             {
                 // Teleport / respawn / long frame jump: start a fresh strip instead of drawing a streak.
                 AppendSample(t, lifted, normal, now, sampleAlpha, false);
@@ -463,7 +464,8 @@ namespace CityHorizon
             }
             if (dist < SampleSpacing) return;
 
-            int steps = Mathf.Clamp(Mathf.RoundToInt(dist / SampleSpacing), 1, 5);
+            int maxSteps = worldScale > 1.001f ? 8 : 5;
+            int steps = Mathf.Clamp(Mathf.RoundToInt(dist / SampleSpacing), 1, maxSteps);
             Vector3 start = t.LastSamplePos;
             for (int k = 1; k <= steps; k++)
             {
@@ -654,7 +656,7 @@ namespace CityHorizon
             // Every puff gets its own drift speed, lifetime, growth curve, opacity, spin and texture
             // variant/flip so the plume never looks like a regular stream of identical circles.
             Vector3 vel = Vector3.zero;
-            if (vehicle != null) vel = vehicle.Velocity * (0.06f + 0.10f * Rand01());
+            if (vehicle != null) vel = vehicle.WorldVelocity * (0.06f + 0.10f * Rand01());
             vel.x += (Rand01() - 0.5f) * 0.85f;
             vel.z += (Rand01() - 0.5f) * 0.85f;
             vel.y += 0.16f + 0.42f * Rand01();

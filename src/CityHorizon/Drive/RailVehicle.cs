@@ -22,6 +22,17 @@ namespace CityHorizon
 
         public float SpeedKmh { get; private set; }
         public float ForwardSpeed { get; private set; }
+        /// <summary>World displacement multiplier. Dashboard SpeedKmh/ForwardSpeed and traction/
+        /// braking integration stay in displayed units; only world trail advance is scaled.</summary>
+        public float WorldSpeedScale
+        {
+            get
+            {
+                return Settings != null && Settings.MatchVanillaTrafficSpeed
+                    ? ModSettings.VanillaTrafficSpeedScale
+                    : 1f;
+            }
+        }
         public float ForwardAccelSmoothed { get; private set; }
         public float LateralAccelSmoothed { get; private set; }
         public bool OnRoad { get { return true; } }
@@ -258,7 +269,7 @@ namespace CityHorizon
             // path distance behind it. The trail is one continuous chain of the lanes the head has
             // actually travelled, so trailing cars always take the same branch the head took and
             // can never get stuck at a switch or snap to a re-seated layout.
-            float moveDist = m_speed * dt;
+            float moveDist = m_speed * dt * WorldSpeedScale;
             if (!m_trailReady) InitTrail();
             if (Mathf.Abs(moveDist) > 1e-6f && m_trailReady)
             {
@@ -311,7 +322,7 @@ namespace CityHorizon
                               + throttle * 0.10f * (Spec.RedlineRpm - Spec.IdleRpm);
             m_rpm = Mathf.Lerp(m_rpm, targetRpm, 1f - Mathf.Exp(-dt * 5.5f));
             Rpm = m_rpm;
-            m_wheelSpin += m_speed / Mathf.Max(0.2f, Spec.AvgRadius) * dt;
+            m_wheelSpin += m_speed / Mathf.Max(0.2f, Spec.AvgRadius) * dt * WorldSpeedScale;
         }
 
         private void RefreshPose(bool forceLayout)

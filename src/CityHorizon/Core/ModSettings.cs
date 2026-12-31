@@ -32,6 +32,12 @@ namespace CityHorizon
         public float BrakeResponse = 0.06f;
         public float AccelerationScale = 1.0f;
         public float SpeedScale = 1.0f;
+        // Match vanilla AI traffic speed scale: City Horizon's dashboard and internal driving physics
+        // stay in real km/h, but the world displacement of the driven vehicle is multiplied by 2.16
+        // (108 km/h actual per 50 km/h displayed; vanilla road = 8 * speedLimit * 3.75 * 3.6, and rail
+        // uses the same 3.75 Hz / 13.5 km/h-per-unit scale). Off by default.
+        public bool MatchVanillaTrafficSpeed = false;
+        public const float VanillaTrafficSpeedScale = 108f / 50f;
         // Rebindable keyboard keys, indexed by (int)GameAction (see GameKeys.cs).
         public int[] Keys = GameKeys.Defaults();
 
@@ -393,6 +399,7 @@ namespace CityHorizon
             BrakeResponse = d.BrakeResponse;
             AccelerationScale = d.AccelerationScale;
             SpeedScale = d.SpeedScale;
+            MatchVanillaTrafficSpeed = d.MatchVanillaTrafficSpeed;
             Keys = GameKeys.Defaults();
             Grip = d.Grip;
             SuspensionStiffness = d.SuspensionStiffness;

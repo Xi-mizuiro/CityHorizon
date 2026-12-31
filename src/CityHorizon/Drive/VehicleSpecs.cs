@@ -349,7 +349,7 @@ namespace CityHorizon
                     // freight does not run as fast as the passenger stock.
                     if (s.DisplayName != null && s.DisplayName.IndexOf("Cargo", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        vmaxKmh = 130f; accel = 1.00f; brake = 3.6f;
+                        vmaxKmh = 140f; accel = 1.00f; brake = 3.6f;
                     }
                     else if (s.DisplayName != null && s.DisplayName.IndexOf("Train01", StringComparison.OrdinalIgnoreCase) >= 0)
                     {

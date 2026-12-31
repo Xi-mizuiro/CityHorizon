@@ -87,6 +87,18 @@ namespace CityHorizon
         // Stats
         public float SpeedKmh;
         public float ForwardSpeed;
+        /// <summary>World displacement multiplier. Dashboard SpeedKmh/ForwardSpeed and all internal
+        /// physics stay in the existing displayed scale; only world position advance is scaled.</summary>
+        public float WorldSpeedScale
+        {
+            get
+            {
+                return Settings != null && Settings.MatchVanillaTrafficSpeed
+                    ? ModSettings.VanillaTrafficSpeedScale
+                    : 1f;
+            }
+        }
+        public Vector3 WorldVelocity { get { return Velocity * WorldSpeedScale; } }
         public float Rpm;
         public int Gear;
         public int DriveDir = 1;
@@ -700,6 +712,7 @@ namespace CityHorizon
 
             float speedScale = TopSpeedScale;
             float maxSpeed = Mathf.Max(5f, Spec.BaseMaxSpeed * speedScale);
+            float worldDisplacementScale = WorldSpeedScale;
 
             // ---------------- Steering ----------------
             float steerLockScale = Mathf.Clamp(Settings.SteeringMaxAngle / 35f, 0.3f, 2f);
@@ -981,7 +994,7 @@ namespace CityHorizon
                 float radius = Mathf.Max(0.12f, Spec.WheelRadius[i]);
                 // Visual wheel angle follows the real wheel angular velocity (wheelspin / lockup included).
                 {
-                    float ang = m_wheelSpin[i] + m_wheelOmega[i] * h;
+                    float ang = m_wheelSpin[i] + m_wheelOmega[i] * (h * worldDisplacementScale);
                     if (ang > 6283.185f || ang < -6283.185f) ang = ang % 6.2831853f;
                     m_wheelSpin[i] = ang;
                 }
@@ -1311,7 +1324,7 @@ if (Spec.IsRiderVehicle && (wheelLocked || brakePedal > 0.05f) && grounded >= 1
                 }
             }
 
-            ComPosition += Velocity * h;
+            ComPosition += Velocity * (h * worldDisplacementScale);
 
             Rotation = RotateLocal(Rotation, OmegaLocal, h);
 
@@ -1376,6 +1389,19 @@ if (Spec.IsRiderVehicle && (wheelLocked || brakePedal > 0.05f) && grounded >= 1
 
             Vector3 pos = Position;
             Quaternion rot = Rotation;
+            float worldScale = WorldSpeedScale;
+            float maxPen = 0.45f;
+            if (worldScale > 1.001f)
+            {
+                // With vanilla-traffic matching enabled the car advances up to 2.16x farther per
+                // frame; cap only at the physically possible frame travel (with a little margin)
+                // so a fast hit is pushed fully back out of the wall instead of leaving the nose
+                // buried inside a building.
+                float worldFrameTravel = Mathf.Clamp(frameDt, 0f, 0.05f)
+                    * (Velocity.magnitude + OmegaWorld.magnitude * Mathf.Max(0.5f, Spec.Length * 0.5f))
+                    * worldScale;
+                maxPen = Mathf.Max(0.45f, worldFrameTravel + 0.5f);
+            }
 
             // Contacts pointing the same way collapse into one cluster (max penetration),
             // so three probes on the same wall never triple-push the car.
@@ -1406,7 +1432,7 @@ if (Spec.IsRiderVehicle && (wheelLocked || brakePedal > 0.05f) && grounded >= 1
                 // Convert the penetration measured along the probe ray to distance along the wall normal
                 float pen = (ProbeSkin - remaining) * cosA;
                 if (pen <= 0.004f) continue;
-                if (pen > 0.45f) pen = 0.45f;
+                if (pen > maxPen) pen = maxPen;
 
                 int merge = -1;
                 for (int c = 0; c < cc; c++)

@@ -1779,7 +1779,7 @@ namespace CityHorizon
             float dtc = Mathf.Clamp(dt, 0.004f, 0.06f);
             Vector3 pos = v.Position;
             Quaternion rot = v.Rotation;
-            Vector3 vel = v.Velocity;
+            Vector3 vel = v.WorldVelocity;
             Vector3 omegaW = v.OmegaWorld;
             float probeH = v.ProbeHeight;
             scan.ProbeHeight = probeH;

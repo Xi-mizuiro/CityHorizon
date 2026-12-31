@@ -164,6 +164,14 @@ namespace CityHorizon
         private Rect m_pageFrame;
         private float m_pageAlpha = 1f;
 
+        // Explicit press/release tracking for panel buttons. Unity's GUI.Button pairs
+        // MouseDown and MouseUp through GUIUtility.hotControl using control IDs derived from
+        // the OnGUI call order; conditional controls or focus changes between the two events
+        // can change those IDs and silently drop the first click after a panel opens.
+        private bool m_hasActivePress;
+        private int m_activePressKey;
+        private Vector2 m_activePressPos;
+
         /// <summary>True while the settings panel waits for a new key press.</summary>
         public bool CapturingKey { get { return m_captureAction >= 0; } }
 
@@ -228,7 +236,7 @@ namespace CityHorizon
 
         // Controls
         private GUIStyle m_btn, m_btnSmall, m_btnAccent, m_btnAccentSmall, m_btnClose, m_btnDanger;
-        private GUIStyle m_btnGhost, m_btnText, m_btnKey, m_btnKeyCapture, m_btnGhostHit, m_btnLabel;
+        private GUIStyle m_btnGhost, m_btnText, m_btnKey, m_btnKeyCapture, m_btnLabel;
         private GUIStyle m_searchField, m_toggleLabel, m_sliderFieldFrame;
         private Texture2D m_texSliderKnob;
 
@@ -258,6 +266,7 @@ namespace CityHorizon
         {
             CancelPanelSwap();
             CancelPanelClose();
+            ResetActivePress();
             GarageOpen = false;
             SettingsOpen = false;
             MapOpen = false;
@@ -299,6 +308,12 @@ namespace CityHorizon
             m_swapActive = false;
             m_swapFrom = 0;
             m_swapTo = 0;
+        }
+
+        private void ResetActivePress()
+        {
+            m_hasActivePress = false;
+            m_activePressKey = 0;
         }
 
         private void BeginPanelClose(int kind)
@@ -374,6 +389,7 @@ namespace CityHorizon
             int from = GarageOpen ? PanelKindGarage : (SettingsOpen ? PanelKindSettings : 0);
             bool wasOpen = MapOpen || GarageOpen || SettingsOpen;
             CancelPanelClose();
+            ResetActivePress();
             if (!m_catalogLoaded || m_entries == null)
             {
                 m_entries = VehicleCatalog.Build();
@@ -388,6 +404,8 @@ namespace CityHorizon
             m_mapDragging = false;
             m_garageScroll = Vector2.zero;
             m_scrollDragging = false;
+            ClearSliderEdit();
+            try { GUIUtility.keyboardControl = 0; } catch { }
             RefreshFiltered();
             RestartPanelIntro(wasOpen || m_panelAnimNow > 0.05f);
             if (from == PanelKindSettings) StartPanelSwap(from, PanelKindGarage);
@@ -412,6 +430,7 @@ namespace CityHorizon
                 CancelPanelClose();
             }
             CancelPanelSwap();
+            ResetActivePress();
             GarageOpen = false;
             SearchFocused = false;
             m_scrollDragging = false;
@@ -424,6 +443,7 @@ namespace CityHorizon
             int from = SettingsOpen ? PanelKindSettings : (GarageOpen ? PanelKindGarage : 0);
             bool wasOpen = MapOpen || GarageOpen || SettingsOpen;
             CancelPanelClose();
+            ResetActivePress();
             if (MapOpen) CloseMapInternal(false);
             SettingsOpen = true;
             MapOpen = false;
@@ -438,6 +458,7 @@ namespace CityHorizon
             m_keyResetConfirmUntil = 0f;
             m_scrollDragging = false;
             ClearSliderEdit();
+            try { GUIUtility.keyboardControl = 0; } catch { }
             RestartPanelIntro(wasOpen || m_panelAnimNow > 0.05f);
             if (from == PanelKindGarage) StartPanelSwap(from, PanelKindSettings);
             else CancelPanelSwap();
@@ -461,6 +482,7 @@ namespace CityHorizon
                 CancelPanelClose();
             }
             CancelPanelSwap();
+            ResetActivePress();
             SettingsOpen = false;
             m_resetConfirmUntil = 0f;
             m_captureAction = -1;
@@ -579,13 +601,6 @@ namespace CityHorizon
             // Text style for icon+label secondary buttons (matches m_btn text colour).
             m_btnLabel = BaseLabel(13, new Color(0.839f, 0.882f, 0.910f, 1f));
             m_btnLabel.alignment = TextAnchor.MiddleLeft;
-            m_btnGhostHit = new GUIStyle();
-            m_btnGhostHit.normal.background = null;
-            m_btnGhostHit.hover.background = null;
-            m_btnGhostHit.active.background = null;
-            m_btnGhostHit.focused.background = null;
-            m_btnGhostHit.border = new RectOffset(0, 0, 0, 0);
-            m_btnGhostHit.padding = new RectOffset(0, 0, 0, 0);
 
             m_searchField = new GUIStyle();
             m_searchField.normal.background = RoundTex(deepBg, deepBg, new Color(1f, 1f, 1f, 0.11f), 1, 4);
@@ -1093,7 +1108,7 @@ namespace CityHorizon
         private bool DrawWindowCloseButton(float px, float py, float pw)
         {
             Rect closeR = new Rect(px + pw - 48f, py + 20f, 30f, 30f);
-            bool closeClicked = AnimButton(closeR, null, m_btnClose);
+            bool closeClicked = AnimButton(closeR, null, m_btnClose, 100);
             if (m_iconClose != null)
                 DrawIcon(m_iconClose, closeR.center, 17f, m_btnClose.normal.textColor);
             else
@@ -1192,7 +1207,7 @@ namespace CityHorizon
                 float tw = Mathf.Max(wInactive, wActive);
                 xs[i] = cx;
                 ws[i] = tw;
-                if (!m_pageDrawOnly && GUI.Button(new Rect(cx - 2f, y, tw + 4f, 36f), GUIContent.none, m_btnGhostHit)) chosen = i;
+                if (ClickRegion(new Rect(cx - 2f, y, tw + 4f, 36f), -1000 - i)) chosen = i;
                 cx += tw + 27f;
             }
 
@@ -1385,6 +1400,15 @@ namespace CityHorizon
                     m_animDt = Mathf.Clamp(Time.unscaledDeltaTime, 0.001f, 0.05f);
                 }
                 bool anyPanel = MapOpen || GarageOpen || SettingsOpen;
+                Event drawEvent = Event.current;
+                if (drawEvent != null && drawEvent.rawType == EventType.MouseDown)
+                {
+                    ResetActivePress();
+                    // A click during the garage <-> settings page swap lands on the incoming page:
+                    // finish the short slide at once so the click is handled instead of hitting a
+                    // draw-only page.
+                    if (m_swapActive && (GarageOpen || SettingsOpen)) CancelPanelSwap();
+                }
                 if (anyPanel && m_closeActive) CancelPanelClose();
                 if (anyPanel)
                 {
@@ -1459,6 +1483,7 @@ namespace CityHorizon
                 finally
                 {
                     GUI.matrix = old;
+                    if (drawEvent != null && drawEvent.rawType == EventType.MouseUp) ResetActivePress();
                 }
             }
             catch (Exception e)
@@ -1682,13 +1707,54 @@ namespace CityHorizon
             return v;
         }
 
-        private bool AnimButton(Rect r, string label, GUIStyle style)
+        private const float ClickMoveTolerance = 10f;
+
+        /// <summary>
+        /// Press/release click handling for panel controls. Unlike GUI.Button this does not depend
+        /// on GUIUtility.hotControl or on OnGUI control IDs staying identical between MouseDown
+        /// and MouseUp, so focus changes from the search field, conditional controls or the small
+        /// panel-open slide can never swallow the first click. A press still activates on release
+        /// when the pointer stayed within ClickMoveTolerance GUI units of where it went down.
+        /// </summary>
+        private bool ClickRegion(Rect r, int key)
         {
-            bool clicked = false;
-            if (!m_pageDrawOnly) clicked = GUI.Button(r, GUIContent.none, m_btnGhostHit);
+            if (m_pageDrawOnly) return false;
+            Event e = Event.current;
+            if (e == null) return false;
+            EventType raw = e.rawType;
+            if (raw == EventType.MouseDown)
+            {
+                if (e.button == 0 && !m_hasActivePress && r.Contains(e.mousePosition))
+                {
+                    m_hasActivePress = true;
+                    m_activePressKey = key;
+                    m_activePressPos = e.mousePosition;
+                    e.Use();
+                }
+                return false;
+            }
+            if (raw == EventType.MouseUp)
+            {
+                if (e.button != 0 || !m_hasActivePress || m_activePressKey != key) return false;
+                Vector2 d = e.mousePosition - m_activePressPos;
+                bool accepted = r.Contains(e.mousePosition) || d.sqrMagnitude <= ClickMoveTolerance * ClickMoveTolerance;
+                ResetActivePress();
+                e.Use();
+                return accepted;
+            }
+            return false;
+        }
+
+        private bool AnimButton(Rect r, string label, GUIStyle style, int clickId = 0)
+        {
+            int pressKey = clickId != 0
+                ? clickId
+                : unchecked(0x1B873593 ^ (label ?? "").GetHashCode() ^ (int)(r.x * 4f) ^ ((int)(r.width * 4f) << 8));
+            bool clicked = ClickRegion(r, pressKey);
             Event e = Event.current;
             bool hover = !m_pageDrawOnly && e != null && r.Contains(e.mousePosition);
-            bool pressed = hover && Input.GetMouseButton(0);
+            bool pressActive = m_hasActivePress && m_activePressKey == pressKey;
+            bool pressed = pressActive || (!m_hasActivePress && hover && Input.GetMouseButton(0));
             int key = RectKey(r, label, 0x1B873593);
             float hv = StepHover(key, hover, AnimHoverTau);
             float pv = StepHover(key ^ 0x5BD1E995, pressed, AnimPressTau);
@@ -1915,7 +1981,7 @@ namespace CityHorizon
 
         private bool DrawIconButton(Rect r, Texture2D icon, string label, GUIStyle buttonStyle)
         {
-            bool clicked = AnimButton(r, "", buttonStyle);
+            bool clicked = AnimButton(r, "", buttonStyle, 200);
             const float iconSize = 18f;
             const float gap = 6f;
             float lw = m_btnLabel.CalcSize(new GUIContent(label)).x;
@@ -2543,7 +2609,7 @@ namespace CityHorizon
             GUI.color = oc;
             if (m_search.Length == 0 && (m_pageDrawOnly || !SearchFocused))
                 GUI.Label(new Rect(searchX + 29f, searchY, 150f, 32f), I18n.T("搜索车型…", "Search vehicles…"), m_searchPlaceholder);
-            if (AnimButton(new Rect(ix1 - 92f, searchY, 92f, 32f), I18n.T("重新扫描", "Rescan"), m_btnText))
+            if (AnimButton(new Rect(ix1 - 92f, searchY, 92f, 32f), I18n.T("重新扫描", "Rescan"), m_btnText, 300))
             {
                 RefreshCatalog();
                 RefreshFiltered();
@@ -2641,7 +2707,7 @@ namespace CityHorizon
 
                         float btnW = 84f, btnH = 25f;
                         Rect br = new Rect(rowW - 10f - btnW, rr.y + 8f, btnW, btnH);
-                        if (AnimButton(br, I18n.T("选择位置", "Place"), last ? m_btnAccentSmall : m_btnSmall))
+                        if (AnimButton(br, I18n.T("选择位置", "Place"), last ? m_btnAccentSmall : m_btnSmall, 1000 + e.Index))
                         {
                             spawnChosen = e;
                             spawnFailScroll = Mathf.Max(0f, y - 80f);
@@ -2777,6 +2843,8 @@ namespace CityHorizon
                     y = Section(y, I18n.T("油门与挡位", "Throttle & Gears"));
                     Slider(rowW, ref y, I18n.T("加速缩放", "Acceleration scale"), I18n.T("功率与推背感倍率", "Engine power multiplier"), ref s.AccelerationScale, 0.3f, 3f, "0.00", "x", ModSettings.Default.AccelerationScale, s);
                     Slider(rowW, ref y, I18n.T("极速缩放", "Top speed scale"), I18n.T("各类车型最高时速倍率", "Top speed multiplier"), ref s.SpeedScale, 0.4f, 4f, "0.00", "x", ModSettings.Default.SpeedScale, s);
+                    ToggleRow(rowW, y, I18n.T("匹配原版车流速度（世界实际速度 ×2.16，仪表盘与驾驶手感不变）", "Match vanilla traffic speed (world motion x2.16; dashboard & handling unchanged)"), ref s.MatchVanillaTrafficSpeed, ModSettings.Default.MatchVanillaTrafficSpeed, s);
+                    y += 34f;
                     Slider(rowW, ref y, I18n.T("油门响应时间", "Throttle response"), I18n.T("0 = 零延迟，越大越柔和", "0 = instant, higher = softer"), ref s.ThrottleResponse, 0f, 0.4f, "0.00", "s", ModSettings.Default.ThrottleResponse, s);
                     Slider(rowW, ref y, I18n.T("刹车响应时间", "Brake response"), I18n.T("0 = 零延迟，越大越柔和", "0 = instant, higher = softer"), ref s.BrakeResponse, 0f, 0.4f, "0.00", "s", ModSettings.Default.BrakeResponse, s);
                     y += 10f;
@@ -2825,7 +2893,7 @@ namespace CityHorizon
                         int col = i % 4;
                         int row = i / 4;
                         float bw = Mathf.Floor((rowW - ResetSlotW - 316f - 12f) / 4f);
-                        if (AnimButton(new Rect(316f + col * (bw + 4f), y + row * 32f, bw, 28f), DriveCamera.ViewNameFor(i), s.DefaultView == i ? m_btnAccentSmall : m_btnSmall))
+                        if (AnimButton(new Rect(316f + col * (bw + 4f), y + row * 32f, bw, 28f), DriveCamera.ViewNameFor(i), s.DefaultView == i ? m_btnAccentSmall : m_btnSmall, 3000 + i))
                         {
                             s.DefaultView = i;
                             s.Dirty = true;
@@ -2852,7 +2920,7 @@ namespace CityHorizon
                     for (int i = 0; i < 3; i++)
                     {
                         float ew = Mathf.Floor((rowW - ResetSlotW - 316f - 8f) / 3f);
-                        if (AnimButton(new Rect(316f + i * (ew + 4f), y, ew, 28f), exitNames[i], s.ExitViewMode == i ? m_btnAccentSmall : m_btnSmall))
+                        if (AnimButton(new Rect(316f + i * (ew + 4f), y, ew, 28f), exitNames[i], s.ExitViewMode == i ? m_btnAccentSmall : m_btnSmall, 3100 + i))
                         {
                             s.ExitViewMode = i;
                             s.Dirty = true;
@@ -2910,7 +2978,7 @@ namespace CityHorizon
                     {
                         bool selected = s.ScreenClockGameTime == (i == 1);
                         float cw = Mathf.Floor((rowW - ResetSlotW - 316f - 8f) / 2f);
-                        if (AnimButton(new Rect(316f + i * (cw + 4f), y, cw, 28f), clockNames[i], selected ? m_btnAccentSmall : m_btnSmall))
+                        if (AnimButton(new Rect(316f + i * (cw + 4f), y, cw, 28f), clockNames[i], selected ? m_btnAccentSmall : m_btnSmall, 3200 + i))
                         {
                             bool next = i == 1;
                             if (s.ScreenClockGameTime != next)
@@ -2987,7 +3055,7 @@ namespace CityHorizon
                     string[] langs = { I18n.T("自动", "Auto"), "中文", "English" };
                     for (int i = 0; i < 3; i++)
                     {
-                        if (AnimButton(new Rect(316f + i * 92f, y, 86f, 28f), langs[i], s.Language == i ? m_btnAccentSmall : m_btnSmall))
+                        if (AnimButton(new Rect(316f + i * 92f, y, 86f, 28f), langs[i], s.Language == i ? m_btnAccentSmall : m_btnSmall, 3300 + i))
                         {
                             s.Language = i;
                             s.Dirty = true;
@@ -3006,7 +3074,7 @@ namespace CityHorizon
                     string resetLabel = confirming
                         ? I18n.T("再次点击确认重置", "Click again to confirm reset")
                         : I18n.T("重置为默认设置", "Reset to defaults");
-                    if (AnimButton(new Rect(12f, y, 240f, 32f), resetLabel, confirming ? m_btnDanger : m_btn))
+                    if (AnimButton(new Rect(12f, y, 240f, 32f), resetLabel, confirming ? m_btnDanger : m_btn, 3400))
                     {
                         if (confirming)
                         {
@@ -3094,13 +3162,13 @@ namespace CityHorizon
             float garageX = saveX - 8f - garageW;
             GUI.Label(new Rect(ix0, fy, Mathf.Max(80f, garageX - 16f - ix0), 54f),
                 I18n.T("修改即时生效，关闭面板时自动保存到 CityHorizon.xml", "Changes apply live and save to CityHorizon.xml when closed"), m_lblTiny);
-            if (AnimButton(new Rect(closeX, by, closeW, 32f), closeLabel, m_btnAccent))
+            if (AnimButton(new Rect(closeX, by, closeW, 32f), closeLabel, m_btnAccent, 3500))
             {
                 SaveAndNotify(s);
                 CloseSettings();
                 return;
             }
-            if (AnimButton(new Rect(saveX, by, 68f, 32f), I18n.T("保存", "Save"), m_btnGhost))
+            if (AnimButton(new Rect(saveX, by, 68f, 32f), I18n.T("保存", "Save"), m_btnGhost, 3600))
             {
                 s.Dirty = true;
                 s.Save();
@@ -3252,7 +3320,7 @@ namespace CityHorizon
 
                 GUI.Label(new Rect(24f, y, 240f, 32f), GameKeys.ActionLabel(act), m_lbl);
                 string btnLabel = cap ? I18n.T("按下新按键…", "Press a key…") : GameKeys.Display(k);
-                if (AnimButton(new Rect(264f, y + 2f, 164f, 28f), btnLabel, cap ? m_btnKeyCapture : m_btnKey))
+                if (AnimButton(new Rect(264f, y + 2f, 164f, 28f), btnLabel, cap ? m_btnKeyCapture : m_btnKey, 4000 + i))
                 {
                     if (!cap)
                     {
@@ -3303,7 +3371,7 @@ namespace CityHorizon
             string resetLabel = confirming
                 ? I18n.T("再次点击确认恢复默认键位", "Click again to confirm")
                 : I18n.T("恢复默认键位", "Restore default keys");
-            if (AnimButton(new Rect(12f, y, 240f, 32f), resetLabel, confirming ? m_btnDanger : m_btn))
+            if (AnimButton(new Rect(12f, y, 240f, 32f), resetLabel, confirming ? m_btnDanger : m_btn, 4500))
             {
                 if (confirming)
                 {

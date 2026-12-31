@@ -519,7 +519,7 @@ namespace CityHorizon
 
                 Vector3 vfwd = m_vehicle.Rotation * Vector3.forward;
                 float vYaw = Mathf.Atan2(vfwd.x, vfwd.z) * Mathf.Rad2Deg;
-                TickNav(rawDt, true, m_vehicle.Position, vYaw, m_vehicle.SpeedKmh, m_ui.MapOpen, m_vehicle is RailVehicle);
+                TickNav(rawDt, true, m_vehicle.Position, vYaw, m_vehicle.SpeedKmh * m_vehicle.WorldSpeedScale, m_ui.MapOpen, m_vehicle is RailVehicle);
                 ApplyCursorState();
             }
             catch (Exception e)
@@ -1173,6 +1173,10 @@ namespace CityHorizon
             helper.AddSlider("Top speed scale / 极速倍率", 0.4f, 4f, 0.05f, s.SpeedScale, delegate(float v)
             {
                 s.SpeedScale = v; s.Dirty = true; s.Save();
+            });
+            helper.AddCheckbox("Match vanilla traffic speed (world x2.16, dashboard unchanged) / 匹配原版车流速度（世界实际速度 ×2.16，仪表盘不变，默认关）", s.MatchVanillaTrafficSpeed, delegate(bool v)
+            {
+                s.MatchVanillaTrafficSpeed = v; s.Dirty = true; s.Save();
             });
             helper.AddSlider("Tire grip / 轮胎抓地力", 0.4f, 2.5f, 0.05f, s.Grip, delegate(float v)
             {

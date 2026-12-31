@@ -14,6 +14,9 @@ namespace CityHorizon
         Quaternion Rotation { get; }
         float SpeedKmh { get; }
         float ForwardSpeed { get; }
+        /// <summary>World displacement multiplier applied to this vehicle (1 = stock mod behaviour,
+        /// 2.16 when matching vanilla traffic speed). Dashboard values stay in displayed units.</summary>
+        float WorldSpeedScale { get; }
         float LateralAccelSmoothed { get; }
         bool OnRoad { get; }
         float BodyOffsetY { get; }

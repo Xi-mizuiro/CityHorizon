@@ -151,6 +151,8 @@ namespace CityHorizon
         private float m_fovSmoothed = 60f;
         private Vector3 m_smoothPos;
         private bool m_smoothInit;
+        private Vector3 m_lastRootPos;
+        private bool m_hasLastRootPos;
         private float m_turnYaw;          // look-into-turn yaw offset (degrees)
         private float m_orbitAngle;       // showcase orbit angle (degrees)
         private float m_prevForwardSpeed;
@@ -387,6 +389,7 @@ namespace CityHorizon
                 m_lookPitch = 0f;
                 m_fovSmoothed = s.CockpitFov;
                 m_smoothInit = false;
+                m_hasLastRootPos = false;
                 m_turnYaw = 0f;
                 m_orbitAngle = 0f;
                 m_havePrevSpeed = false;
@@ -1090,9 +1093,23 @@ namespace CityHorizon
 
                 // Speed effects (FOV boost, shake, look-ahead) follow absolute road speed against the
                 // vehicle's stock top speed, so raising Top Speed Scale no longer dilutes them.
+                float worldScale = Mathf.Max(0.01f, v.WorldSpeedScale);
+                float worldSpeedKmh = v.SpeedKmh * worldScale;
                 float baseTopKmh = Mathf.Max(1f, spec.BaseMaxSpeed * 3.6f);
-                float speedRatio = Mathf.Clamp01(v.SpeedKmh / baseTopKmh);
-                float speedMs = Mathf.Abs(v.ForwardSpeed);
+                // Chase/drone/side follow springs keep their original rotational response (mouse
+                // look, yaw lag) and only feed forward the extra world translation from the speed
+                // match option, so framing stays tight without making the camera feel twitchier.
+                Vector3 carFollowFeedForward = Vector3.zero;
+                if (m_hasLastRootPos && worldScale > 1.001f)
+                {
+                    Vector3 carDelta = rootPos - m_lastRootPos;
+                    if (carDelta.sqrMagnitude < 400f)
+                        carFollowFeedForward = carDelta * (1f - 1f / worldScale);
+                }
+                m_lastRootPos = rootPos;
+                m_hasLastRootPos = true;
+                float speedRatio = Mathf.Clamp01(worldSpeedKmh / baseTopKmh);
+                float speedMs = Mathf.Abs(v.ForwardSpeed) * worldScale;
                 float vehL = spec.Length, vehH = spec.Height, vehW = spec.Width;
 
                 // Smoothed body motion feedback (values in m/s^2)
@@ -1115,7 +1132,7 @@ namespace CityHorizon
                 float shakeAmp = 0f;
                 if (shakeScale > 0.0005f)
                 {
-                    float speedK = Mathf.Clamp01(v.SpeedKmh / 60f);
+                    float speedK = Mathf.Clamp01(worldSpeedKmh / 60f);
                     float roughness = v.OnRoad ? 1f : 2.6f;
                     shakeAmp = (0.0012f + 0.012f * speedK * roughness) * shakeScale * (0.4f + 0.6f * speedRatio);
                 }
@@ -1247,6 +1264,9 @@ namespace CityHorizon
                         }
                         else
                         {
+                            // Keep the same spatial follow lag when world displacement is scaled up
+                            // (matching vanilla traffic speed), without changing look-around response.
+                            m_smoothPos += carFollowFeedForward;
                             float kxz = 1f - Mathf.Exp(-dt * followXZ);
                             float ky = 1f - Mathf.Exp(-dt * followY);
                             m_smoothPos.x = Mathf.Lerp(m_smoothPos.x, desired.x, kxz);
@@ -1282,6 +1302,7 @@ namespace CityHorizon
                         }
                         else
                         {
+                            m_smoothPos += carFollowFeedForward;
                             float kxz = 1f - Mathf.Exp(-dt * 4.5f);
                             float ky = 1f - Mathf.Exp(-dt * 6f);
                             m_smoothPos.x = Mathf.Lerp(m_smoothPos.x, desired.x, kxz);
@@ -1320,6 +1341,7 @@ namespace CityHorizon
                         }
                         else
                         {
+                            m_smoothPos += carFollowFeedForward;
                             float kxz = 1f - Mathf.Exp(-dt * 6.5f);
                             float ky = 1f - Mathf.Exp(-dt * 10f);
                             m_smoothPos.x = Mathf.Lerp(m_smoothPos.x, desired.x, kxz);
@@ -1417,7 +1439,7 @@ namespace CityHorizon
                 Vector4 carDepthWindow;
                 ComputeMotionBlurCarMask(rootPos, rot, v.BodyOffsetY, spec, camPos, camRot,
                     out hasCarMask, out carMask, out carFeather, out carSilhouette, out carDepthWindow);
-                Vector3 camSpaceVelocity = Quaternion.Inverse(camRot) * (fwd * v.ForwardSpeed);
+                Vector3 camSpaceVelocity = Quaternion.Inverse(camRot) * (fwd * (v.ForwardSpeed * worldScale));
                 m_motionBlur.Update(m_cam, camSpaceVelocity, speedRatio, s.MotionBlurStrength,
                     ViewMode, s.MotionBlurEnabled, uiPanelOpen, dt,
                     hasCarMask, carMask, carFeather, carSilhouette, carDepthWindow);
