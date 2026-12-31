@@ -141,6 +141,8 @@ namespace CityHorizon
         // ---- Misc ----
         public int Language = 0; // 0 auto, 1 中文, 2 English
         public int LastVehicle = -1;
+        // Garage paint selections: prefab name -> original colour channel (1..3; missing = factory 0).
+        public List<VehiclePaintChoice> VehiclePaints = new List<VehiclePaintChoice>();
         // Standalone launcher button position (negative = default: Esc column on the right).
         public float LauncherX = -1f;
         public float LauncherY = -1f;
@@ -349,6 +351,25 @@ namespace CityHorizon
             GuidelineRange = Clamp(GuidelineRange, 45f, 120f, 80f);
             GuidelineBrightness = Clamp(GuidelineBrightness, 35f, 100f, 85f);
             if (Language < 0 || Language > 2) Language = 0;
+            if (VehiclePaints == null)
+            {
+                VehiclePaints = new List<VehiclePaintChoice>();
+            }
+            else
+            {
+                HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+                for (int i = 0; i < VehiclePaints.Count;)
+                {
+                    VehiclePaintChoice pc = VehiclePaints[i];
+                    if (pc == null || string.IsNullOrEmpty(pc.Prefab) || pc.Channel <= 0 || pc.Channel > 3
+                        || !seen.Add(pc.Prefab))
+                    {
+                        VehiclePaints.RemoveAt(i);
+                        continue;
+                    }
+                    i++;
+                }
+            }
             if (float.IsNaN(LauncherX) || float.IsInfinity(LauncherX) || LauncherX < 0f) LauncherX = -1f;
             if (float.IsNaN(LauncherY) || float.IsInfinity(LauncherY) || LauncherY < 0f) LauncherY = -1f;
         }
@@ -360,6 +381,51 @@ namespace CityHorizon
             else if (v > max) v = max;
             // Sliders expose 0.01 precision; keep stored values equal to what the UI shows.
             return (float)(Math.Round((double)v * 100.0, MidpointRounding.AwayFromZero) / 100.0);
+        }
+
+        public int GetPaintChannel(string prefab)
+        {
+            if (string.IsNullOrEmpty(prefab) || VehiclePaints == null) return 0;
+            for (int i = 0; i < VehiclePaints.Count; i++)
+            {
+                VehiclePaintChoice pc = VehiclePaints[i];
+                if (pc != null && string.Equals(pc.Prefab, prefab, StringComparison.Ordinal))
+                    return (pc.Channel >= 0 && pc.Channel <= 3) ? pc.Channel : 0;
+            }
+            return 0;
+        }
+
+        /// <summary>Stores a garage paint choice; channel 0 is the factory default and removes the entry.</summary>
+        public void SetPaintChannel(string prefab, int channel)
+        {
+            if (string.IsNullOrEmpty(prefab)) return;
+            if (channel < 0 || channel > 3) channel = 0;
+            if (VehiclePaints == null) VehiclePaints = new List<VehiclePaintChoice>();
+            for (int i = 0; i < VehiclePaints.Count; i++)
+            {
+                VehiclePaintChoice pc = VehiclePaints[i];
+                if (pc == null) continue;
+                if (!string.Equals(pc.Prefab, prefab, StringComparison.Ordinal)) continue;
+                if (channel == 0)
+                {
+                    VehiclePaints.RemoveAt(i);
+                    Dirty = true;
+                }
+                else if (pc.Channel != channel)
+                {
+                    pc.Channel = channel;
+                    Dirty = true;
+                }
+                return;
+            }
+            if (channel != 0)
+            {
+                VehiclePaintChoice pc = new VehiclePaintChoice();
+                pc.Prefab = prefab;
+                pc.Channel = channel;
+                VehiclePaints.Add(pc);
+                Dirty = true;
+            }
         }
 
         public void Save()
@@ -472,6 +538,7 @@ namespace CityHorizon
             GuidelineRange = d.GuidelineRange;
             GuidelineBrightness = d.GuidelineBrightness;
             Language = d.Language;
+            VehiclePaints = new List<VehiclePaintChoice>();
             LauncherX = d.LauncherX;
             LauncherY = d.LauncherY;
             LauncherFoldUui = d.LauncherFoldUui;

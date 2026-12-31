@@ -74,6 +74,12 @@ namespace CityHorizon
         private List<VehicleEntry> m_entries;
         private bool m_catalogLoaded;
         private float m_resetConfirmUntil;
+        // Garage inline factory-paint palette (one row expanded at a time).
+        private int m_paintOpenIndex = -1;
+        private bool m_paintOpenWanted;
+        private SmoothVal m_paintOpenAnim;
+        private const float PaintPanelH = 44f;
+        private const float PaintCardH = 38f;
 
         // Key rebinding (F10 “键位” tab)
         private int m_captureAction = -1;          // GameAction index waiting for a key, -1 = none
@@ -346,13 +352,14 @@ namespace CityHorizon
 
         // Procedural textures -------------------------------------------------------------
         private Texture2D m_texDim, m_texWhite, m_texHairline, m_texSoftHairline, m_texAccent, m_texDot;
+        private Texture2D m_texPaintDot, m_texPaintRingBase, m_texPaintRingHover, m_texPaintRingSel, m_iconChevronDown, m_iconChevronUp;
         private Texture2D m_iconAll, m_iconCar, m_iconVan, m_iconBus, m_iconTruck, m_iconTwoWheeler, m_iconTrike, m_iconOther, m_iconRail;
         private Texture2D m_iconSearch, m_iconCheck;
         private Texture2D m_iconBtnSettings, m_iconBtnGarage, m_iconReset;
 
         // Box / panel styles
         private GUIStyle m_boxWindow, m_boxShadow, m_boxHudShadow, m_boxDeep, m_boxHud;
-        private GUIStyle m_boxRowHover, m_boxRowSel, m_boxTrack, m_boxChip;
+        private GUIStyle m_boxRowHover, m_boxRowSel, m_boxTrack, m_boxChip, m_boxPaintCard;
         private GUIStyle m_boxToggle, m_boxToggleOn;
 
         // Controls
@@ -366,6 +373,7 @@ namespace CityHorizon
         // Text
         private GUIStyle m_brand, m_stripBrand, m_title, m_subtitle, m_section, m_tab, m_tabActive, m_ver;
         private Color m_tabColor, m_tabActiveColor;
+        private Color m_colAccent, m_colAccentHi;
         private GUIStyle m_lbl, m_lblDim, m_lblSmall, m_lblTiny, m_center, m_centerTiny;
         private GUIStyle m_rowName, m_rowNameSel, m_rowSub, m_valueText, m_valueUnit;
         private GUIStyle m_hint, m_hintWrap, m_noteWrap, m_noteSmall;
@@ -656,6 +664,8 @@ namespace CityHorizon
             Color textDim = new Color(0.396f, 0.478f, 0.525f, 1f);       // #657A86
             Color accent = new Color(0.286f, 0.776f, 0.933f, 1f);        // #49C6EE
             Color accentHi = new Color(0.510f, 0.878f, 0.988f, 1f);      // #82E0FC
+            m_colAccent = accent;
+            m_colAccentHi = accentHi;
             Color green = new Color(60f / 255f, 127f / 255f, 70f / 255f, 1f);   // #3C7F46, enough contrast for white text
             Color greenH = new Color(69f / 255f, 141f / 255f, 79f / 255f, 1f);  // #458D4F
             Color greenA = new Color(52f / 255f, 111f / 255f, 61f / 255f, 1f);  // #346F3D
@@ -671,6 +681,35 @@ namespace CityHorizon
             m_texDim = GradientTex(new Color(10f / 255f, 17f / 255f, 21f / 255f, 0.36f),
                 new Color(10f / 255f, 17f / 255f, 21f / 255f, 0.48f));
             m_texDot = MakeIcon(16, delegate(float x, float y) { return SdCircle(x, y, 0f, 0f, 6.8f); });
+            // Paint swatch textures are all authored at 64px and always drawn in the SAME 32px box,
+            // so the dot and every ring share one exact centre (no size-dependent sub-pixel drift).
+            // Texture radii map to logical px at half scale: dot radius 10, base ring 12.5,
+            // hover ring 13.6, selected ring 14.4 (outer edge 15.1, comfortably inside the box).
+            m_texPaintDot = MakeIcon(64, delegate(float x, float y) { return SdCircle(x, y, 0f, 0f, 20.0f); });
+            m_texPaintRingBase = MakeIcon(64, delegate(float x, float y)
+            {
+                return Mathf.Abs(SdCircle(x, y, 0f, 0f, 25.0f)) - 1.1f;
+            });
+            m_texPaintRingHover = MakeIcon(64, delegate(float x, float y)
+            {
+                return Mathf.Abs(SdCircle(x, y, 0f, 0f, 27.2f)) - 1.25f;
+            });
+            m_texPaintRingSel = MakeIcon(64, delegate(float x, float y)
+            {
+                return Mathf.Abs(SdCircle(x, y, 0f, 0f, 28.8f)) - 1.4f;
+            });
+            m_iconChevronDown = MakeIcon(12, delegate(float x, float y)
+            {
+                float a = SdSeg(x, y, -3.6f, 1.9f, 0f, -2.0f, 1.7f);
+                float b = SdSeg(x, y, 0f, -2.0f, 3.6f, 1.9f, 1.7f);
+                return Mathf.Min(a, b);
+            });
+            m_iconChevronUp = MakeIcon(12, delegate(float x, float y)
+            {
+                float a = SdSeg(x, y, -3.6f, -1.9f, 0f, 2.0f, 1.7f);
+                float b = SdSeg(x, y, 0f, 2.0f, 3.6f, -1.9f, 1.7f);
+                return Mathf.Min(a, b);
+            });
 
             // Panel & container sprites — neutral vanilla slate, flat with a faint top-to-bottom shift
             Color winTop = new Color(53f / 255f, 63f / 255f, 67f / 255f, 0.88f);    // #353F43
@@ -689,6 +728,9 @@ namespace CityHorizon
             m_boxRowHover = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.055f), clear, 0, 4), 6);
             m_boxRowSel = BoxStyle(RoundTex(new Color(accent.r, accent.g, accent.b, 0.16f), new Color(accent.r, accent.g, accent.b, 0.16f), clear, 0, 4), 6);
             m_boxChip = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.095f), 1, 4), 6);
+            // Inset card behind the inline factory-paint swatches: slightly deeper than the row hover fill.
+            m_boxPaintCard = BoxStyle(RoundTex(new Color(26f / 255f, 35f / 255f, 39f / 255f, 0.62f),
+                new Color(21f / 255f, 29f / 255f, 33f / 255f, 0.62f), new Color(1f, 1f, 1f, 0.085f), 1, 4), 8);
             // 9-sliced 1px solid accent outline for the active slider value field. The 8px
             // slice border keeps all four edges exactly 1px instead of stretching the texture.
             m_sliderFieldFrame = BoxStyle(RoundTex(clear, clear, accent, 1, 4), 8);
@@ -2610,9 +2652,20 @@ namespace CityHorizon
 
         // ------------------------------------------------------------ Garage
         private int m_filteredCount;
+        private void ResetPaintPalette()
+        {
+            m_paintOpenIndex = -1;
+            m_paintOpenWanted = false;
+            m_paintOpenAnim.V = 0f;
+            m_paintOpenAnim.Frame = -1;
+        }
+
         private void RefreshFiltered()
         {
             m_filteredCount = 0;
+            // Any filter/search/catalog change can remove the expanded row from the list; close
+            // the inline palette so no stale height or selection leaks into the new result set.
+            ResetPaintPalette();
             if (m_entries == null) return;
             for (int i = 0; i < m_entries.Count; i++)
             {
@@ -2663,6 +2716,172 @@ namespace CityHorizon
                 case VehicleClass.Trike: return m_iconTrike;
                 case VehicleClass.Rail: return m_iconRail;
                 default: return m_iconOther;
+            }
+        }
+
+        private static float PaintEase(float t)
+        {
+            t = Mathf.Clamp01(t);
+            return t * t * (3f - 2f * t);
+        }
+
+        private void TogglePaintPalette(int index)
+        {
+            if (m_paintOpenIndex == index)
+            {
+                m_paintOpenWanted = !m_paintOpenWanted;
+            }
+            else
+            {
+                m_paintOpenIndex = index;
+                m_paintOpenWanted = true;
+                m_paintOpenAnim.V = 0f;
+                m_paintOpenAnim.Frame = -1;
+            }
+        }
+
+        private void ScrollPaintRowIntoView(float rowY, float baseRowH, Rect listArea)
+        {
+            if (!m_paintOpenWanted || m_paintOpenIndex < 0) return;
+            float needBottom = rowY + baseRowH + PaintPanelH + 4f;
+            if (needBottom <= m_garageScroll.y + listArea.height) return;
+            float fullContent = Mathf.Max(listArea.height, m_filteredCount * 41f + PaintPanelH);
+            float maxScroll = Mathf.Max(0f, fullContent - listArea.height);
+            m_garageScroll.y = Mathf.Clamp(needBottom - listArea.height, 0f, maxScroll);
+        }
+
+        private VehiclePaint.Swatch[] PaintPaletteOf(VehicleEntry e)
+        {
+            if (e == null) return null;
+            VehiclePaint.Swatch[] p = e.PaintPalette;
+            if (p == null || p.Length == 0)
+            {
+                p = VehiclePaint.BuildPalette(e.Info);
+                e.PaintPalette = p;
+            }
+            return p;
+        }
+
+        /// <summary>Small paint chip near the Place button: paint dot plus a chevron when the vehicle has a choice.</summary>
+        private bool DrawPaintChip(Rect r, Color color, bool multi, bool open, bool frameRow, float openT, int clickId)
+        {
+            Color old = GUI.color;
+            bool clicked = false;
+            if (multi)
+            {
+                clicked = AnimButton(r, null, m_btnSmall, clickId);
+                // Only the row whose palette is actually expanded shows the accent frame; every
+                // other chip stays plain even while one palette is open somewhere in the list.
+                float oe = PaintEase(openT);
+                if (frameRow && oe > 0.004f)
+                {
+                    GUI.color = PageColor(1f, 1f, 1f, 0.9f * oe);
+                    m_sliderFieldFrame.Draw(r, GUIContent.none, false, false, false, false);
+                    GUI.color = old;
+                }
+            }
+            else
+            {
+                GUI.color = PageColor(1f, 1f, 1f, 0.9f);
+                GUI.Box(r, GUIContent.none, m_boxChip);
+                GUI.color = old;
+            }
+
+            float cx = multi ? r.x + 13f : r.x + r.width * 0.5f;
+            float cy = r.y + r.height * 0.5f;
+            Rect box = new Rect(cx - 12f, cy - 12f, 24f, 24f);
+            GUI.color = PageColor(1f, 1f, 1f, 0.32f);
+            GUI.DrawTexture(box, m_texPaintRingBase, ScaleMode.StretchToFill, true);
+            GUI.color = PageColor(color.r, color.g, color.b, 1f);
+            GUI.DrawTexture(box, m_texPaintDot, ScaleMode.StretchToFill, true);
+            if (multi)
+            {
+                bool hover = !m_pageDrawOnly && Event.current != null && r.Contains(Event.current.mousePosition);
+                GUI.color = PageColor(0.722f, 0.788f, 0.824f, (hover || open) ? 1f : 0.78f);
+                GUI.DrawTexture(new Rect(r.x + 26f, cy - 5f, 10f, 10f),
+                    open ? m_iconChevronUp : m_iconChevronDown, ScaleMode.ScaleToFit, true);
+            }
+            GUI.color = old;
+            return clicked;
+        }
+
+        /// <summary>
+        /// Inline factory-paint strip revealed under an expanded garage row. The clip height grows
+        /// from zero so the inset card slides open instead of overlapping the next row.
+        /// </summary>
+        private void DrawPaintPalette(VehicleEntry e, VehiclePaint.Swatch[] palette, ModSettings s, int selectedChannel, Rect clipRect)
+        {
+            if (palette == null || palette.Length == 0 || clipRect.height < 0.5f || clipRect.width < 40f) return;
+            Color old = GUI.color;
+            GUI.BeginClip(clipRect);
+            try
+            {
+                float cw = clipRect.width;
+                Rect card = new Rect(0f, 2f, cw, PaintCardH);
+                GUI.color = PageColor(1f, 1f, 1f, 1f);
+                m_boxPaintCard.Draw(card, GUIContent.none, false, false, false, false);
+
+                float midY = 2f + PaintCardH * 0.5f;
+                string label = I18n.T("原厂配色", "Factory paint");
+                float lw = m_rowSub.CalcSize(new GUIContent(label)).x;
+                GUI.Label(new Rect(14f, 2f, lw + 2f, PaintCardH), label, m_rowSub);
+
+                float divX = 14f + lw + 13f;
+                GUI.color = PageColor(1f, 1f, 1f, 0.12f);
+                GUI.DrawTexture(new Rect(divX, 2f + 11f, 1f, PaintCardH - 22f), m_texWhite);
+                GUI.color = PageColor(1f, 1f, 1f, 1f);
+
+                float firstCx = divX + 24f;
+                const float pitch = 36f;
+                for (int i = 0; i < palette.Length; i++)
+                {
+                    VehiclePaint.Swatch sw = palette[i];
+                    float cx = firstCx + i * pitch;
+                    float cy = midY;
+                    Rect hit = new Rect(cx - 16f, cy - 16f, 32f, 32f);
+                    bool hover = !m_pageDrawOnly && Event.current != null && hit.Contains(Event.current.mousePosition);
+                    bool selected = sw.Channel == selectedChannel;
+                    int hoverKey = unchecked(0x5017A000 ^ (e.Index * 397) ^ (i * 17));
+                    float hv = StepHover(hoverKey, hover && !selected, AnimHoverTau);
+                    float st = StepHover(hoverKey ^ 0x55AA, selected, AnimHoverTau);
+
+                    Rect box32 = new Rect(cx - 16f, cy - 16f, 32f, 32f);
+                    GUI.color = PageColor(1f, 1f, 1f, 0.22f);
+                    GUI.DrawTexture(box32, m_texPaintRingBase, ScaleMode.StretchToFill, true);
+                    if (hv > 0.004f)
+                    {
+                        // Unselected hover: a bright neutral halo (keeps the cyan selection ring unambiguous).
+                        // Every ring uses the same box32 rect, so it stays exactly concentric and only fades in.
+                        GUI.color = PageColor(1f, 1f, 1f, 0.72f * hv);
+                        GUI.DrawTexture(box32, m_texPaintRingHover, ScaleMode.StretchToFill, true);
+                    }
+                    if (st > 0.004f)
+                    {
+                        GUI.color = PageColor(m_colAccent.r, m_colAccent.g, m_colAccent.b, 0.95f * st);
+                        GUI.DrawTexture(box32, m_texPaintRingSel, ScaleMode.StretchToFill, true);
+                    }
+                    GUI.color = PageColor(sw.Color.r, sw.Color.g, sw.Color.b, 1f);
+                    GUI.DrawTexture(box32, m_texPaintDot, ScaleMode.StretchToFill, true);
+
+                    if (!m_pageDrawOnly && ClickRegion(hit, unchecked(0x5017B000 ^ (e.Index * 397) ^ (i * 31))))
+                    {
+                        if (sw.Channel != selectedChannel)
+                        {
+                            s.SetPaintChannel(e.PrefabName, sw.Channel);
+                            s.Save();
+                        }
+                    }
+                }
+
+                GUI.color = PageColor(1f, 1f, 1f, 0.9f);
+                string hint = I18n.T("下次召唤生效", "Applies on next spawn");
+                float hw = m_lblTiny.CalcSize(new GUIContent(hint)).x;
+                GUI.Label(new Rect(cw - 14f - hw, 2f, hw + 2f, PaintCardH), hint, m_lblTiny);
+            }
+            finally
+            {
+                GUI.EndClip();
+                GUI.color = old;
             }
         }
 
@@ -2882,7 +3101,16 @@ namespace CityHorizon
             else
             {
                 const float rowH = 41f;
-                float contentH = Mathf.Max(listArea.height, m_filteredCount * rowH);
+                float paintOpen = StepSmooth(ref m_paintOpenAnim,
+                    (m_paintOpenWanted && m_paintOpenIndex >= 0) ? 1f : 0f, AnimToggleTau);
+                if (!m_paintOpenWanted && paintOpen < 0.008f)
+                {
+                    m_paintOpenIndex = -1;
+                    m_paintOpenAnim.V = 0f;
+                    paintOpen = 0f;
+                }
+                float paintOpenPx = (m_paintOpenIndex >= 0) ? PaintPanelH * PaintEase(paintOpen) : 0f;
+                float contentH = Mathf.Max(listArea.height, m_filteredCount * rowH + paintOpenPx);
                 bool scrollable;
                 HandleScrollInput(listArea, contentH, ref m_garageScroll, out scrollable);
                 float rowW = listArea.width - 6f; // leaves 2px gap + 4px scrollbar on the right
@@ -2894,11 +3122,13 @@ namespace CityHorizon
                     {
                         VehicleEntry e = m_entries[i];
                         if (!PassesFilter(e)) continue;
+                        bool paintRow = e.Index == m_paintOpenIndex && paintOpen > 0.003f;
+                        float rowFullH = rowH + (paintRow ? PaintPanelH * PaintEase(paintOpen) : 0f);
                         // Skip rows outside the scroll viewport (they would be clipped anyway;
                         // this keeps scrolling/animation cost tied to visible rows only).
-                        if (y + rowH <= m_garageScroll.y - 1f || y >= m_garageScroll.y + listArea.height + 1f)
+                        if (y + rowFullH <= m_garageScroll.y - 1f || y >= m_garageScroll.y + listArea.height + 1f)
                         {
-                            y += rowH;
+                            y += rowFullH;
                             continue;
                         }
                         bool last = e.Index == s.LastVehicle;
@@ -2941,6 +3171,17 @@ namespace CityHorizon
                             GUI.Label(new Rect(rr.x + 611f, rr.y, 100f, rowH), I18n.T("上次驾驶", "Last used"), m_rowSub);
                         }
 
+                        VehiclePaint.Swatch[] palette = PaintPaletteOf(e);
+                        bool multiPaint = palette != null && palette.Length > 1;
+                        int selChannel = VehiclePaint.ResolvePaletteChannel(palette, s.GetPaintChannel(e.PrefabName));
+                        Color paintCol = VehiclePaint.SelectedSwatch(palette, selChannel).Color;
+
+                        if (paintRow)
+                        {
+                            Rect cardClip = new Rect(42f, y + rowH, rowW - 52f, PaintPanelH * PaintEase(paintOpen));
+                            DrawPaintPalette(e, palette, s, selChannel, cardClip);
+                        }
+
                         float btnW = 84f, btnH = 25f;
                         Rect br = new Rect(rowW - 10f - btnW, rr.y + 8f, btnW, btnH);
                         if (AnimButton(br, I18n.T("选择位置", "Place"), last ? m_btnAccentSmall : m_btnSmall, 1000 + e.Index))
@@ -2949,14 +3190,31 @@ namespace CityHorizon
                             spawnFailScroll = Mathf.Max(0f, y - 80f);
                         }
 
+                        Rect chipR = new Rect(br.x - 44f, rr.y + 8f, 38f, 25f);
+                        bool chipClicked = DrawPaintChip(chipR, paintCol, multiPaint,
+                            paintRow && m_paintOpenWanted, paintRow, paintOpen, 2000 + e.Index);
+                        if (chipClicked)
+                        {
+                            TogglePaintPalette(e.Index);
+                            ScrollPaintRowIntoView(y, rowH, listArea);
+                        }
+
+                        // The rest of the row is also a large, forgiving hit target for the palette.
+                        // Called after Place/chip so those controls have already claimed their click.
+                        if (multiPaint && ClickRegion(rr, unchecked(0x4A1F0000 ^ (e.Index * 397))))
+                        {
+                            TogglePaintPalette(e.Index);
+                            ScrollPaintRowIntoView(y, rowH, listArea);
+                        }
+
                         if (!last && rowHover < 0.995f)
                         {
                             Color lc = GUI.color;
                             GUI.color = PageColor(1f, 1f, 1f, 0.035f * (1f - rowHover));
-                            GUI.DrawTexture(new Rect(rr.x + 42f, y + rowH - 1f, rowW - 54f, 1f), m_texWhite);
+                            GUI.DrawTexture(new Rect(rr.x + 42f, y + rowFullH - 1f, rowW - 54f, 1f), m_texWhite);
                             GUI.color = lc;
                         }
-                        y += rowH;
+                        y += rowFullH;
                     }
                 }
                 finally

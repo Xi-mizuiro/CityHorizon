@@ -71,7 +71,7 @@ namespace CityHorizon
         private WheelMeshRig m_rig;
         private readonly float[] m_wheelRestDy = new float[4];
 
-        public void Setup(VehicleInfo info, IDriveVehicle vehicle)
+        public void Setup(VehicleInfo info, IDriveVehicle vehicle, int paintChannel = 0)
         {
             m_info = info;
             m_vehicle = vehicle;
@@ -80,7 +80,8 @@ namespace CityHorizon
             {
                 if (info == null || info.m_mesh == null) return;
                 m_mesh = info.m_mesh;
-                m_material = CreatePaintMaterial(info, "CityHorizonVehiclePaint", out m_baseColor);
+                paintChannel = VehiclePaint.ClampChannel(info, paintChannel);
+                m_material = CreatePaintMaterial(info, "CityHorizonVehiclePaint", paintChannel, out m_baseColor);
                 if (m_material == null)
                 {
                     Shader fallback = Shader.Find("Sprites/Default");
@@ -97,7 +98,7 @@ namespace CityHorizon
 
                 if (m_railVehicle != null)
                 {
-                    SetupRailConsist(info);
+                    SetupRailConsist(info, paintChannel);
                     int stockCars = 0;
                     if (m_carStockMats != null)
                         for (int i = 0; i < m_carStockMats.Length; i++)
@@ -198,7 +199,7 @@ namespace CityHorizon
             }
         }
 
-        private static Material CreatePaintMaterial(VehicleInfo info, string name, out Color paintColor)
+        private static Material CreatePaintMaterial(VehicleInfo info, string name, int paintChannel, out Color paintColor)
         {
             Shader sh = Shader.Find("Standard");
             if (sh == null) sh = Shader.Find("Diffuse");
@@ -208,7 +209,7 @@ namespace CityHorizon
             Color c = Color.white;
             try
             {
-                if (info != null) c = info.m_color0;
+                if (info != null) c = VehiclePaint.ColorForChannel(info, paintChannel);
                 c.a = 1f;
             }
             catch { }
@@ -223,7 +224,7 @@ namespace CityHorizon
             return mat;
         }
 
-        private void SetupRailConsist(VehicleInfo head)
+        private void SetupRailConsist(VehicleInfo head, int paintChannel)
         {
             List<VehicleInfo> infos = new List<VehicleInfo>();
             int n = m_railVehicle != null ? m_railVehicle.CarCount : 0;
@@ -255,7 +256,9 @@ namespace CityHorizon
                 else
                 {
                     Color cc;
-                    m_carMats[i] = CreatePaintMaterial(ci, "CityHorizonRailCar" + i, out cc);
+                    // Each car takes the same factory colour index from its own palette, so a
+                    // multi-car livery keeps the differences between its cars (like vanilla).
+                    m_carMats[i] = CreatePaintMaterial(ci, "CityHorizonRailCar" + i, paintChannel, out cc);
                     m_carStockMats[i] = CreateStockVehicleMaterial(ci, "CityHorizonRailCarStock" + i);
                     m_carTyres[i] = GetTyreArray(ci);
                     m_carColors[i] = cc;

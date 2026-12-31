@@ -4,7 +4,7 @@
 
 **在《城市：天际线 1》里，开你自己的车。**
 
-[![Version](https://img.shields.io/badge/version-0.16.3%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.17.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -95,6 +95,7 @@ City Horizon 是《城市：天际线 1》的第一人称物理自由驾驶 Mod�
 <summary><b>🪄 专属座驾召唤（鼠标精确选点）</b></summary>
 
 - `F9` 座驾库收录原版四轮道路载具（轿车、跑车、SUV、厢式车、公交、货车、救护车、警车等）、两轮/三轮载具（小型踏板车、个人电动代步车）以及轨道载具（地铁列车 01–04 型含长短编组、城际列车、货运列车含 02、经典列车，共 11 辆），列表为中文车型名，搜索框支持中文、全拼、首字母与英文名（可用空格分词或带编号查询），带车型图标与筛选（两轮与三轮合并为「骑行」分类）；搜索时按 Enter 退出搜索并保留搜索词，按 Esc 退出并清空搜索词（输入法组词时先由输入法处理按键）。
+- 原厂车漆配色：支持多色车漆的车型在每行右侧提供色块，点开即可在车型自带原版颜色中切换（只使用原厂颜色，不做自定义调色）；轨道列车按同一原色序号逐节取各自原厂色，选择即保存并在下次召唤生效。固定涂装车型的色块按车身贴图主色显示。
 - 点击「选择位置」后：半透明原车模 + 朝向箭头实时跟随指针；指到道路自动吸附行车道中心并顺路摆正，指到地面精确落在地形上；任何深度的水面（含浅水、高于海平面的湖泊与河流，按整车轮廓采样）和建筑物会变红并禁止确认。
 - `Q`/`E` 旋转车头（不会带动原版镜头），左键确认，`Esc` 或右键单击取消；滚轮缩放与地图平移/旋转照常可用。
 - 座驾不注册进原版 `VehicleManager`，不占 AI 交通，也不会被原版系统调度。

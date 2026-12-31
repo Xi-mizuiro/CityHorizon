@@ -927,7 +927,11 @@ namespace CityHorizon
                     m_vehicle = pv;
                 }
                 m_vehicleRenderer = root.AddComponent<VehicleMeshRenderer>();
-                m_vehicleRenderer.Setup(entry.Info, m_vehicle);
+                VehiclePaint.Swatch[] paintPalette = entry.PaintPalette;
+                if (paintPalette == null || paintPalette.Length == 0)
+                    paintPalette = VehiclePaint.BuildPalette(entry.Info);
+                int paintChannel = VehiclePaint.ResolvePaletteChannel(paintPalette, S.GetPaintChannel(entry.PrefabName));
+                m_vehicleRenderer.Setup(entry.Info, m_vehicle, paintChannel);
                 m_driving = true;
                 m_flipTimer = 0f;
                 m_lastResetTapTime = -100f;
@@ -1160,49 +1164,61 @@ namespace CityHorizon
         public static void Build(UIHelperBase helper)
         {
             if (helper == null) return;
-            helper.AddGroup("City Horizon / 城市地平线");
-            helper.AddButton("Open the full driving panel (F10) after loading a city. 载入城市后按 F10 打开完整驾驶设置。", delegate
-            {
-                CHLog.Info("Settings shortcut button clicked. Load a city and press F10 in-game.");
-            });
             ModSettings s = ModSettings.Current;
 
-            helper.AddGroup("Collision / 碰撞");
-            helper.AddCheckbox("Enable collision (master switch) / 开启碰撞总开关", s.CollisionEnabled, delegate(bool v)
+            // Native mod options are only a compact quick-start page; the full driving panel
+            // and the garage/map panels live in-game, so list their current shortcuts right at
+            // the top as the first header (bindings are rebindable in the F10 panel).
+            string keySettings = GameKeys.Display(GameKeys.Get(s, GameAction.Settings));
+            string keyGarage = GameKeys.Display(GameKeys.Get(s, GameAction.Garage));
+            string keyMap = GameKeys.Display(GameKeys.Get(s, GameAction.Map));
+            helper.AddGroup(string.Format(
+                I18n.T("★ 载入城市后：{0} 完整设置 · {1} 打开车库 · {2} 打开地图",
+                       "★ In-game: {0} full settings · {1} open garage · {2} open map"),
+                keySettings, keyGarage, keyMap));
+
+            UIHelperBase basics = helper.AddGroup(string.Format(
+                I18n.T("City Horizon {0} · 基础设置", "City Horizon {0} · Basics"), CityHorizonMod.Version));
+            if (basics == null) basics = helper;
+
+            string[] langOptions = {
+                I18n.T("自动（跟随系统）", "Auto (system)"),
+                "中文",
+                "English"
+            };
+            int langIndex = Mathf.Clamp(s.Language, 0, 2);
+            basics.AddDropdown(I18n.T("界面语言（重开本页后生效）", "Interface language (reopen to apply)"), langOptions, langIndex, delegate(int v)
             {
-                s.CollisionEnabled = v; s.Dirty = true; s.Save();
-            });
-            helper.AddCheckbox("Buildings block the car (default ON) / 建筑物阻挡（默认开）", s.CollideBuildings, delegate(bool v)
-            {
-                s.CollideBuildings = v; s.Dirty = true; s.Save();
-            });
-            helper.AddCheckbox("Vehicles block the car (default OFF) / 车辆阻挡（默认关）", s.CollideVehicles, delegate(bool v)
-            {
-                s.CollideVehicles = v; s.Dirty = true; s.Save();
-            });
-            helper.AddCheckbox("Pedestrians block the car (default OFF) / 行人阻挡（默认关）", s.CollidePedestrians, delegate(bool v)
-            {
-                s.CollidePedestrians = v; s.Dirty = true; s.Save();
+                s.Language = Mathf.Clamp(v, 0, 2);
+                s.Dirty = true;
+                s.Save();
             });
 
-            helper.AddGroup("Quick driving options / 快速驾驶选项");
-            helper.AddCheckbox("Hide driving HUD / 隐藏驾驶 HUD", s.HideHud, delegate(bool v)
+            string[] viewOptions = new string[DriveCamera.ViewCount];
+            for (int i = 0; i < DriveCamera.ViewCount; i++) viewOptions[i] = DriveCamera.ViewNameFor(i);
+            int viewIndex = Mathf.Clamp(s.DefaultView, 0, DriveCamera.ViewCount - 1);
+            basics.AddDropdown(I18n.T("默认驾驶视角", "Default driving view"), viewOptions, viewIndex, delegate(int v)
             {
-                s.HideHud = v; s.Dirty = true; s.Save();
+                s.DefaultView = Mathf.Clamp(v, 0, DriveCamera.ViewCount - 1);
+                s.Dirty = true;
+                s.Save();
             });
-            helper.AddSlider("Top speed scale / 极速倍率", 0.4f, 4f, 0.05f, s.SpeedScale, delegate(float v)
-            {
-                s.SpeedScale = v; s.Dirty = true; s.Save();
-            });
-            helper.AddCheckbox("Match vanilla traffic speed (world x2.16, dashboard unchanged) / 匹配原版车流速度（世界实际速度 ×2.16，仪表盘不变，默认关）", s.MatchVanillaTrafficSpeed, delegate(bool v)
+
+            basics.AddCheckbox(I18n.T("匹配原版车流速度（世界速度 ×2.16）", "Match vanilla traffic speed (world speed x2.16)"),
+                s.MatchVanillaTrafficSpeed, delegate(bool v)
             {
                 s.MatchVanillaTrafficSpeed = v; s.Dirty = true; s.Save();
             });
-            helper.AddSlider("Tire grip / 轮胎抓地力", 0.4f, 2.5f, 0.05f, s.Grip, delegate(float v)
+            basics.AddCheckbox(I18n.T("隐藏驾驶 HUD", "Hide driving HUD"), s.HideHud, delegate(bool v)
             {
-                s.Grip = v; s.Dirty = true; s.Save();
+                s.HideHud = v; s.Dirty = true; s.Save();
             });
-            helper.AddButton("Reset all City Horizon settings to defaults / 恢复默认设置", delegate
+            basics.AddCheckbox(I18n.T("开启动态模糊", "Enable motion blur"), s.MotionBlurEnabled, delegate(bool v)
+            {
+                s.MotionBlurEnabled = v; s.Dirty = true; s.Save();
+            });
+
+            basics.AddButton(I18n.T("恢复默认设置（重开本页后刷新显示）", "Reset all settings to defaults (reopen to refresh)"), delegate
             {
                 s.ResetToDefaults();
                 s.Save();

@@ -42,6 +42,8 @@ namespace CityHorizon
         public string DisplayNameZh;    // Chinese display name
         public string PrefabName;
         public VehicleClass Class;
+        // Deduplicated factory paint palette (original colour channels 0..3), built once per catalog scan.
+        public VehiclePaint.Swatch[] PaintPalette;
 
         // Prebuilt garage search keys (see VehicleSearch.Prepare).
         internal string SearchZh;
@@ -954,6 +956,7 @@ namespace CityHorizon
                     e.DisplayNameZh = spec.DisplayNameZh;
                     e.PrefabName = spec.DisplayName;
                     e.Class = spec.Class;
+                    e.PaintPalette = VehiclePaint.BuildPalette(info);
                     VehicleSearch.Prepare(e);
                     list.Add(e);
                 }
