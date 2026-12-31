@@ -1413,11 +1413,14 @@ namespace CityHorizon
                 bool hasCarMask;
                 Rect carMask;
                 float carFeather;
+                bool carSilhouette;
+                Vector4 carDepthWindow;
                 ComputeMotionBlurCarMask(rootPos, rot, v.BodyOffsetY, spec, camPos, camRot,
-                    out hasCarMask, out carMask, out carFeather);
+                    out hasCarMask, out carMask, out carFeather, out carSilhouette, out carDepthWindow);
                 Vector3 camSpaceVelocity = Quaternion.Inverse(camRot) * (fwd * v.ForwardSpeed);
                 m_motionBlur.Update(m_cam, camSpaceVelocity, speedRatio, s.MotionBlurStrength,
-                    ViewMode, s.MotionBlurEnabled, uiPanelOpen, dt, hasCarMask, carMask, carFeather);
+                    ViewMode, s.MotionBlurEnabled, uiPanelOpen, dt,
+                    hasCarMask, carMask, carFeather, carSilhouette, carDepthWindow);
             }
             catch (Exception e)
             {
@@ -1426,18 +1429,22 @@ namespace CityHorizon
         }
 
         /// <summary>
-        /// Screen-space protection rectangle for the player's own vehicle. Exterior views show the
-        /// car in the main camera image, so the speed blur must leave it untouched; the rect is
-        /// projected from the real vehicle bounds for viewing angles where the whole body is in
-        /// front of the camera, with simple screen-space regions for hood/roof/wheel close-ups.
+        /// Screen-space protection region for the player's own vehicle. Exterior views project
+        /// the real vehicle bounds into a tight rounded silhouette box and also return the
+        /// vehicle's view-space depth slab, so the blur only keeps the car itself sharp instead
+        /// of leaving a rectangular patch of unblurred road around it. Hood/roof/wheel close-ups
+        /// and the rare projection fallback keep simple screen-space regions.
         /// </summary>
         private void ComputeMotionBlurCarMask(Vector3 rootPos, Quaternion rot, float bodyOffsetY,
             VehicleSpec spec, Vector3 camPos, Quaternion camRot,
-            out bool hasMask, out Rect maskRect, out float feather)
+            out bool hasMask, out Rect maskRect, out float feather,
+            out bool silhouetteGate, out Vector4 depthWindow)
         {
             hasMask = false;
             maskRect = new Rect();
             feather = 0.06f;
+            silhouetteGate = false;
+            depthWindow = Vector4.zero;
             if (spec == null) return;
 
             switch (ViewMode)
@@ -1471,6 +1478,7 @@ namespace CityHorizon
             Vector3 bmax = spec.BoundsMax;
             float minU = float.MaxValue, maxU = float.MinValue;
             float minV = float.MaxValue, maxV = float.MinValue;
+            float minZ = float.MaxValue, maxZ = float.MinValue;
             bool ok = true;
             for (int c = 0; c < 8; c++)
             {
@@ -1484,6 +1492,8 @@ namespace CityHorizon
                     ok = false;
                     break;
                 }
+                if (lc.z < minZ) minZ = lc.z;
+                if (lc.z > maxZ) maxZ = lc.z;
                 float ndcX = lc.x / (lc.z * tanHalf * aspect);
                 float ndcY = lc.y / (lc.z * tanHalf);
                 float u = 0.5f + 0.5f * ndcX;
@@ -1498,8 +1508,10 @@ namespace CityHorizon
             {
                 float w = maxU - minU;
                 float h = maxV - minV;
-                float padU = w * 0.08f + 0.02f;
-                float padV = h * 0.08f + 0.02f;
+                // Tight anti-aliasing margin only; the depth slab removes the air and road
+                // that an AABB projection inevitably includes around the vehicle.
+                float padU = w * 0.015f + 0.004f;
+                float padV = h * 0.015f + 0.004f;
                 minU -= padU; maxU += padU;
                 minV -= padV; maxV += padV;
                 // Clamp huge projections (camera very close to the body) instead of falling
@@ -1512,7 +1524,18 @@ namespace CityHorizon
                 {
                     hasMask = true;
                     maskRect = Rect.MinMaxRect(minU, minV, maxU, maxV);
-                    feather = 0.06f;
+                    feather = 0.008f;
+                    silhouetteGate = true;
+                    float span = Mathf.Max(0.01f, maxZ - minZ);
+                    float depthMargin = Mathf.Clamp(span * 0.06f + 0.08f, 0.12f, 0.60f);
+                    float depthFade = Mathf.Clamp(span * 0.04f + 0.06f, 0.10f, 0.45f);
+                    float protectNear = Mathf.Max(0.05f, minZ - depthMargin);
+                    float protectFar = maxZ + depthMargin;
+                    depthWindow = new Vector4(
+                        protectNear,
+                        protectFar,
+                        Mathf.Max(0.02f, protectNear - depthFade),
+                        protectFar + depthFade);
                     return;
                 }
             }

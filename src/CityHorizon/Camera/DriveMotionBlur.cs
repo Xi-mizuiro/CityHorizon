@@ -12,7 +12,7 @@ namespace CityHorizon
     /// DriveSpeedBlurEffect turns it (plus the camera's per-frame rotation) into a velocity buffer,
     /// dilates it through tile/neighbour max so foreground silhouettes smear, and reconstructs the
     /// final blur with a jittered multi-tap gather and soft depth occlusion weighting. Exterior views
-    /// still protect the player's own vehicle with a screen-space rectangle.
+    /// protect the player's own vehicle with a tight silhouette mask gated by its view-space depth slab.
     /// </summary>
     internal sealed class DriveMotionBlur
     {
@@ -56,7 +56,7 @@ namespace CityHorizon
             m_scaleSmoothed = 0f;
             if (m_effect != null)
             {
-                try { m_effect.SetMotion(Vector3.zero, 0f, false, new Rect(), 0f); } catch { }
+                try { m_effect.SetMotion(Vector3.zero, 0f, false, new Rect(), 0f, false, Vector4.zero); } catch { }
                 try { UnityEngine.Object.Destroy(m_effect); } catch { }
                 m_effect = null;
             }
@@ -65,12 +65,13 @@ namespace CityHorizon
         /// <summary>
         /// Updates the blur for this camera frame. localVelocity is the vehicle's world velocity
         /// converted into the camera's local space (x right, y up, z forward), in metres/second.
-        /// hasCarMask/carMask describe a normalized-viewport rectangle around the player's own
-        /// vehicle that must stay sharp in exterior views.
+        /// hasCarMask/carMask describe a normalized-viewport region around the player's own
+        /// vehicle that must stay sharp in exterior views; silhouetteGate enables the rounded
+        /// silhouette + view-depth-slab mask (depthWindow = protectNear, protectFar, fadeNear, fadeFar).
         /// </summary>
         public void Update(Camera cam, Vector3 localVelocity, float speedRatio,
             float strengthPercent, int view, bool enabled, bool uiPanelOpen, float dt,
-            bool hasCarMask, Rect carMask, float carFeather)
+            bool hasCarMask, Rect carMask, float carFeather, bool silhouetteGate, Vector4 depthWindow)
         {
             if (cam == null || !enabled || uiPanelOpen || strengthPercent <= 0.01f)
             {
@@ -109,7 +110,7 @@ namespace CityHorizon
             {
                 m_flowSmoothed = Vector3.zero;
                 m_scaleSmoothed = 0f;
-                if (m_effect != null) m_effect.SetMotion(Vector3.zero, 0f, false, new Rect(), 0f);
+                if (m_effect != null) m_effect.SetMotion(Vector3.zero, 0f, false, new Rect(), 0f, false, Vector4.zero);
                 return;
             }
 
@@ -117,7 +118,8 @@ namespace CityHorizon
             {
                 m_effect = cam.gameObject.AddComponent<DriveSpeedBlurEffect>();
             }
-            if (m_effect != null) m_effect.SetMotion(m_flowSmoothed, m_scaleSmoothed, hasCarMask, carMask, carFeather);
+            if (m_effect != null)
+                m_effect.SetMotion(m_flowSmoothed, m_scaleSmoothed, hasCarMask, carMask, carFeather, silhouetteGate, depthWindow);
         }
 
         private void Disable()
@@ -125,7 +127,7 @@ namespace CityHorizon
             m_gate = 0f;
             m_flowSmoothed = Vector3.zero;
             m_scaleSmoothed = 0f;
-            if (m_effect != null) m_effect.SetMotion(Vector3.zero, 0f, false, new Rect(), 0f);
+            if (m_effect != null) m_effect.SetMotion(Vector3.zero, 0f, false, new Rect(), 0f, false, Vector4.zero);
         }
     }
 }
