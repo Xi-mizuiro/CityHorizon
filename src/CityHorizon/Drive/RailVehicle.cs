@@ -55,6 +55,11 @@ namespace CityHorizon
 
         public RailTrack.PoseState Pose;
         public int CarCount { get { return m_cars.Count; } }
+        public bool IsReversing { get { return m_reversed; } }
+        public bool CarInverted(int index)
+        {
+            return m_carInverted != null && index >= 0 && index < m_carInverted.Count && m_carInverted[index];
+        }
         public VehicleInfo CarInfo(int index)
         {
             return (index >= 0 && index < m_cars.Count) ? m_cars[index] : null;
@@ -75,6 +80,7 @@ namespace CityHorizon
         private Quaternion[] m_carRot = new Quaternion[1];
         private bool[] m_carValid = new bool[1];
         private float m_speed;             // m/s signed (+ forward along facing)
+        private bool m_reversed;           // travelling opposite the initial forward direction
         private float m_rpm;
         private float m_reverseHold;
         private string m_gearText = "N";
@@ -132,6 +138,7 @@ namespace CityHorizon
                     Pose = found;
             }
             m_speed = 0f;
+            m_reversed = false;
             m_rpm = spec != null ? spec.IdleRpm : 600f;
             m_reverseHold = 0f;
             m_gearText = "N";
@@ -157,6 +164,7 @@ namespace CityHorizon
                 return false;
             Pose = found;
             m_speed = 0f;
+            m_reversed = false;
             m_reverseHold = 0f;
             m_gearText = "N";
             GearText = m_gearText;
@@ -288,6 +296,8 @@ namespace CityHorizon
             }
 
             // Telemetry
+            if (m_speed < -0.05f) m_reversed = true;
+            else if (m_speed > 0.05f) m_reversed = false;
             ForwardSpeed = m_speed;
             SpeedKmh = Mathf.Abs(m_speed) * 3.6f;
             float dtSafe = Mathf.Max(0.0005f, dt);

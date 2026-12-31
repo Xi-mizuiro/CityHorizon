@@ -6,7 +6,7 @@
 
 **Drive your own car in *Cities: Skylines* (1).**
 
-[![Version](https://img.shields.io/badge/version-0.15.4%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
+[![Version](https://img.shields.io/badge/version-0.16.0%20Beta-2f81f7?style=flat-square)](https://github.com/Xi-mizuiro/CityHorizon/releases)
 ![Game](https://img.shields.io/badge/Cities%3A%20Skylines-1.21.2--f5-4c8bf5?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Steam-6e7681?style=flat-square)
@@ -75,6 +75,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 - No Unity `Rigidbody` / `WheelCollider`: raw input is sampled in `Update` and a custom multi-wheel model is sub-stepped at ~240 Hz — independent suspension, two-wheeler lean, trike rollover protection, tire slip/side force, grip, drive distribution, automatic gearbox, handbrake and vehicle-scaled engine curves.
 - Realistic by default without being punishing: drift and leave the lanes freely; ABS / TC / ESC and downforce are tunable.
 - Wheel animation: the four wheels are split out of the vanilla mesh and drawn separately, spinning around their fitted hub centre (no off-centre wobble); front wheels follow steering and every wheel compresses and rebounds with its suspension while the body rises and settles.
+- Stock vehicle lights: the driven vehicle uses the vanilla paint and light shader, lighting the `_ACIMap` headlights, tail / brake lamps and indicators, rail head / tail lamps and night window lights, plus ambulance / police / fire-truck strobes. Brake lamps follow the actual brake pedal only (0.08 on / 0.04 release hysteresis); ABS, TCS, ESC, collisions, slopes and engine braking never switch them on. `F10` → Driving offers "Brake lamps with handbrake" (off by default, also applies to panel auto-hold).
 - Tire effects: only real side-slip drifts or handbrake-locked rear wheels leave marks and a light puff of white smoke. Marks hug the actual ground height, are occluded by cars and buildings, and fade out over ~42 s (the oldest segment is overwritten when a wheel's ring buffer fills); they also appear on grass and terrain, slightly fainter. Toggle marks and smoke separately and tune mark strength (20–100%) in `F10` → Camera → Tire Effects.
 
 </details>
@@ -119,7 +120,7 @@ City Horizon is a first-person physics driving mod for *Cities: Skylines* (1). Y
 - Every exterior view clamps against terrain, road deck, kerbs, elevated ramps and bridges (with a boom sweep for orbiting views). The clamp is anchored to the road level the car is on, so driving under an interchange, overpass or footbridge never treats the overhead deck as ground and lifts the camera.
 - Hold RMB or the arrow keys `←→↑↓` to look around (chase-family, drone, side and orbit shift position/height); release to recenter. Arrow-key look speed is adjustable.
 - Acceleration pitch, cornering roll, look-into-turn for chase cameras, road shake and speed-based FOV are included; street lights and other local lights stay stable at night.
-- High-speed motion blur: enabled by default at 50% strength; completely clean below 38% of stock top speed and fades in smoothly toward top speed (full at 90%). Active in all ten views with individually calibrated strength scaling. It follows the true camera-space direction of travel as a one-directional trail: forward driving streaks radially around the real vanishing point, while looking sideways becomes a coherent lateral trail. 24 samples are composited at full resolution, masked to the outer part of the screen with self-car protection and reduced sky smear, keeping the screen centre, cockpit and HUD sharp. Toggle and tune strength (0–100%) in `F10` → Camera.
+- High-speed motion blur: enabled by default at 100% strength with a 200% cap; completely clean below 38% of stock top speed and fading in smoothly toward top speed. Active in all ten views with individually calibrated strength scaling. It follows the true camera-space direction of travel as a one-directional trail: forward driving streaks radially around the real vanishing point, while looking sideways becomes a coherent lateral trail. 24 samples are composited at full resolution, masked to the outer part of the screen with self-car protection and reduced sky smear, keeping the screen centre, cockpit and HUD sharp. Toggle and tune strength (0–200%) in `F10` → Camera.
 - Exiting blends the camera over ~0.45 s while the car smoothly fades out. `F10` → Camera offers three exit modes: Restore original / Stay · Map camera (keeps the pre-drive map angle and zoom) / Stay · Driving-like.
 
 </details>

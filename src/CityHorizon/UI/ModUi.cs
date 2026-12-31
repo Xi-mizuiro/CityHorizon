@@ -3083,6 +3083,8 @@ namespace CityHorizon
                     y += 34f;
                     Slider(rowW, ref y, I18n.T("油门响应时间", "Throttle response"), I18n.T("0 = 零延迟，越大越柔和", "0 = instant, higher = softer"), ref s.ThrottleResponse, 0f, 0.4f, "0.00", "s", ModSettings.Default.ThrottleResponse, s);
                     Slider(rowW, ref y, I18n.T("刹车响应时间", "Brake response"), I18n.T("0 = 零延迟，越大越柔和", "0 = instant, higher = softer"), ref s.BrakeResponse, 0f, 0.4f, "0.00", "s", ModSettings.Default.BrakeResponse, s);
+                    ToggleRow(rowW, y, I18n.T("拉手刹时点亮刹车灯（默认关，含面板驻车）", "Brake lamps with handbrake (default off; incl. panel hold)"), ref s.HandbrakeBrakeLight, ModSettings.Default.HandbrakeBrakeLight, s);
+                    y += 34f;
                     y += 10f;
                     y = Section(y, I18n.T("手柄", "Gamepad"));
                     Slider(rowW, ref y, I18n.T("手柄死区", "Gamepad deadzone"), I18n.T("摇杆与扳机低于该阈值视为回中", "Ignore stick/trigger input below this"), ref s.GamepadDeadzone, 0f, 0.4f, "0.00", "", ModSettings.Default.GamepadDeadzone, s);

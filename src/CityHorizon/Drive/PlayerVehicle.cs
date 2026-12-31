@@ -103,9 +103,11 @@ namespace CityHorizon
         public int Gear;
         public int DriveDir = 1;
         public float SteerAngle;
+        public float SteerInput; // raw -1..1 steering axis after the last Step (for turn signals)
         public float ThrottleInput;
         public float BrakeInput;
         public bool HandbrakeInput;
+        public bool BrakeLightOn; // driver's service brake pedal, plus handbrake/panel hold when HandbrakeBrakeLight is enabled
         public int GroundedCount;
         public bool OnRoad = true;
         public float AvgCompression;
@@ -214,6 +216,9 @@ namespace CityHorizon
         private bool m_hasLastSpeeds;
         private float m_bodyOffset;
 
+        private float m_lastBrakePedal;
+        private bool m_brakeLightPedalOn;
+
         // Reused scratch buffers (SubStep / ResolveObstacles run on the main thread only).
         private readonly Vector3[] m_tmpAnchors = new Vector3[4];
         private readonly float[] m_tmpGy = new float[4];
@@ -291,6 +296,10 @@ namespace CityHorizon
             Velocity = Vector3.zero;
             OmegaLocal = Vector3.zero;
             m_steerAngle = 0f;
+            SteerInput = 0f;
+            BrakeLightOn = false;
+            m_lastBrakePedal = 0f;
+            m_brakeLightPedalOn = false;
             m_gear = 1;
             DriveDir = 1;
             m_shiftTimer = 0f;
@@ -408,6 +417,10 @@ namespace CityHorizon
             Velocity = Vector3.zero;
             OmegaLocal = Vector3.zero;
             m_steerAngle = 0f;
+            SteerInput = 0f;
+            BrakeLightOn = false;
+            m_lastBrakePedal = 0f;
+            m_brakeLightPedalOn = false;
             m_gear = 1;
             DriveDir = 1;
             m_shiftTimer = 0f;
@@ -607,6 +620,7 @@ namespace CityHorizon
             BrakeInput = input != null ? input.Brake : 0f;
             HandbrakeInput = input != null && input.Handbrake;
             float inSteer = input != null ? Mathf.Clamp(input.Steer, -1f, 1f) : 0f;
+            SteerInput = inSteer;
 
             int steps = Mathf.Clamp(Mathf.CeilToInt(frameDt / 0.0045f), 1, 12);
             float h = frameDt / steps;
@@ -658,6 +672,15 @@ namespace CityHorizon
                 float latAcc = ForwardSpeed * yawRate;
                 LateralAccelSmoothed = Mathf.Lerp(LateralAccelSmoothed, Mathf.Clamp(latAcc, -25f, 25f), 0.25f);
             }
+            // Brake lamps are a control-state signal, never derived from deceleration: ABS, TCS,
+            // ESC, collisions, slopes and engine braking must not switch them on. Only the
+            // driver's service brake pedal lights them (with a small release hysteresis);
+            // handbrake / panel auto-hold follow an optional, default-off setting.
+            float brakeOnThreshold = m_brakeLightPedalOn ? 0.04f : 0.08f;
+            m_brakeLightPedalOn = m_lastBrakePedal > brakeOnThreshold;
+            bool activeBrake = m_brakeLightPedalOn
+                || (Settings.HandbrakeBrakeLight && (HandbrakeInput || panelHold));
+            BrakeLightOn = activeBrake;
             m_lastForwardSpeed = ForwardSpeed;
             m_lastLateralSpeed = lateral;
             m_hasLastSpeeds = true;
@@ -815,6 +838,9 @@ namespace CityHorizon
 
             // Brake overrides throttle while both pressed
             if (brakePedal > 0.15f) drivePedal = 0f;
+            // Panel auto-hold is not a driver pedal press: keep it out of the pedal-based brake
+            // lamp signal; it lights the lamps only when the optional handbrake switch is on.
+            m_lastBrakePedal = panelHold ? 0f : brakePedal;
 
             // Top speed scale is a real re-gearing: taller final drive (so redline lands at
             // BaseMaxSpeed * SpeedScale), torque multiplied by the same factor so wheel force and

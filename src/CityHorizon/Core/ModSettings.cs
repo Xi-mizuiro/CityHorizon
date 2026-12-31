@@ -38,6 +38,9 @@ namespace CityHorizon
         // uses the same 3.75 Hz / 13.5 km/h-per-unit scale). Off by default.
         public bool MatchVanillaTrafficSpeed = false;
         public const float VanillaTrafficSpeedScale = 108f / 50f;
+        // Brake lamps follow the driver's service brake pedal only by default; this optional
+        // switch also lights them while the handbrake / panel auto-hold is applied. Off by default.
+        public bool HandbrakeBrakeLight = false;
         // Rebindable keyboard keys, indexed by (int)GameAction (see GameKeys.cs).
         public int[] Keys = GameKeys.Defaults();
 
@@ -400,6 +403,7 @@ namespace CityHorizon
             AccelerationScale = d.AccelerationScale;
             SpeedScale = d.SpeedScale;
             MatchVanillaTrafficSpeed = d.MatchVanillaTrafficSpeed;
+            HandbrakeBrakeLight = d.HandbrakeBrakeLight;
             Keys = GameKeys.Defaults();
             Grip = d.Grip;
             SuspensionStiffness = d.SuspensionStiffness;

@@ -1,33 +1,57 @@
 using System;
 using System.Collections.Generic;
+using ColossalFramework;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace CityHorizon
 {
     /// <summary>
-    /// Draws the player's vehicle with a self-contained material.
-    /// Cities: Skylines' stock vehicle shader relies on heavy per-vehicle GPU state that is
-    /// unavailable to a free-roaming (non-simulated) vehicle; a plain Standard/Diffuse material
-    /// using the original prefab albedo texture + paint colour renders reliably in every camera.
-    /// Road vehicles split the prefab mesh once (WheelRigBuilder) into a chassis mesh and up to
-    /// four wheel meshes. Rail vehicles draw the whole consist: the driven head plus every
-    /// passenger/cargo car positioned along the track, each with its own prefab mesh and paint.
+    /// Draws the player's vehicle. When the prefab uses the stock vehicle shader
+    /// (Custom/Vehicles/Vehicle/Default or /Train), an isolated material copy of that shader is
+    /// drawn through Graphics.DrawMesh + MaterialPropertyBlock so the original _ACIMap lamps,
+    /// day/night response, brake/turn lights and emergency flashes work exactly like vanilla
+    /// traffic. A Standard paint material remains as fallback (unusual/modded shaders) and for
+    /// the exit fade. Road vehicles split the prefab mesh once (WheelRigBuilder) into a chassis
+    /// mesh and up to four wheel meshes; because the wheels are animated on the CPU, the stock
+    /// shader is fed a neutral tyre state so it does not deform them a second time. Rail
+    /// vehicles draw the whole consist: the driven head plus every passenger/cargo car
+    /// positioned along the track, each with its own prefab mesh, paint and light state.
     /// </summary>
     public class VehicleMeshRenderer : MonoBehaviour
     {
+        private static readonly int IdColor = Shader.PropertyToID("_Color");
+        private static readonly int IdColorV1 = Shader.PropertyToID("_ColorV1");
+        private static readonly int IdColorV2 = Shader.PropertyToID("_ColorV2");
+        private static readonly int IdColorV3 = Shader.PropertyToID("_ColorV3");
+        private static readonly int IdLightState = Shader.PropertyToID("_LightState");
+        private static readonly int IdTyreMatrix = Shader.PropertyToID("_TyreMatrix");
+        private static readonly int IdTyrePosition = Shader.PropertyToID("_TyrePosition");
+        private static readonly int IdTyreLocation = Shader.PropertyToID("_TyreLocation");
+        private static readonly Vector4[] kEmptyTyreArray = new Vector4[]
+        {
+            new Vector4(0f, 0f, 0f, 1f)
+        };
+
         private VehicleInfo m_info;
         private IDriveVehicle m_vehicle;
         private RailVehicle m_railVehicle;
         private Material m_material;
+        private Material m_stockMaterial;
         private Mesh m_mesh;
         private bool m_ready;
         private Color m_baseColor = Color.white;
+        private readonly MaterialPropertyBlock m_block = new MaterialPropertyBlock();
+        private int m_blinkDir;     // -1 left, +1 right, 0 none
+        private float m_blinkHold;  // seconds the selected side stays latched after steering centres
 
         // Rail consist rendering
         private VehicleInfo[] m_carInfos;
         private Mesh[] m_carMeshes;
         private Material[] m_carMats;
+        private Material[] m_carStockMats;
+        private Vector4[][] m_carTyres;
+        private Vector4[] m_tyres;
         private Color[] m_carColors;
         private Vector3[] m_carOffsets;
         private Mesh[] m_fadeCarMeshes;
@@ -65,13 +89,21 @@ namespace CityHorizon
                     m_material.name = "CityHorizonVehiclePaint";
                     m_baseColor = Color.white;
                 }
+                m_stockMaterial = CreateStockVehicleMaterial(info, "CityHorizonVehicleStock");
+                m_tyres = GetTyreArray(info);
+                m_blinkDir = 0;
+                m_blinkHold = 0f;
                 m_ready = true;
 
                 if (m_railVehicle != null)
                 {
                     SetupRailConsist(info);
-                    CHLog.Info(string.Format("Rail renderer ready: cars={0}, sub={1}, readable={2}",
-                        m_carMeshes != null ? m_carMeshes.Length : 0, m_mesh.subMeshCount, m_mesh.isReadable));
+                    int stockCars = 0;
+                    if (m_carStockMats != null)
+                        for (int i = 0; i < m_carStockMats.Length; i++)
+                            if (m_carStockMats[i] != null) stockCars++;
+                    CHLog.Info(string.Format("Rail renderer ready: cars={0}, sub={1}, readable={2}, stockShaders={3}/{0}",
+                        m_carMeshes != null ? m_carMeshes.Length : 0, m_mesh.subMeshCount, m_mesh.isReadable, stockCars));
                     return;
                 }
 
@@ -116,14 +148,53 @@ namespace CityHorizon
                     }
                 }
                 catch { }
-                CHLog.Info(string.Format("Vehicle renderer ready: verts={0}, tris={1}, sub={2}, readable={3}, color={4}, tyres={5}, rig={6}",
+                CHLog.Info(string.Format("Vehicle renderer ready: verts={0}, tris={1}, sub={2}, readable={3}, color={4}, tyres={5}, rig={6}, shader={7}",
                     m_mesh.vertexCount, m_mesh.triangles.Length / 3, m_mesh.subMeshCount, m_mesh.isReadable,
-                    m_baseColor, tyres, m_rig != null ? "yes" : "no"));
+                    m_baseColor, tyres, m_rig != null ? "yes" : "no",
+                    m_stockMaterial != null ? m_stockMaterial.shader.name : "Standard fallback"));
             }
             catch (Exception e)
             {
                 CHLog.Error("VehicleMeshRenderer.Setup failed", e);
                 m_ready = false;
+            }
+        }
+
+        private static Vector4[] GetTyreArray(VehicleInfo info)
+        {
+            try
+            {
+                if (info != null && info.m_generatedInfo != null)
+                {
+                    Vector4[] tyres = info.m_generatedInfo.m_tyres;
+                    if (tyres != null && tyres.Length > 0) return tyres;
+                }
+            }
+            catch { }
+            return kEmptyTyreArray;
+        }
+
+        private static Material CreateStockVehicleMaterial(VehicleInfo info, string name)
+        {
+            try
+            {
+                if (info == null || info.m_material == null || info.m_material.shader == null) return null;
+                Shader srcShader = info.m_material.shader;
+                string shaderName = srcShader.name;
+                if (shaderName != "Custom/Vehicles/Vehicle/Default" && shaderName != "Custom/Vehicles/Vehicle/Train")
+                    return null;
+                if (!srcShader.isSupported) return null;
+                Material mat = new Material(info.m_material);
+                mat.name = name;
+                // We always submit one draw per mesh through Graphics.DrawMesh, never the
+                // batched instancing path; make sure a stray keyword cannot select it.
+                mat.DisableKeyword("MULTI_INSTANCE");
+                return mat;
+            }
+            catch (Exception e)
+            {
+                CHLog.Warn("Stock vehicle material clone failed: " + e.Message);
+                return null;
             }
         }
 
@@ -165,6 +236,8 @@ namespace CityHorizon
             m_carInfos = infos.ToArray();
             m_carMeshes = new Mesh[m_carInfos.Length];
             m_carMats = new Material[m_carInfos.Length];
+            m_carStockMats = new Material[m_carInfos.Length];
+            m_carTyres = new Vector4[m_carInfos.Length][];
             m_carColors = new Color[m_carInfos.Length];
             m_carOffsets = new Vector3[m_carInfos.Length];
             for (int i = 0; i < m_carInfos.Length; i++)
@@ -175,12 +248,16 @@ namespace CityHorizon
                 if (i == 0)
                 {
                     m_carMats[i] = m_material;
+                    m_carStockMats[i] = m_stockMaterial;
+                    m_carTyres[i] = m_tyres ?? kEmptyTyreArray;
                     m_carColors[i] = m_baseColor;
                 }
                 else
                 {
                     Color cc;
                     m_carMats[i] = CreatePaintMaterial(ci, "CityHorizonRailCar" + i, out cc);
+                    m_carStockMats[i] = CreateStockVehicleMaterial(ci, "CityHorizonRailCarStock" + i);
+                    m_carTyres[i] = GetTyreArray(ci);
                     m_carColors[i] = cc;
                 }
             }
@@ -342,6 +419,121 @@ namespace CityHorizon
             return m_fadeT < 1f;
         }
 
+        /// <summary>
+        /// Fills the shared property block for one stock-shader draw. The stock vehicle shader
+        /// reads _Color (alpha = emergency blink state), _LightState (head / brake-tail / left /
+        /// right indicators), and the _Tyre* inputs for its vertex tyre animation. Our CPU wheel
+        /// rig already rolls, steers and suspends every wheel, so the tyre animation inputs are
+        /// neutralised (identity matrix, zero travel/steer). The prefab's real _TyreLocation
+        /// table MUST be passed: the split wheel meshes keep the original vertex wheel masks and
+        /// the shader indexes this array to locate each wheel; an empty/dummy table collapses
+        /// every wheel except the one index that happens to read a valid entry.
+        /// </summary>
+        private void ApplyStockBlock(VehicleInfo info, Vector4[] tyres, Color color, Vector4 lightState, bool emergencyFlash)
+        {
+            m_block.Clear();
+            color.a = emergencyFlash ? 10f : 0f;
+            m_block.SetColor(IdColor, color);
+            m_block.SetVector(IdLightState, lightState);
+            m_block.SetMatrix(IdTyreMatrix, Matrix4x4.identity);
+            m_block.SetVector(IdTyrePosition, Vector4.zero);
+            m_block.SetVectorArray(IdTyreLocation, (tyres != null && tyres.Length > 0) ? tyres : kEmptyTyreArray);
+            if (info != null && info.m_hasFourColorChannels)
+            {
+                m_block.SetColor(IdColorV1, info.m_color1);
+                m_block.SetColor(IdColorV2, info.m_color2);
+                m_block.SetColor(IdColorV3, info.m_color3);
+            }
+        }
+
+        private void EmitMesh(Mesh mesh, Matrix4x4 matrix, Material fallbackMat, Material stockMat)
+        {
+            if (mesh == null) return;
+            if (stockMat != null)
+                Graphics.DrawMesh(mesh, matrix, stockMat, 0, null, 0, m_block);
+            else if (fallbackMat != null)
+                Graphics.DrawMesh(mesh, matrix, fallbackMat, 0);
+        }
+
+        private static bool BlinkPhaseOn()
+        {
+            try
+            {
+                SimulationManager sim = Singleton<SimulationManager>.instance;
+                if (sim != null) return (sim.m_currentFrameIndex & 0x10u) != 0u;
+            }
+            catch { }
+            return (Time.frameCount & 0x10) != 0;
+        }
+
+        /// <summary>
+        /// Vanilla CarAI light state: x = headlights (5), y = tail lamps (0.5, or 5 while
+        /// braking), z = left indicator, w = right indicator (5 while the blink phase is on).
+        /// Turn indicators follow a deliberate steering input while rolling, hold briefly as the
+        /// wheel returns to centre (prevents flicker), and use the game's simulation-frame blink
+        /// phase so the cadence matches vanilla traffic. Positive steering input turns right.
+        /// </summary>
+        private Vector4 ComputeRoadLightState()
+        {
+            Vector4 state = new Vector4(5f, 0.5f, 0f, 0f);
+            PlayerVehicle car = m_vehicle as PlayerVehicle;
+            if (car == null) return state;
+
+            state.y = car.BrakeLightOn ? 5f : 0.5f;
+
+            const float steerOn = 0.30f;
+            const float steerOff = 0.12f;
+            const float holdSeconds = 0.22f;
+            const float movingThreshold = 0.35f;
+
+            float dt = Mathf.Clamp(Time.deltaTime, 0f, 0.05f);
+            bool moving = Mathf.Abs(car.ForwardSpeed) > movingThreshold;
+            float steer = car.SteerInput;
+            if (!moving)
+            {
+                m_blinkDir = 0;
+                m_blinkHold = 0f;
+            }
+            else if (steer > steerOn)
+            {
+                m_blinkDir = 1;
+                m_blinkHold = holdSeconds;
+            }
+            else if (steer < -steerOn)
+            {
+                m_blinkDir = -1;
+                m_blinkHold = holdSeconds;
+            }
+            else if (m_blinkDir != 0)
+            {
+                // Steering past the release band in the OPPOSITE direction must cancel the old
+                // side immediately; otherwise a shallow counter-steer (0.12..0.30) could keep
+                // blinking the previous side until the hold timer runs out and resets.
+                bool opposite = (m_blinkDir > 0 && steer < -steerOff) || (m_blinkDir < 0 && steer > steerOff);
+                if (opposite)
+                {
+                    m_blinkDir = 0;
+                    m_blinkHold = 0f;
+                }
+                else if (Mathf.Abs(steer) > steerOff)
+                {
+                    m_blinkHold = holdSeconds;
+                }
+                else
+                {
+                    m_blinkHold -= dt;
+                    if (m_blinkHold <= 0f) m_blinkDir = 0;
+                }
+            }
+
+            if (m_blinkDir != 0 && BlinkPhaseOn())
+            {
+                if (m_blinkDir > 0) state.w = 5f;
+                else state.z = 5f;
+            }
+            return state;
+        }
+
         public void Draw(Camera cam)
         {
             if (!m_ready || m_mesh == null || m_material == null) return;
@@ -356,23 +548,34 @@ namespace CityHorizon
                 Quaternion rot = transform.rotation;
                 float bodyY = m_vehicle != null ? m_vehicle.BodyOffsetY : 0f;
                 Matrix4x4 rootM = Matrix4x4.TRS(pos, rot, Vector3.one);
-                Material mat = (m_fading && m_fadeMaterial != null) ? m_fadeMaterial : m_material;
+                bool useFade = m_fading && m_fadeMaterial != null;
+                bool useStock = !m_fading && m_stockMaterial != null;
+                Material mat = useFade ? m_fadeMaterial : m_material;
+                Material stockMat = null;
+                if (useStock)
+                {
+                    bool emergency = m_vehicle != null && m_vehicle.Spec != null
+                        && m_vehicle.Spec.EmergencyKind != EmergencyVehicleKind.None;
+                    ApplyStockBlock(m_info, m_tyres, m_baseColor, ComputeRoadLightState(), emergency);
+                    stockMat = m_stockMaterial;
+                }
 
                 if (m_rig == null)
                 {
                     Matrix4x4 whole = rootM * Matrix4x4.Translate(new Vector3(0f, bodyY, 0f));
                     Mesh mesh = (m_fading && m_fadeWhole != null) ? m_fadeWhole : m_mesh;
-                    Graphics.DrawMesh(mesh, whole, mat, 0);
+                    EmitMesh(mesh, whole, mat, stockMat);
                     return;
                 }
 
                 // Chassis rides on the averaged suspension sag.
                 Matrix4x4 bodyM = rootM * Matrix4x4.Translate(new Vector3(0f, bodyY, 0f));
                 Mesh bodyMesh = (m_fading && m_fadeBody != null) ? m_fadeBody : m_rig.Body;
-                Graphics.DrawMesh(bodyMesh, bodyM, mat, 0);
+                EmitMesh(bodyMesh, bodyM, mat, stockMat);
 
                 // Wheels: each wheel follows its own spring travel, rolls with road speed and the
-                // front axle follows the steering angle.
+                // front axle follows the steering angle. The stock shader is told not to run its
+                // own vertex tyre animation, so these CPU transforms are the only wheel motion.
                 int wc = m_vehicle != null ? m_vehicle.WheelCount : 4;
                 for (int i = 0; i < wc; i++)
                 {
@@ -389,7 +592,7 @@ namespace CityHorizon
                         * Matrix4x4.TRS(pivot, localRot, Vector3.one)
                         * Matrix4x4.Translate(-pivot);
                     Mesh wheelMesh = (m_fading && m_fadeWheels[i] != null) ? m_fadeWheels[i] : m_rig.Wheels[i];
-                    Graphics.DrawMesh(wheelMesh, rootM * localM, mat, 0);
+                    EmitMesh(wheelMesh, rootM * localM, mat, stockMat);
                 }
             }
             catch (Exception e)
@@ -404,6 +607,11 @@ namespace CityHorizon
             if (m_carMeshes == null) return;
             int n = m_carMeshes.Length;
             bool fade = m_fading && m_fadeMaterial != null;
+            // Vanilla TrainAI: x = forward headlights, y = rear tail lamps; a reversed train
+            // swaps the two, and an inverted car (mounted facing backwards, e.g. a tail cab)
+            // swaps them again so the white lamp always leads and the red lamp always trails.
+            bool reversed = m_railVehicle != null && m_railVehicle.IsReversing;
+            Vector4 railBase = new Vector4(reversed ? 0f : 5f, reversed ? 5f : 0f, 0f, 0f);
             for (int i = 0; i < n; i++)
             {
                 Mesh mesh = fade && m_fadeCarMeshes != null && i < m_fadeCarMeshes.Length && m_fadeCarMeshes[i] != null
@@ -417,10 +625,25 @@ namespace CityHorizon
                         ? m_fadeCarMats[i] : m_fadeMaterial)
                     : (m_carMats != null && i < m_carMats.Length ? m_carMats[i] : m_material);
                 if (mat == null) mat = m_material;
+                Material stockMat = (!fade && m_carStockMats != null && i < m_carStockMats.Length)
+                    ? m_carStockMats[i] : null;
+                if (stockMat != null)
+                {
+                    VehicleInfo ci = (m_carInfos != null && i < m_carInfos.Length) ? m_carInfos[i] : m_info;
+                    Color cc = (m_carColors != null && i < m_carColors.Length) ? m_carColors[i] : m_baseColor;
+                    Vector4 lightState = railBase;
+                    if (m_railVehicle.CarInverted(i))
+                    {
+                        float tmp = lightState.x;
+                        lightState.x = lightState.y;
+                        lightState.y = tmp;
+                    }
+                    ApplyStockBlock(ci, (m_carTyres != null && i < m_carTyres.Length) ? m_carTyres[i] : null, cc, lightState, false);
+                }
                 Matrix4x4 m = Matrix4x4.TRS(pos, rot, Vector3.one);
                 if (m_carOffsets != null && i < m_carOffsets.Length)
                     m = m * Matrix4x4.Translate(m_carOffsets[i]);
-                Graphics.DrawMesh(mesh, m, mat, 0);
+                EmitMesh(mesh, m, mat, stockMat);
             }
         }
 
@@ -444,6 +667,13 @@ namespace CityHorizon
                     for (int i = 0; i < m_carMats.Length; i++)
                         if (m_carMats[i] != null && m_carMats[i] != m_material) Destroy(m_carMats[i]);
                 }
+                if (m_carStockMats != null)
+                {
+                    for (int i = 0; i < m_carStockMats.Length; i++)
+                        if (m_carStockMats[i] != null && m_carStockMats[i] != m_stockMaterial) Destroy(m_carStockMats[i]);
+                    m_carStockMats = null;
+                }
+                if (m_stockMaterial != null) Destroy(m_stockMaterial);
                 if (m_fadeCarMeshes != null)
                 {
                     for (int i = 0; i < m_fadeCarMeshes.Length; i++)
