@@ -23,10 +23,15 @@ namespace CityHorizon
         private enum Stage { Terrain, Shade, Base, RoadRender, Boundary, Finalize, Done }
 
         private NavMap m_map;
+        // m_px is the last COMPLETE map, read by the minimap; m_workPx is the build target.
+        // Publishing swaps the two only once all rows, roads and boundary are finished, so the
+        // minimap never samples a half-rebuilt buffer (which looked like blank patches).
         private Color32[] m_px;
+        private Color32[] m_workPx;
         private Stage m_stage = Stage.Terrain;
         private int m_cursor;
         private float m_progress;
+        private float[] m_rowWater, m_rowLand, m_rowShade, m_rowDepth;
 
         // Terrain grid (GN x GN)
         private float[] m_gSurf;    // surface height (incl. water)
@@ -40,7 +45,7 @@ namespace CityHorizon
         // Base fill lookup tables
         private float[] m_colTXF;
         private int[] m_colTile;
-        private int[] m_colX0I, m_colX1I;
+        private int[] m_colX0I;
 
         // Road pass state
         private NavRoadRenderPlan m_roadPlan;
@@ -51,15 +56,21 @@ namespace CityHorizon
         public bool IsDone { get { return m_stage == Stage.Done; } }
         public bool AtFinalize { get { return m_stage == Stage.Finalize; } }
         public float Progress { get { return m_progress; } }
+        /// <summary>True once a complete map snapshot is available for CPU minimap sampling.</summary>
+        public bool HasPublished { get; private set; }
+        /// <summary>Incremented on every complete snapshot publication (minimap invalidation).</summary>
+        public int PublishRevision { get; private set; }
 
         public void Begin(NavMap map)
         {
             m_map = map;
             Texture = null;
-            // Reuse the CPU pixel buffer and terrain grids across rebuilds. Every stage that
-            // reads them writes them completely first (Base overwrites every pixel), so a
-            // rebuild allocates nothing and never churns the large-object heap.
+            // Reuse both CPU pixel buffers and terrain grids across rebuilds. The published
+            // buffer must stay untouched while the next map renders into the work buffer, so
+            // both are allocated once here (never during a driving rebuild) and swapped on
+            // publication. Base overwrites every work pixel before roads are blended on top.
             if (m_px == null || m_px.Length != Size * Size) m_px = new Color32[Size * Size];
+            if (m_workPx == null || m_workPx.Length != Size * Size) m_workPx = new Color32[Size * Size];
             if (m_gSurf == null || m_gSurf.Length != GN * GN)
             {
                 m_gSurf = new float[GN * GN];
@@ -67,6 +78,13 @@ namespace CityHorizon
                 m_gDepth = new float[GN * GN];
                 m_gWater = new float[GN * GN];
                 m_gShade = new float[GN * GN];
+            }
+            if (m_rowWater == null)
+            {
+                m_rowWater = new float[GN];
+                m_rowLand = new float[GN];
+                m_rowShade = new float[GN];
+                m_rowDepth = new float[GN];
             }
             m_stage = Stage.Terrain;
             m_cursor = 0;
@@ -91,7 +109,6 @@ namespace CityHorizon
             catch { m_hasArea = false; }
 
             m_colX0I = new int[Size];
-            m_colX1I = new int[Size];
             m_colTXF = new float[Size];
             m_colTile = new int[Size];
             for (int x = 0; x < Size; x++)
@@ -100,7 +117,6 @@ namespace CityHorizon
                 float gx = (wx + HALF) / (HALF * 2f) * (GN - 1);
                 int x0 = Mathf.Clamp((int)gx, 0, GN - 2);
                 m_colX0I[x] = x0;
-                m_colX1I[x] = x0 + 1;
                 m_colTXF[x] = Mathf.Clamp01(gx - x0);
                 int tx = (int)Mathf.Floor((wx + 4800f) / 1920f);
                 m_colTile[x] = (tx >= 0 && tx < 5) ? tx : -1;
@@ -122,7 +138,7 @@ namespace CityHorizon
         /// </summary>
         public bool SampleMinimap(Color32[] dst, int outSize, float centerX, float centerZ, float viewMeters, float yawDeg)
         {
-            if (m_px == null || m_px.Length != Size * Size) return false;
+            if (!HasPublished || m_px == null || m_px.Length != Size * Size) return false;
             if (dst == null || dst.Length < outSize * outSize) return false;
             float ppm = outSize / Mathf.Max(1f, viewMeters);
             float invPpm = 1f / ppm;
@@ -137,12 +153,51 @@ namespace CityHorizon
             float wzStep = -sa * invPpm;
             float fxStep = wxStep * invTexel;
             float fyStep = wzStep * invTexel;
+            // Fast path for the normal interior case: when the whole rotated crop is strictly
+            // inside the map, skip the four edge clamps and bounds checks per pixel. Each
+            // minimap rebuild samples 65k pixels, so this is a meaningful CPU saving at speed.
+            float fxCenter = (centerX + HALF) * invTexel - 0.5f;
+            float fyCenter = (centerZ + HALF) * invTexel - 0.5f;
+            float span = half * 1.41421356f * invPpm * invTexel + 0.001f;
+            if (fxCenter - span >= 0f && fxCenter + span <= lim
+                && fyCenter - span >= 0f && fyCenter + span <= lim)
+            {
+                for (int y = 0; y < outSize; y++)
+                {
+                    float dy = (y + 0.5f - half) * invPpm;
+                    int row = y * outSize;
+                    float wxRow = centerX + (0.5f - half) * invPpm * ca + dy * sa;
+                    float wzRow = centerZ - (0.5f - half) * invPpm * sa + dy * ca;
+                    float fx = (wxRow + HALF) * invTexel - 0.5f;
+                    float fy = (wzRow + HALF) * invTexel - 0.5f;
+                    for (int x = 0; x < outSize; x++, fx += fxStep, fy += fyStep)
+                    {
+                        int x0 = (int)fx, y0 = (int)fy;
+                        float tx = fx - x0, ty = fy - y0;
+                        int i00 = y0 * Size + x0;
+                        int i10 = i00 + 1, i01 = i00 + Size, i11 = i01 + 1;
+                        Color32 c00 = m_px[i00], c10 = m_px[i10], c01 = m_px[i01], c11 = m_px[i11];
+                        float topR = c00.r + (c10.r - c00.r) * tx;
+                        float topG = c00.g + (c10.g - c00.g) * tx;
+                        float topB = c00.b + (c10.b - c00.b) * tx;
+                        float botR = c01.r + (c11.r - c01.r) * tx;
+                        float botG = c01.g + (c11.g - c01.g) * tx;
+                        float botB = c01.b + (c11.b - c01.b) * tx;
+                        dst[row + x] = new Color32(
+                            (byte)(topR + (botR - topR) * ty + 0.5f),
+                            (byte)(topG + (botG - topG) * ty + 0.5f),
+                            (byte)(topB + (botB - topB) * ty + 0.5f),
+                            255);
+                    }
+                }
+                return true;
+            }
             for (int y = 0; y < outSize; y++)
             {
                 float dy = (y + 0.5f - half) * invPpm;
                 int row = y * outSize;
-                float wxRow = centerX + (0f + 0.5f - half) * invPpm * ca + dy * sa;
-                float wzRow = centerZ - (0f + 0.5f - half) * invPpm * sa + dy * ca;
+                float wxRow = centerX + (0.5f - half) * invPpm * ca + dy * sa;
+                float wzRow = centerZ - (0.5f - half) * invPpm * sa + dy * ca;
                 float fx = (wxRow + HALF) * invTexel - 0.5f;
                 float fy = (wzRow + HALF) * invTexel - 0.5f;
                 for (int x = 0; x < outSize; x++, fx += fxStep, fy += fyStep)
@@ -175,8 +230,11 @@ namespace CityHorizon
         public void Dispose()
         {
             m_px = null;
+            m_workPx = null;
             m_gSurf = m_gLand = m_gDepth = m_gWater = m_gShade = null;
+            m_rowWater = m_rowLand = m_rowShade = m_rowDepth = null;
             m_map = null;
+            HasPublished = false;
         }
 
         // ------------------------------------------------------------------ step dispatch
@@ -268,11 +326,22 @@ namespace CityHorizon
         }
 
         // ------------------------------------------------------------------ base land / water fill
-        private static float Bilinear(float[] g, int x0, int x1, int z0, int z1, float tx, float tz)
+        // Precomputed sRGB byte LUT for the base pass. The base fill encodes 3 channels for
+        // every one of the 16.7M pixels; doing Mathf.Pow per channel there dominated the whole
+        // map build. Quantising the linear channel to 1/8191 changes at most the final rounded
+        // byte by one and is visually identical, while removing ~50M pow calls per rebuild.
+        private const int SrgbLutSize = 8192;
+        private static readonly byte[] s_srgbLut = BuildSrgbLut();
+
+        private static byte[] BuildSrgbLut()
         {
-            float a = g[z0 * GN + x0] + (g[z0 * GN + x1] - g[z0 * GN + x0]) * tx;
-            float b = g[z1 * GN + x0] + (g[z1 * GN + x1] - g[z1 * GN + x0]) * tx;
-            return a + (b - a) * tz;
+            byte[] lut = new byte[SrgbLutSize];
+            for (int i = 0; i < SrgbLutSize; i++)
+            {
+                float c = i / (float)(SrgbLutSize - 1);
+                lut[i] = (byte)Mathf.Clamp(Mathf.RoundToInt(EncodeSrgb(c) * 255f), 0, 255);
+            }
+            return lut;
         }
 
         private void StepBase(Stopwatch sw, float budgetMs)
@@ -281,7 +350,7 @@ namespace CityHorizon
             // land #131C20, deep water #0F1D25, shallow water #17303A.
             // The map texture and minimap texture are uploaded as sRGB and decoded by Unity's
             // linear colour space, so the finished screen colour is gamma-encoded below before
-            // writing into m_px. Building and road layers keep their existing palettes.
+            // writing into m_workPx. Building and road layers keep their existing palettes.
             const float lr = 19f / 255f, lg = 28f / 255f, lb = 32f / 255f;   // land #131C20
             const float wr = 15f / 255f, wg = 29f / 255f, wb = 37f / 255f;   // deep water #0F1D25
             const float sr = 23f / 255f, sg = 48f / 255f, sb = 58f / 255f;   // shallow water #17303A
@@ -296,30 +365,45 @@ namespace CityHorizon
                 int z0 = Mathf.Clamp((int)gz, 0, GN - 2);
                 int z1 = z0 + 1;
                 float tz = Mathf.Clamp01(gz - z0);
+                // Bilinear terrain sampling is separable: vertically interpolate the 256-wide
+                // grid once per output row, then each output pixel needs only one horizontal
+                // lerp per field instead of four grid reads for each of the 4096 pixels.
+                int gb0 = z0 * GN, gb1 = z1 * GN;
+                for (int c = 0; c < GN; c++)
+                {
+                    int i0 = gb0 + c, i1 = gb1 + c;
+                    float w0 = m_gWater[i0], l0 = m_gLand[i0], s0 = m_gShade[i0], d0 = m_gDepth[i0];
+                    m_rowWater[c] = w0 + (m_gWater[i1] - w0) * tz;
+                    m_rowLand[c] = l0 + (m_gLand[i1] - l0) * tz;
+                    m_rowShade[c] = s0 + (m_gShade[i1] - s0) * tz;
+                    m_rowDepth[c] = d0 + (m_gDepth[i1] - d0) * tz;
+                }
                 int zTile = (int)Mathf.Floor((wz + 4800f) / 1920f);
                 bool rowTileOk = zTile >= 0 && zTile < 5;
                 int rowBase = y * Size;
 
                 for (int x = 0; x < Size; x++)
                 {
-                    int x0 = m_colX0I[x], x1 = m_colX1I[x];
+                    int x0 = m_colX0I[x];
                     float tx = m_colTXF[x];
-                    float water = Bilinear(m_gWater, x0, x1, z0, z1, tx, tz);
-                    float h = Bilinear(m_gLand, x0, x1, z0, z1, tx, tz);
-                    float shade = Bilinear(m_gShade, x0, x1, z0, z1, tx, tz);
+                    float water = m_rowWater[x0] + (m_rowWater[x0 + 1] - m_rowWater[x0]) * tx;
+                    float h = m_rowLand[x0] + (m_rowLand[x0 + 1] - m_rowLand[x0]) * tx;
+                    float shade = m_rowShade[x0] + (m_rowShade[x0 + 1] - m_rowShade[x0]) * tx;
 
                     float r0, g0, b0;
-                    float w = Mathf.Clamp01((water - 0.30f) / 0.40f);
+                    float w = (water - 0.30f) * 2.5f;
+                    if (w < 0f) w = 0f; else if (w > 1f) w = 1f;
                     if (w > 0.0001f)
                     {
-                        float depth = Bilinear(m_gDepth, x0, x1, z0, z1, tx, tz);
-                        float dt = Mathf.Clamp01(depth / 14f);
+                        float depth = m_rowDepth[x0] + (m_rowDepth[x0 + 1] - m_rowDepth[x0]) * tx;
+                        float dt = depth * (1f / 14f);
+                        if (dt < 0f) dt = 0f; else if (dt > 1f) dt = 1f;
                         dt = dt * dt * (3f - 2f * dt);
                         float wrr = sr + (wr - sr) * dt;
                         float wgg = sg + (wg - sg) * dt;
                         float wbb = sb + (wb - sb) * dt;
                         // gentle water surface variation from relief shade
-                        float ws = 0.94f + 0.06f * Mathf.Clamp(shade, 0.85f, 1.2f);
+                        float ws = 0.94f + 0.06f * (shade < 0.85f ? 0.85f : (shade > 1.2f ? 1.2f : shade));
                         float lr0 = lr * shade, lg0 = lg * shade, lb0 = lb * shade;
                         r0 = lr0 + (wrr * ws - lr0) * w;
                         g0 = lg0 + (wgg * ws - lg0) * w;
@@ -328,7 +412,9 @@ namespace CityHorizon
                     else
                     {
                         // Subtle relief lift on the already-dark slate target (roughly +2 RGB max).
-                        float elev = Mathf.Clamp((h + 30f) / 220f, 0f, 1f) * 0.012f;
+                        float elev = (h + 30f) * (1f / 220f);
+                        if (elev < 0f) elev = 0f; else if (elev > 1f) elev = 1f;
+                        elev *= 0.012f;
                         r0 = lr * shade + elev * 0.75f;
                         g0 = lg * shade + elev * 0.95f;
                         b0 = lb * shade + elev * 1.05f;
@@ -339,7 +425,7 @@ namespace CityHorizon
                     if (m_hasArea)
                     {
                         int txTile = m_colTile[x];
-                        open = rowTileOk && txTile >= 0 && m_tileOpen[zTile * 5 + txTile];
+                        open = rowTileOk && txTile >= 0 && txTile < 5 && m_tileOpen[zTile * 5 + txTile];
                     }
                     if (!open)
                     {
@@ -348,11 +434,11 @@ namespace CityHorizon
                         b0 *= 0.76f;
                     }
 
-                    m_px[rowBase + x] = new Color32(
-                        (byte)Mathf.Clamp(Mathf.RoundToInt(EncodeSrgb(r0) * 255f), 0, 255),
-                        (byte)Mathf.Clamp(Mathf.RoundToInt(EncodeSrgb(g0) * 255f), 0, 255),
-                        (byte)Mathf.Clamp(Mathf.RoundToInt(EncodeSrgb(b0) * 255f), 0, 255),
-                        255);
+                    // Inline LUT lookups keep the 16.7M-pixel base pass free of helper calls.
+                    byte rr = r0 <= 0f ? (byte)0 : (r0 >= 1f ? (byte)255 : s_srgbLut[(int)(r0 * (SrgbLutSize - 1) + 0.5f)]);
+                    byte gg = g0 <= 0f ? (byte)0 : (g0 >= 1f ? (byte)255 : s_srgbLut[(int)(g0 * (SrgbLutSize - 1) + 0.5f)]);
+                    byte bb = b0 <= 0f ? (byte)0 : (b0 >= 1f ? (byte)255 : s_srgbLut[(int)(b0 * (SrgbLutSize - 1) + 0.5f)]);
+                    m_workPx[rowBase + x] = new Color32(rr, gg, bb, 255);
                 }
             }
             m_progress = 0.12f + 0.42f * (m_cursor / (float)Size);
@@ -645,8 +731,20 @@ namespace CityHorizon
                     }
                 }
             }
+            // Publish the complete CPU snapshot before the (possibly deferred) GPU upload so
+            // the minimap can use the new map immediately and never sees partially built rows.
+            PublishSnapshot();
             m_stage = Stage.Finalize;
             m_progress = 0.96f;
+        }
+
+        private void PublishSnapshot()
+        {
+            Color32[] prevPublished = m_px;
+            m_px = m_workPx;
+            m_workPx = prevPublished;
+            HasPublished = true;
+            PublishRevision++;
         }
 
         private void DrawWorldLine(float wx0, float wz0, float wx1, float wz1, float radius, Color32 col, float alpha)
@@ -708,9 +806,9 @@ namespace CityHorizon
         {
             if (alpha <= 0.001f) return;
             if (alpha > 1f) alpha = 1f;
-            Color32 d = m_px[idx];
+            Color32 d = m_workPx[idx];
             float ia = 1f - alpha;
-            m_px[idx] = new Color32(
+            m_workPx[idx] = new Color32(
                 (byte)(src.r * alpha + d.r * ia + 0.5f),
                 (byte)(src.g * alpha + d.g * ia + 0.5f),
                 (byte)(src.b * alpha + d.b * ia + 0.5f),

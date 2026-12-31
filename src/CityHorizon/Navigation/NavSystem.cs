@@ -23,6 +23,10 @@ namespace CityHorizon
         // ---- city map ----
         public NavMap Map { get; private set; }
         public Texture2D MapTexture { get; private set; }
+        /// <summary>True when a complete CPU map snapshot exists for the minimap (independent of the GPU map texture).</summary>
+        public bool MinimapReady { get { return m_builder != null && m_builder.HasPublished; } }
+        /// <summary>Bumped whenever a complete map snapshot is published; used to invalidate the minimap crop.</summary>
+        public int MinimapVersion { get { return m_builder != null ? m_builder.PublishRevision : 0; } }
         public bool MapReady { get; private set; }
         public float MapProgress { get; private set; }
         public int MapVersion { get; private set; }
@@ -159,9 +163,11 @@ namespace CityHorizon
 
             if (m_builder != null && !m_builder.IsDone)
             {
-                // Defer the final GPU upload while driving without the map open (only when a previous texture
-                // is already on screen), so a background rebuild never hitches the drive.
-                bool deferUpload = HasVehicle && !mapVisible && MapReady;
+                // Defer the final 4096 GPU upload (SetPixels32 + mipmaps) while driving without
+                // the map open: the CPU snapshot is already published for the minimap, and the
+                // full-screen map triggers the upload the moment it is opened. This removes the
+                // large upload hitch from driving even on the very first map build.
+                bool deferUpload = HasVehicle && !mapVisible;
                 if (!(deferUpload && m_builder.AtFinalize))
                 {
                     // Time-slice the CPU rasteriser: generous while the map is on screen,
@@ -204,16 +210,57 @@ namespace CityHorizon
                         NetSegment[] segs = nm.m_segments.m_buffer;
                         long sum = 0;
                         int cnt = 0;
+                        // Geometry/topology flags only. Runtime traffic flags such as TrafficStart/
+                        // TrafficEnd/CrossingStart/CrossingEnd (written by SetTrafficLightState on
+                        // every light phase) or Stop*/Yield*/Flooded flip continuously during
+                        // simulation and must not invalidate the full 4096 px map every 1.6 s.
+                        const NetSegment.Flags Structural =
+                            NetSegment.Flags.Created | NetSegment.Flags.Deleted
+                            | NetSegment.Flags.Invert | NetSegment.Flags.Bend
+                            | NetSegment.Flags.Collapsed;
                         for (int i = 1; i < segs.Length; i++)
                         {
                             NetSegment seg = segs[i];
-                            if ((seg.m_flags & NetSegment.Flags.Created) == 0) continue;
-                            if ((seg.m_flags & NetSegment.Flags.Deleted) != 0) continue;
+                            NetSegment.Flags fl = seg.m_flags;
+                            if ((fl & NetSegment.Flags.Created) == 0) continue;
+                            if ((fl & NetSegment.Flags.Deleted) != 0) continue;
                             cnt++;
-                            sum += (long)seg.m_modifiedIndex * 31L + (long)(uint)seg.m_flags + (long)(uint)seg.m_flags2;
+                            long h = (long)seg.m_modifiedIndex;
+                            h = h * 31L + seg.m_startNode;
+                            h = h * 31L + seg.m_endNode;
+                            h = h * 31L + seg.m_infoIndex;
+                            h = h * 31L + seg.m_lanes;
+                            h = h * 31L + (long)((uint)fl & (uint)Structural);
+                            sum += h;
                         }
                         sig = (sig ^ (long)cnt) * 1099511628211L;
                         sig = (sig ^ sum) * 1099511628211L;
+
+                        // Nodes: catch node moves / elevation edits that do not bump a segment's
+                        // modifiedIndex (e.g. Move It-style edits). Quantised to 25 cm.
+                        NetNode[] nodes = nm.m_nodes.m_buffer;
+                        long nsum = 0;
+                        int ncnt = 0;
+                        const NetNode.Flags NStructural =
+                            NetNode.Flags.Created | NetNode.Flags.Deleted
+                            | NetNode.Flags.Underground | NetNode.Flags.Transition
+                            | NetNode.Flags.LevelCrossing | NetNode.Flags.OneWayOut
+                            | NetNode.Flags.OneWayIn;
+                        for (int i = 1; i < nodes.Length; i++)
+                        {
+                            NetNode.Flags nf = nodes[i].m_flags;
+                            if ((nf & NetNode.Flags.Created) == 0) continue;
+                            if ((nf & NetNode.Flags.Deleted) != 0) continue;
+                            ncnt++;
+                            Vector3 p = nodes[i].m_position;
+                            long nh = (long)(p.x * 4f);
+                            nh = nh * 31L + (long)(p.z * 4f);
+                            nh = nh * 31L + (long)(nodes[i].m_elevation * 8f);
+                            nh = nh * 31L + (long)((uint)nf & (uint)NStructural);
+                            nsum += nh;
+                        }
+                        sig = (sig ^ (long)ncnt) * 1099511628211L;
+                        sig = (sig ^ nsum) * 1099511628211L;
                     }
                 }
                 catch { }

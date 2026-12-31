@@ -84,6 +84,7 @@ namespace CityHorizon
         private Vector2 m_miniTexCenter;
         private float m_miniTexYaw, m_miniTexView;
         private int m_miniTexMapVer = -1;
+        private int m_miniTexNavVer = -1;
         private int m_miniTexFrame = -1;
         private NavRoute m_miniTexRoute;
         private Vector2[] m_miniRoutePts;
@@ -1160,7 +1161,7 @@ namespace CityHorizon
             Rect ir = new Rect(ox + inset, oy + inset, inner, inner);
             GUI.Box(ir, GUIContent.none, m_boxDeep);
 
-            if (Nav.MapTexture != null)
+            if (Nav.MinimapReady)
             {
                 Vector2 vpos = Nav.HasVehicle ? Nav.VehiclePos : Vector2.zero;
                 float yaw = Nav.HasVehicle ? Nav.VehicleYaw : 0f;
@@ -1205,9 +1206,16 @@ namespace CityHorizon
                 }
                 NavRoute routeNow = Nav.HasGuidance ? Nav.Route : null;
                 bool routeChanged = !ReferenceEquals(m_miniTexRoute, routeNow);
-                bool miniDirty = m_miniTexMapVer != Nav.MapVersion
+                // Resample only once the view has moved by something visible on screen. At
+                // 300 km/h the old 0.35 m threshold resampled + uploaded all 256x256 pixels on
+                // every frame; 0.75 map texels (~1.2-1.9 m at the normal/auto zoom) keeps the
+                // background within a sub-pixel of the arrow while cutting uploads to ~30 Hz.
+                float texelWorld = m_miniView / MiniTexSize;
+                float moveEps = Mathf.Max(0.35f, texelWorld * 0.75f);
+                bool miniDirty = m_miniTexMapVer != Nav.MinimapVersion
+                                 || m_miniTexNavVer != Nav.MapVersion
                                  || routeChanged
-                                 || (vpos - m_miniTexCenter).sqrMagnitude > 0.12f
+                                 || (vpos - m_miniTexCenter).sqrMagnitude > moveEps * moveEps
                                  || Mathf.Abs(Mathf.DeltaAngle(m_miniTexYaw, shownYaw)) > 0.3f
                                  || Mathf.Abs(m_miniTexView - m_miniView) > 1.5f;
                 if (miniDirty && m_miniTexFrame != Time.frameCount)
@@ -1221,7 +1229,8 @@ namespace CityHorizon
                         m_miniTexCenter = vpos;
                         m_miniTexYaw = shownYaw;
                         m_miniTexView = m_miniView;
-                        m_miniTexMapVer = Nav.MapVersion;
+                        m_miniTexMapVer = Nav.MinimapVersion;
+                        m_miniTexNavVer = Nav.MapVersion;
                         m_miniTexRoute = routeNow;
                     }
                 }
