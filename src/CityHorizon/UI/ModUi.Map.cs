@@ -322,6 +322,17 @@ namespace CityHorizon
                 return m_Owner.m_bandWorkerError == null;
             }
 
+            /// <summary>True when any pooled worker thread has terminated (e.g. aborted at domain unload).</summary>
+            public bool HasDeadWorker()
+            {
+                for (int i = 0; i < m_Threads.Length; i++)
+                {
+                    Thread t = m_Threads[i];
+                    if (t != null && !t.IsAlive) return true;
+                }
+                return false;
+            }
+
             public void Stop()
             {
                 m_Stop = true;
@@ -348,11 +359,26 @@ namespace CityHorizon
         /// <summary>Creates the shared band worker pool with enough threads to use the CPU well.</summary>
         private void EnsureBandPool()
         {
+            // m_Remaining is armed from every wake event, so a worker that died on its own
+            // (ThreadAbortException is re-raised after catch/finally and terminates the thread)
+            // would hang the next Run() forever: replace the whole pool instead of reusing it.
+            if (m_bandPool != null && m_bandPool.HasDeadWorker())
+            {
+                m_bandPool.Stop();
+                m_bandPool = null;
+            }
             if (m_bandPool != null) return;
             // One band per worker plus the main thread's band 0. Cap at 12 workers so a very high
             // core-count CPU does not oversubscribe the game during the short rebuild burst.
             int workers = Mathf.Clamp(SystemInfo.processorCount - 1, 2, 12);
             m_bandPool = new BandWorkerPool(this, workers + 1);
+        }
+
+        /// <summary>Forgets any pending layer-rebuild backoff (map closed, city switched, UI disposed).</summary>
+        private void ResetMapLayerBackoff()
+        {
+            m_detailRetryAt = 0f; m_detailFailCount = 0;
+            m_bldRetryAt = 0f; m_bldFailCount = 0;
         }
 
         /// <summary>Stops the vector-layer worker threads (called when the mod unloads).</summary>
@@ -418,7 +444,7 @@ namespace CityHorizon
             m_routeValid = false; m_routeW = m_routeH = 0; m_routeRef = null; m_routeMapVer = -1;
             m_detailValid = false; m_detailW = m_detailH = 0; m_detailMapVer = -1;
             m_bldValid = false; m_bldW = m_bldH = 0; m_bldSnapVer = -1; m_bldMapVer = -1;
-            m_detailRetryAt = 0f; m_detailFailCount = 0; m_bldRetryAt = 0f; m_bldFailCount = 0;
+            ResetMapLayerBackoff();
             m_bldFadeActive = false; m_bldSwapProgress = 1f;
             m_hoverScale = -1f;
             m_turnIcon = null; m_turnCalcIcon = null; m_turnCacheValid = false; m_turnCalcFrame = -1;
@@ -632,6 +658,7 @@ namespace CityHorizon
             }
             MapOpen = false;
             m_mapFullscreen = false;
+            ResetMapLayerBackoff();
             m_mapFsPressed = false;
             ResetMapFullscreenAnimation();
             m_mapDragging = false;
@@ -3246,6 +3273,10 @@ namespace CityHorizon
         {
             int n = tw * th;
             int rawBytes = n * 4;
+            // A running cross-dissolve still reads m_bldRaw as its incoming layer on the following
+            // frames (blend + final upload), so rasterising into it now would let a failed rebuild
+            // corrupt the layer on screen. Finish the old fade first: it turns m_bldRaw into a spare.
+            if (m_bldFadeActive) FinishBuildingFade();
             if (m_bldRaw == null || m_bldRaw.Length != rawBytes) m_bldRaw = new byte[rawBytes];
 
             float offX = tw * 0.5f - m_mapCenter.x * phys;

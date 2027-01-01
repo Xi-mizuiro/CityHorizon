@@ -420,6 +420,7 @@ namespace CityHorizon
             GarageOpen = false;
             SettingsOpen = false;
             MapOpen = false;
+            ResetMapLayerBackoff();
             m_panelAnim.V = 0f;
             m_panelAnim.Frame = -1;
             m_panelAnimNow = 0f;
