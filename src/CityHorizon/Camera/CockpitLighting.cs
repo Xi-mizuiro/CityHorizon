@@ -15,7 +15,7 @@ namespace CityHorizon
     ///     low-sun shadows (interchange ramps, distant buildings) that are barely visible outside,
     ///   * lowers the daytime baseline slightly so the cabin reads as part of the scene,
     ///   * at night adds a small, smoothly fading lift and gentle colour cast from nearby
-    ///     road street lamps (sampled at 8 Hz, see StreetLampSampler).
+    ///     road street lamps (sampled at 15 Hz plus a 1.5 m movement trigger, see StreetLampSampler).
     /// Night-time base visibility still comes from the game's own lighting falloff plus the
     /// small unlit fraction left in the car-cabin particle material (see
     /// CockpitBuilder.BuildMaterial). Screens, gauges, needles and button backlights are
@@ -35,7 +35,7 @@ namespace CityHorizon
         // Shadowed daylight: at full direct sun 40% darker than open sun. Night sun is already
         // off, so this only modulates the daytime direct light and never stacks on night.
         private const float ShadowFloor = 0.60f;
-        private const float ShadowSmoothSeconds = 0.22f;
+        private const float ShadowSmoothSeconds = 0.12f;
 
         // Direct sun on a level surface is proportional to sunDir.y. Below ~5 degrees the
         // ambient sky light dominates and real shadows are nearly invisible; blend the shade
@@ -43,18 +43,24 @@ namespace CityHorizon
         private const float MinShadowSunHeight = 0.08f;
         private const float FullShadowSunHeight = 0.30f;
 
-        // Occlusion queries are cheap but not free; 8 Hz plus a small spatial dead-band is
-        // indistinguishable from per-frame checks after the 0.22 s smoothing.
-        private const float OcclusionInterval = 0.125f;
-        private const float OcclusionMoveSqr = 4f;
+        // Occlusion queries are cheap but not free; 12 Hz plus a 1.5 m movement trigger keeps
+        // bridge/building shadows responsive at city speeds without probing every frame. The
+        // 0.04 s floor caps the worst-case rate at ~25 Hz at extreme speeds. A 0.12 s smoothing
+        // window hides the discrete probes while still changing faster than the eye notices.
+        private const float OcclusionInterval = 1f / 12f;
+        private const float OcclusionMinInterval = 0.04f;
+        private const float OcclusionMoveSqr = 1.5f * 1.5f;
         private const float ShadowRayLength = 110f;
 
-        // Night street-lamp lift: kept intentionally small (at most +18% on the lit panels,
-        // with only a slight warm/cool hue shift) so it reads as ambient lamplight rather
-        // than a headlight. The response is smoothed so lamps enter and leave the 28 m
-        // sampling band without popping, even at highway speed.
+        // Night street-lamp lift: at 100% brightness this is +18% on the lit panels with a
+        // slight warm/cool hue shift, so it reads as ambient lamplight rather than a headlight.
+        // The default setting is 150% (+27%) for a clearer lift; players can tune it 0-300%.
+        // The response is smoothed so lamps enter and leave the 28 m sampling band without
+        // popping, even at highway speed.
         private const float LampMaxBoost = 0.18f;
-        private const float LampSmoothSeconds = 0.30f;
+        private const float LampBrightnessDefault = 150f;
+        private const float LampBrightnessMax = 300f;
+        private const float LampSmoothSeconds = 0.16f;
 
         // DayLightIntensity is 0 at 06:00 / 18:00 and negative at night. Street lamps fade
         // on around that zero crossing; match it so the boost never appears in daylight.
@@ -65,6 +71,7 @@ namespace CityHorizon
         private static float s_shadow = 1f;
         private static float s_shadowTarget = 1f;
         private static float s_nextQuery;
+        private static float s_lastOcclusionQuery;
         private static Vector3 s_queryPos;
         private static bool s_queryValid;
         private static Color s_gain = Color.white;
@@ -80,6 +87,7 @@ namespace CityHorizon
             s_shadowTarget = 1f;
             s_queryValid = false;
             s_nextQuery = 0f;
+            s_lastOcclusionQuery = 0f;
             s_gain = Color.white;
             s_lamp = 0f;
             s_lampTint = Color.white;
@@ -136,10 +144,12 @@ namespace CityHorizon
             if (sunUp)
             {
                 float now = Time.unscaledTime;
-                if (!s_queryValid || now >= s_nextQuery ||
-                    (cameraWorldPos - s_queryPos).sqrMagnitude > OcclusionMoveSqr)
+                bool timeDue = !s_queryValid || now >= s_nextQuery;
+                bool movedFar = s_queryValid && (cameraWorldPos - s_queryPos).sqrMagnitude > OcclusionMoveSqr;
+                if (timeDue || (movedFar && now >= s_lastOcclusionQuery + OcclusionMinInterval))
                 {
                     s_nextQuery = now + OcclusionInterval;
+                    s_lastOcclusionQuery = now;
                     s_queryPos = cameraWorldPos;
                     s_queryValid = true;
                     bool shaded = IsSunOccluded(cameraWorldPos, sunDir);
@@ -164,14 +174,21 @@ namespace CityHorizon
             // lift and colour tint on the lit panels.
             bool streetLampLighting = cfg == null || cfg.CockpitStreetLampLighting;
             float nightFactor = streetLampLighting ? GetNightFactor(sunDir) : 0f;
+            float lampBrightness = LampBrightnessDefault * 0.01f;
+            if (cfg != null)
+            {
+                float b = cfg.CockpitStreetLampBrightness;
+                if (!float.IsNaN(b) && !float.IsInfinity(b))
+                    lampBrightness = Mathf.Clamp(b, 0f, LampBrightnessMax) * 0.01f;
+            }
             float lampTarget = 0f;
             Color lampTintTarget = Color.white;
-            if (nightFactor > 0.005f)
+            if (nightFactor > 0.005f && lampBrightness > 0.001f)
             {
                 float lampWeight;
                 Color lampColor;
                 StreetLampSampler.Sample(cameraWorldPos, out lampWeight, out lampColor);
-                lampTarget = lampWeight * nightFactor * LampMaxBoost;
+                lampTarget = lampWeight * nightFactor * LampMaxBoost * lampBrightness;
                 if (lampWeight > 0.0001f) lampTintTarget = lampColor;
             }
             float lampSmooth = Mathf.Clamp01(1f - Mathf.Exp(-Mathf.Max(0f, dt) / LampSmoothSeconds));

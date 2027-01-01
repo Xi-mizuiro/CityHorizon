@@ -3574,6 +3574,10 @@ namespace CityHorizon
                         y += ToggleRow(rowW, y, I18n.T("夜间路灯照亮座舱", "Night street lamps light the cockpit"),
                             I18n.T("默认开启 · 关闭后座舱不再受路灯提亮", "On by default · off keeps the cabin unaffected by street lamps"),
                             ref s.CockpitStreetLampLighting, ModSettings.Default.CockpitStreetLampLighting, s);
+                        Slider(rowW, ref y, I18n.T("路灯照亮亮度", "Street lamp brightness"),
+                            I18n.T("默认 150% · 100% 为原亮度 · 0 关闭", "Default 150% · 100% = previous brightness · 0 off"),
+                            ref s.CockpitStreetLampBrightness, 0f, 300f, "0", "%",
+                            ModSettings.Default.CockpitStreetLampBrightness, s, disabled: !s.CockpitStreetLampLighting);
                     }
                     y += ToggleRow(rowW, y, I18n.T("隐藏驾驶 HUD", "Hide driving HUD"),
                         I18n.T("只保留纯视角画面", "Clean view without overlays"),

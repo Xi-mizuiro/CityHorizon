@@ -12,7 +12,8 @@ namespace CityHorizon
     /// CS1 does not keep a list of placed street lamps: they are generated procedurally from
     /// lane prop templates (NetLane.RenderInstance) and their light effects are batched into
     /// the renderer. Rather than touching the renderer or scene lights, this samples nearby
-    /// road segments at 8 Hz and replays the same lane-prop placement rules (repeat distance,
+    /// road segments at 15 Hz, with a 1.5 m movement trigger so fast driving does not wait
+    /// out the full interval, and replays the same lane-prop placement rules (repeat distance,
     /// lateral offset, corner-angle munge and local effect offset) for lane props that carry a
     /// LightEffect. Only segments whose AABB is near the camera are entered; their lamp
     /// profile (colour) is cached per prop prefab on first use.
@@ -29,9 +30,15 @@ namespace CityHorizon
         // offsets and light-effect offsets outside the road mesh bounds.
         private const float SegmentBoundsMargin = 24f;
 
-        // Same query cadence as the sun-occlusion probe; enough for smooth lamplight at all
-        // driving speeds and cheap enough to disappear in the frame budget.
-        private const float QueryInterval = 0.125f;
+        // Responsive enough to follow lamp pools at city speeds; the movement trigger below
+        // shortens the interval on fast roads, capped at ~25 Hz so extreme speeds do not scan
+        // every frame. When parked or nearly stationary the scan drops to 4 Hz, which cuts
+        // idle/paused CPU cost without affecting night-time cockpit lighting.
+        private const float QueryInterval = 1f / 15f;
+        private const float IdleQueryInterval = 0.25f;
+        private const float QueryMinInterval = 0.04f;
+        private const float QueryMoveSqr = 1.5f * 1.5f;
+        private const float QueryMovingEpsSqr = 0.1f * 0.1f;
 
         private static readonly Color s_fallbackLampColor = new Color(1f, 0.86f, 0.68f, 1f);
 
@@ -51,6 +58,8 @@ namespace CityHorizon
 
         private static bool s_hasSample;
         private static float s_nextQueryTime;
+        private static float s_lastQueryTime;
+        private static Vector3 s_queryPos;
         private static float s_lastWeight;
         private static Color s_lastColor = Color.white;
 
@@ -64,20 +73,31 @@ namespace CityHorizon
             s_profiles.Clear();
             s_hasSample = false;
             s_nextQueryTime = 0f;
+            s_lastQueryTime = 0f;
+            s_queryPos = Vector3.zero;
             s_lastWeight = 0f;
             s_lastColor = Color.white;
         }
 
         /// <summary>
         /// Returns a 0..1 proximity weight for nearby street lamps and their averaged,
-        /// normalised light colour. Results are refreshed at 8 Hz and cached in between.
+        /// normalised light colour. Results are refreshed at 15 Hz (sooner after moving
+        /// 1.5 m, or at 4 Hz when stationary) and cached in between.
         /// </summary>
         public static void Sample(Vector3 cameraWorldPos, out float weight, out Color color)
         {
             float now = Time.unscaledTime;
-            if (!s_hasSample || now >= s_nextQueryTime)
+            float moveSqr = s_hasSample
+                ? (cameraWorldPos - s_queryPos).sqrMagnitude : float.MaxValue;
+            float sinceQuery = now - s_lastQueryTime;
+            bool moving = moveSqr > QueryMovingEpsSqr;
+            bool movedFar = moveSqr > QueryMoveSqr;
+            bool due = now >= s_nextQueryTime && (moving || sinceQuery >= IdleQueryInterval);
+            if (!s_hasSample || due || (movedFar && sinceQuery >= QueryMinInterval))
             {
                 s_nextQueryTime = now + QueryInterval;
+                s_lastQueryTime = now;
+                s_queryPos = cameraWorldPos;
                 s_lastWeight = Scan(cameraWorldPos, out s_lastColor);
                 s_hasSample = true;
             }
@@ -101,7 +121,7 @@ namespace CityHorizon
                 NetSegment[] segments = nm.m_segments.m_buffer;
                 if (segments == null || segments.Length == 0) return 0f;
 
-                // A straight pass over the segment slots is cheap at 8 Hz (~65k flag reads)
+                // A straight pass over the segment slots is cheap at 15 Hz (~65k flag reads)
                 // and, unlike the midpoint grid, never misses a long road/bridge whose
                 // midpoint cell lies far from the camera even though its lane props are near.
                 float reach = LampRadius + SegmentBoundsMargin;

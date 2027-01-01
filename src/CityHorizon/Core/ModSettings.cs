@@ -63,6 +63,10 @@ namespace CityHorizon
         // At night, let nearby road street lamps add a subtle lift and colour cast to the
         // lit cockpit panels (self-lit displays/gauges stay untouched). On by default.
         public bool CockpitStreetLampLighting = true;
+        // Street-lamp brightness as a percentage of the original lamp lift (100% = old look).
+        // Default 150% makes the lift slightly clearer; 0 turns it off without disabling the
+        // street-lamp sampling toggle checks.
+        public float CockpitStreetLampBrightness = 150f;
         // Keep turn signals and emergency/warning flashes running on real time while the city
         // simulation is paused. On by default; off restores vanilla's frozen-in-pause lamps.
         public bool PauseLightsActive = true;
@@ -141,9 +145,9 @@ namespace CityHorizon
         public bool TireSmokeEnabled = true;
         // What the map camera does when leaving the vehicle:
         // 0 = restore the pre-drive map position (original behaviour)
-        // 1 = stay at the car's end position, keeping the pre-drive map angle/zoom
+        // 1 = stay at the car's end position, keeping the pre-drive map angle/zoom (default)
         // 2 = stay at the car's end position, matching the last driving frame's heading/pitch as closely as the map camera allows
-        public int ExitViewMode = 0;
+        public int ExitViewMode = 1;
 
         // ---- Navigation & map ----
         public bool MinimapEnabled = true;
@@ -299,6 +303,15 @@ namespace CityHorizon
                     migrated = true;
                     CHLog.Info("Migrated motion blur strength stock value (50% -> 100%, cap 200%).");
                 }
+                if (s.CameraDefaultsVersion < 5)
+                {
+                    // Exit camera stock default switched from "Restore original" (0) to
+                    // "Stay · Map camera" (1). Migrate only the untouched old stock value.
+                    if (s.ExitViewMode == 0) s.ExitViewMode = 1;
+                    s.CameraDefaultsVersion = 5;
+                    migrated = true;
+                    CHLog.Info("Migrated exit camera stock default (Restore original -> Stay · Map camera).");
+                }
                 if (s.HeavyTuningDefaultsVersion < 1)
                 {
                     // Heavy-vehicle lateral cap stock moved from 75% to 80% of the static
@@ -319,7 +332,7 @@ namespace CityHorizon
             if (!loaded)
             {
                 s.CollisionDefaultsVersion = 2;
-                s.CameraDefaultsVersion = 4;
+                s.CameraDefaultsVersion = 5;
                 s.HeavyTuningDefaultsVersion = 1;
             }
             return s;
@@ -382,7 +395,8 @@ namespace CityHorizon
             SeatOffsetZ = Clamp(SeatOffsetZ, -0.6f, 0.6f, 0f);
             CockpitScale = Clamp(CockpitScale, CockpitVisual.MinCockpitScale, 1.4f, 1.0f);
             SkidMarkStrength = Clamp(SkidMarkStrength, 20f, 100f, 70f);
-            if (ExitViewMode < 0 || ExitViewMode > 2) ExitViewMode = 0;
+            if (ExitViewMode < 0 || ExitViewMode > 2) ExitViewMode = 1;
+            CockpitStreetLampBrightness = Clamp(CockpitStreetLampBrightness, 0f, 300f, 150f);
             MinimapScale = Clamp(MinimapScale, 0.8f, 1.4f, 1.0f);
             GuidelineRange = Clamp(GuidelineRange, 45f, 120f, 80f);
             GuidelineBrightness = Clamp(GuidelineBrightness, 35f, 100f, 85f);
@@ -527,7 +541,7 @@ namespace CityHorizon
             CollideVehicles = d.CollideVehicles;
             CollidePedestrians = d.CollidePedestrians;
             CollisionDefaultsVersion = 2;
-            CameraDefaultsVersion = 4;
+            CameraDefaultsVersion = 5;
             SteeringSensitivity = d.SteeringSensitivity;
             SteeringMaxAngle = d.SteeringMaxAngle;
             SteeringSpeedFactor = d.SteeringSpeedFactor;
@@ -549,6 +563,7 @@ namespace CityHorizon
             VehicleStockLights = d.VehicleStockLights;
             CockpitAdaptiveLighting = d.CockpitAdaptiveLighting;
             CockpitStreetLampLighting = d.CockpitStreetLampLighting;
+            CockpitStreetLampBrightness = d.CockpitStreetLampBrightness;
             PauseLightsActive = d.PauseLightsActive;
             Keys = GameKeys.Defaults();
             Grip = d.Grip;
