@@ -1217,17 +1217,25 @@ namespace CityHorizon
                         Vector3 bumper = spec.BumperLocal;
                         // With the 1.0 m near plane the old low bumper anchor puts the near
                         // plane above the road in front of the lens, clipping the pavement and
-                        // exposing the terrain underneath. For a vertical half-FOV theta and a
-                        // camera pitched down by phi (look-down plus braking dive), the bottom
-                        // edge of the near plane drops near * (sin(phi) + tan(theta) * cos(phi))
-                        // below the lens, so that is the minimum anchor height above the road.
-                        // theta uses the largest FOV this view can reach (full speed boost) and a
-                        // 5% margin covers road camber and the smoothed FOV trailing the target.
+                        // exposing the terrain underneath. For a vertical half-FOV theta, a
+                        // camera pitched down by phi and rolled by rho, the lowest corner of the
+                        // near plane drops near * (sin(phi) + tan(theta) * (cos(rho) + aspect *
+                        // |sin(rho)|) * cos(phi)) below the lens, so that is the minimum anchor
+                        // height above the road. theta uses the largest FOV this view can reach
+                        // (full speed boost) but also never drops below the currently smoothed
+                        // FOV, which can briefly trail a higher-FOV view (e.g. a high-FOV cockpit)
+                        // after switching into the bumper view. The 5% margin covers road camber
+                        // and vertical curves; the downward travel of camera shake is added on top.
                         float bumperMaxFov = Mathf.Clamp(extFov + 12f + s.SpeedFov, 30f, 120f);
-                        float bumperHalfFov = bumperMaxFov * 0.5f * Mathf.Deg2Rad;
+                        float bumperFov = Mathf.Clamp(Mathf.Max(bumperMaxFov, m_fovSmoothed), 30f, 120f);
+                        float bumperHalfFov = bumperFov * 0.5f * Mathf.Deg2Rad;
                         float bumperPitchDown = Mathf.Max(0f, m_lookPitch - effectPitchDeg) * Mathf.Deg2Rad;
+                        float bumperRoll = (Mathf.Abs(effectRollDeg) + Mathf.Abs(shakeAmp * 55f * shakeScale)) * Mathf.Deg2Rad;
+                        float aspect = m_cam != null && m_cam.aspect > 0.01f ? m_cam.aspect : (16f / 9f);
+                        float bumperCorner = Mathf.Cos(bumperRoll) + aspect * Mathf.Sin(bumperRoll);
                         float bumperMinHeight = DriveNearClip * 1.05f
-                            * (Mathf.Sin(bumperPitchDown) + Mathf.Tan(bumperHalfFov) * Mathf.Cos(bumperPitchDown));
+                            * (Mathf.Sin(bumperPitchDown) + Mathf.Tan(bumperHalfFov) * bumperCorner * Mathf.Cos(bumperPitchDown))
+                            + shakeAmp;
                         float bumperY = Mathf.Max(bumper.y + v.BodyOffsetY * 0.4f, bumperMinHeight);
                         Vector3 local = new Vector3(bumper.x, bumperY, bumper.z);
                         camPos = rootPos + rot * local;
