@@ -32,6 +32,10 @@ namespace CityHorizon
         ViewOrbit,
         Map,
         ToggleClock,
+        ToggleCruise,
+        ToggleSpeedLimit,
+        SpeedTargetDown,
+        SpeedTargetUp,
         Count
     }
 
@@ -60,6 +64,10 @@ namespace CityHorizon
             k[(int)GameAction.ViewCockpit + 9] = (int)KeyCode.Keypad0;
             k[(int)GameAction.Map] = (int)KeyCode.N;
             k[(int)GameAction.ToggleClock] = (int)KeyCode.T;
+            k[(int)GameAction.ToggleCruise] = (int)KeyCode.G;
+            k[(int)GameAction.ToggleSpeedLimit] = (int)KeyCode.H;
+            k[(int)GameAction.SpeedTargetDown] = (int)KeyCode.LeftBracket;
+            k[(int)GameAction.SpeedTargetUp] = (int)KeyCode.RightBracket;
             return k;
         }
 
@@ -194,6 +202,10 @@ namespace CityHorizon
                 case GameAction.Settings: return I18n.T("打开 / 关闭设置", "Settings panel");
                 case GameAction.Map: return I18n.T("打开 / 关闭地图", "Map panel");
                 case GameAction.ToggleClock: return I18n.T("切换中控屏时间来源", "Toggle screen clock source");
+                case GameAction.ToggleCruise: return I18n.T("定速巡航开关", "Cruise control");
+                case GameAction.ToggleSpeedLimit: return I18n.T("速度上限开关", "Speed limiter");
+                case GameAction.SpeedTargetDown: return I18n.T("巡航 / 限速目标速度 −5", "Cruise / limit target −5");
+                case GameAction.SpeedTargetUp: return I18n.T("巡航 / 限速目标速度 +5", "Cruise / limit target +5");
                 default:
                     int vi = (int)action - (int)GameAction.ViewCockpit;
                     if (vi >= 0 && vi < DriveCamera.ViewCount)
@@ -278,6 +290,12 @@ namespace CityHorizon
         {
             if (action == GameAction.ResetVehicle)
                 return I18n.T("单击原地复位 · 连按两次回到最近道路", "Tap: reset in place · double-tap: nearest road");
+            if (action == GameAction.ToggleCruise)
+                return I18n.T("≥20 km/h 开启 · 按住油门临时加速 · 刹车退出", "Needs ≥20 km/h · hold throttle to override · brake cancels");
+            if (action == GameAction.ToggleSpeedLimit)
+                return I18n.T("按当前车速设定 · 静止时沿用上次目标", "Uses current speed · static reuses last target");
+            if (action == GameAction.SpeedTargetDown || action == GameAction.SpeedTargetUp)
+                return I18n.T("±5 km/h", "±5 km/h");
             return "";
         }
 

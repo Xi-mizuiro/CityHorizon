@@ -86,6 +86,9 @@ namespace CityHorizon
         private readonly NavSystem m_nav = new NavSystem();
         private readonly GuideRenderer m_guide = new GuideRenderer();
         private readonly TireEffects m_tireFx = new TireEffects();
+        private readonly SpeedAssist m_speedAssist = new SpeedAssist();
+        private const float FocusPauseDelay = 0.15f;
+        private float m_focusLostTime;
 
         private IDriveVehicle m_vehicle;
         private VehicleMeshRenderer m_vehicleRenderer;
@@ -341,6 +344,13 @@ namespace CityHorizon
                 // (also covers alt-tab / focus loss without waiting for another OnGUI event).
                 try { m_ui.SyncSearchIme(); } catch { }
 
+                // Focus-loss vehicle freeze uses a short debounce so transient focus flickers
+                // (clicking the taskbar / another window's title bar) do not hitch the car.
+                if (!m_driving || Application.isFocused)
+                    m_focusLostTime = 0f;
+                else
+                    m_focusLostTime = Mathf.Min(m_focusLostTime + rawDt, 1f);
+
                 bool capturing = m_ui.CapturingKey;
                                 bool panelBefore = PanelOpen;
 
@@ -473,7 +483,12 @@ namespace CityHorizon
 
                 bool panelNow = PanelOpen;
                 if (panelNow) m_lastResetTapTime = -100f;
-                if (!panelNow)
+                bool focusFreeze = S.PauseVehicleOnFocusLoss && m_focusLostTime >= FocusPauseDelay;
+                if (panelNow)
+                    m_speedAssist.Clear();
+                else if (focusFreeze)
+                    m_speedAssist.CancelCruise();
+                if (!panelNow && !focusFreeze)
                 {
                     if (inp.ExitVehicle)
                     {
@@ -506,6 +521,26 @@ namespace CityHorizon
                         m_ui.SetToast(S.ScreenClockGameTime
                             ? I18n.T("中控屏时间：游戏世界时间", "Screen clock: city time")
                             : I18n.T("中控屏时间：现实时间", "Screen clock: real time"), 1.6f);
+                    }
+                    if (inp.ToggleCruise)
+                    {
+                        string msg = m_speedAssist.ToggleCruise(m_vehicle);
+                        if (!string.IsNullOrEmpty(msg)) m_ui.SetToast(msg, 1.8f);
+                    }
+                    if (inp.ToggleSpeedLimit)
+                    {
+                        string msg = m_speedAssist.ToggleLimit(m_vehicle);
+                        if (!string.IsNullOrEmpty(msg)) m_ui.SetToast(msg, 1.8f);
+                    }
+                    if (inp.SpeedTargetDown)
+                    {
+                        string msg = m_speedAssist.AdjustTarget(-1);
+                        if (!string.IsNullOrEmpty(msg)) m_ui.SetToast(msg, 1.6f);
+                    }
+                    if (inp.SpeedTargetUp)
+                    {
+                        string msg = m_speedAssist.AdjustTarget(1);
+                        if (!string.IsNullOrEmpty(msg)) m_ui.SetToast(msg, 1.6f);
                     }
                     if (inp.ResetVehicle)
                     {
@@ -546,9 +581,14 @@ namespace CityHorizon
                     return;
                 }
 
-                bool freezeOwnVehicle = panelNow && S.MenuPauseVehicle;
+                bool freezeOwnVehicle = (panelNow && S.MenuPauseVehicle) || focusFreeze;
                 if (simDt > 0.0001f && !freezeOwnVehicle)
                 {
+                    if (!panelNow)
+                    {
+                        string assistMsg = m_speedAssist.Apply(m_vehicle, inp, simDt, m_vehicle is RailVehicle);
+                        if (!string.IsNullOrEmpty(assistMsg)) m_ui.SetToast(assistMsg, 1.6f);
+                    }
                     RailVehicle rail = m_vehicle as RailVehicle;
                     if (rail != null)
                     {
@@ -635,7 +675,8 @@ namespace CityHorizon
                     Camera fxCam = m_camera.Cam;
                     if (fxCam == null) fxCam = GameBridge.MainCamera;
                     PlayerVehicle roadFx = m_vehicle as PlayerVehicle;
-                    bool emitFx = m_driving && !PanelOpen && roadFx != null;
+                    bool focusFrozen = S.PauseVehicleOnFocusLoss && m_focusLostTime >= FocusPauseDelay;
+                    bool emitFx = m_driving && !PanelOpen && !focusFrozen && roadFx != null;
                     m_tireFx.UpdateAndDraw(S, roadFx, fxCam, dt, emitFx);
                 }
                 catch (Exception fxEx)
@@ -702,6 +743,9 @@ namespace CityHorizon
                                              && (S.CollideBuildings || S.CollideVehicles || S.CollidePedestrians);
                     m_hud.ViewName = m_camera.ViewName();
                     m_hud.UsingGamepad = m_lastInput != null && m_lastInput.UsingGamepad;
+                    m_hud.AssistMode = (int)m_speedAssist.Mode;
+                    m_hud.AssistTargetKmh = m_speedAssist.TargetKmh;
+                    m_hud.AssistChangedAt = m_speedAssist.LastChangeTime;
                 }
                 m_placer.DrawOverlay();
                 m_ui.Draw(S, m_hud);
@@ -991,6 +1035,8 @@ namespace CityHorizon
                 m_driving = true;
                 m_flipTimer = 0f;
                 m_lastResetTapTime = -100f;
+                m_focusLostTime = 0f;
+                m_speedAssist.Clear();
                 m_lastInput = new DriveInput();
                 GameBridge.ResetGroundTracking();
                 S.LastVehicle = entry.Index;
@@ -1043,6 +1089,7 @@ namespace CityHorizon
                         m_ui.SetToast(I18n.T("附近没有可用轨道，无法复位", "No track nearby to reset onto"), 1.8f);
                         return;
                     }
+                    m_speedAssist.Clear();
                     m_camera.ResetLook();
                     if (!string.IsNullOrEmpty(toast)) m_ui.SetToast(toast, toastSeconds);
                     return;
@@ -1058,6 +1105,7 @@ namespace CityHorizon
                 float gy = GameBridge.SampleGroundY(pos.x, pos.z, pos.y, out roadOnSurface);
                 Quaternion rot = Quaternion.LookRotation(f, Vector3.up);
                 road.ResetOnGround(new Vector3(pos.x, gy + 0.12f, pos.z), rot);
+                m_speedAssist.Clear();
                 m_camera.ResetLook();
                 if (!string.IsNullOrEmpty(toast)) m_ui.SetToast(toast, toastSeconds);
             }
@@ -1093,6 +1141,7 @@ namespace CityHorizon
                 Quaternion rot = Quaternion.LookRotation(d, Vector3.up);
                 road.ResetOnGround(new Vector3(pos.x, pos.y + 0.12f, pos.z), rot);
                 GameBridge.ResetGroundTracking();
+                m_speedAssist.Clear();
                 m_flipTimer = 0f;
                 m_camera.ResetLook();
                 m_ui.SetToast(string.Format(I18n.T("已复位到最近道路（{0:0} 米）", "Reset to nearest road ({0:0} m)"), dist), 1.9f);
@@ -1118,6 +1167,8 @@ namespace CityHorizon
             if (!m_driving) return;
             try { SyncPanelSimulationPause(false); } catch { }
             m_driving = false;
+            m_speedAssist.Clear();
+            m_focusLostTime = 0f;
             m_lastResetTapTime = -100f;
             try
             {
@@ -1171,6 +1222,8 @@ namespace CityHorizon
             try
             {
                 try { SyncPanelSimulationPause(false); } catch { }
+                m_speedAssist.Clear();
+                m_focusLostTime = 0f;
                 if (m_placer.Active) m_placer.Dispose();
                 if (m_driving) ExitDrive(false, false);
                 try { m_camera.Exit(); } catch { }
@@ -1192,6 +1245,8 @@ namespace CityHorizon
             try
             {
                 try { SyncPanelSimulationPause(false); } catch { }
+                m_speedAssist.Clear();
+                m_focusLostTime = 0f;
                 VanillaKeyGuard.Restore();
                 ThirdPartyKeyGuard.Release();
                 try { m_placer.Dispose(); } catch { }

@@ -29,6 +29,10 @@ namespace CityHorizon
         public bool ResetVehicle;
         public bool ToggleCollision;
         public bool ToggleClock;
+        public bool ToggleCruise;
+        public bool ToggleSpeedLimit;
+        public bool SpeedTargetDown;
+        public bool SpeedTargetUp;
 
         public void ClearDriving()
         {
@@ -59,6 +63,10 @@ namespace CityHorizon
             ResetVehicle = false;
             ToggleCollision = false;
             ToggleClock = false;
+            ToggleCruise = false;
+            ToggleSpeedLimit = false;
+            SpeedTargetDown = false;
+            SpeedTargetUp = false;
         }
     }
 
@@ -147,6 +155,10 @@ namespace CityHorizon
             bool padExit = JustPressed(PAD_Y) != 0;
             bool padReset = JustPressed(PAD_DPAD_DOWN) != 0;
             bool padCollision = JustPressed(PAD_X) != 0;
+            bool padCruise = JustPressed(PAD_LB) != 0;
+            bool padLimit = JustPressed(PAD_RB) != 0;
+            bool padTargetDown = JustPressed(PAD_DPAD_LEFT) != 0;
+            bool padTargetUp = JustPressed(PAD_DPAD_RIGHT) != 0;
 
             if (!uiCapturing)
             {
@@ -160,6 +172,10 @@ namespace CityHorizon
                     inp.ResetVehicle = GameKeys.Pressed(s, GameAction.ResetVehicle) || padReset;
                     inp.ToggleCollision = GameKeys.Pressed(s, GameAction.ToggleCollision) || padCollision;
                     inp.ToggleClock = GameKeys.Pressed(s, GameAction.ToggleClock);
+                    inp.ToggleCruise = GameKeys.Pressed(s, GameAction.ToggleCruise) || padCruise;
+                    inp.ToggleSpeedLimit = GameKeys.Pressed(s, GameAction.ToggleSpeedLimit) || padLimit;
+                    inp.SpeedTargetDown = GameKeys.Pressed(s, GameAction.SpeedTargetDown) || padTargetDown;
+                    inp.SpeedTargetUp = GameKeys.Pressed(s, GameAction.SpeedTargetUp) || padTargetUp;
                 }
                 else
                 {
@@ -167,6 +183,10 @@ namespace CityHorizon
                     inp.ToggleSettings = GameKeys.Pressed(s, GameAction.Settings);
                     inp.ToggleMap = GameKeys.Pressed(s, GameAction.Map);
                     inp.ToggleClock = GameKeys.Pressed(s, GameAction.ToggleClock);
+                    inp.ToggleCruise = GameKeys.Pressed(s, GameAction.ToggleCruise);
+                    inp.ToggleSpeedLimit = GameKeys.Pressed(s, GameAction.ToggleSpeedLimit);
+                    inp.SpeedTargetDown = GameKeys.Pressed(s, GameAction.SpeedTargetDown);
+                    inp.SpeedTargetUp = GameKeys.Pressed(s, GameAction.SpeedTargetUp);
                 }
             }
             m_prevButtons = m_buttons;
@@ -197,7 +217,8 @@ namespace CityHorizon
 
             bool gpActive = Mathf.Abs(gpSteer) > 0.02f || gpThrottle > 0.02f || gpBrake > 0.02f
                             || Mathf.Abs(gpLookX) > 0.02f || Mathf.Abs(gpLookY) > 0.02f
-                            || (m_padConnected && (m_buttons & (PAD_A | PAD_B | PAD_X | PAD_Y | PAD_LB | PAD_RB)) != 0);
+                            || (m_padConnected && (m_buttons & (PAD_A | PAD_B | PAD_X | PAD_Y | PAD_LB | PAD_RB
+                                                                 | PAD_DPAD_LEFT | PAD_DPAD_RIGHT)) != 0);
             if (gpActive) m_usingGamepad = true;
             else if (Input.anyKeyDown || Mathf.Abs(Input.GetAxisRaw("Mouse X")) > 0.01f || Mathf.Abs(Input.GetAxisRaw("Mouse Y")) > 0.01f)
                 m_usingGamepad = false;

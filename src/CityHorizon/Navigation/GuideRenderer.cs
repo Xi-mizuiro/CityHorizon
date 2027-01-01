@@ -22,19 +22,19 @@ namespace CityHorizon
         private const float Lift = 0.07f;              // metres above the rendered road surface
         private const float RibbonHalfWidth = 0.52f;   // 1.04 m wide soft band with a crisper core
         private const float ChevronSpacing = 6.6f;     // metres between classic flowing chevrons
-        private const float ChevronFlowSpeed = 4.6f;   // metres / second
+        private const float ChevronFlowSpeed = 8.0f;   // relative metres / second ahead of the car (car speed is added)
         private const float ChevronHalfWidth = 0.86f;
         private const float ChevronHalfLength = 0.88f;
         // Flowing light shuttles: long, slim, airy; always fully inside the ribbon so they read as
         // flowing light instead of a fishbone row of arrows.
-        private const float CometSpacing = 20f;        // metres between shuttle heads
-        private const float CometFlowSpeed = 6.2f;     // metres / second
-        private const float CometTailLen = 5.4f;       // tail length at low speed
-        private const float CometTailLenFast = 7.0f;   // elongated tail at high speed
-        private const float CometFrontLen = 0.65f;     // soft nose ahead of the head
-        private const float CometHalfWidth = 0.46f;    // inside RibbonHalfWidth (0.52 m)
-        private const float CometPeakAlphaSlow = 0.72f;
-        private const float CometPeakAlphaFast = 0.86f;
+        private const float CometSpacing = 22f;        // metres between shuttle heads
+        private const float CometFlowSpeed = 9.0f;     // relative metres / second ahead of the car (car speed is added)
+        private const float CometTailLen = 13.0f;      // tail length at low speed
+        private const float CometTailLenFast = 18.0f;  // elongated tail at high speed
+        private const float CometFrontLen = 1.05f;     // soft nose ahead of the head
+        private const float CometHalfWidth = 0.42f;    // inside RibbonHalfWidth (0.52 m)
+        private const float CometPeakAlphaSlow = 0.62f;
+        private const float CometPeakAlphaFast = 0.78f;
         private const float StartOffset = 2.6f;        // ribbon starts this far ahead of the car
         private const float FadeInLen = 4.5f;
         private const float FadeOutLen = 17f;
@@ -65,8 +65,8 @@ namespace CityHorizon
         private const float PeakAlpha = 0.92f;
 
         // Light-shuttle cross-section: a bright slim core with a soft feather inside the ribbon.
-        private static readonly float[] CometAcross = { -1.0f, -0.55f, 0.0f, 0.55f, 1.0f };
-        private static readonly float[] CometAcrossProfile = { 0.0f, 0.30f, 1.0f, 0.30f, 0.0f };
+        private static readonly float[] CometAcross = { -1.0f, -0.72f, -0.38f, 0.0f, 0.38f, 0.72f, 1.0f };
+        private static readonly float[] CometAcrossProfile = { 0.0f, 0.10f, 0.42f, 1.0f, 0.42f, 0.10f, 0.0f };
 
         private bool m_initTried;
         private bool m_ready;
@@ -117,7 +117,10 @@ namespace CityHorizon
 
                 bool useComets = s.GuidelineComets;
                 float flowSpacing = useComets ? CometSpacing : ChevronSpacing;
-                float flowSpeed = useComets ? CometFlowSpeed : ChevronFlowSpeed;
+                // Both flow styles ride at a steady relative pace ahead of the car at every
+                // speed; a fixed world speed looks slow in town and nearly frozen at highway pace.
+                float speedMs = Mathf.Abs(speedKmh) / 3.6f;
+                float flowSpeed = (useComets ? CometFlowSpeed : ChevronFlowSpeed) + speedMs;
                 m_flow = Mathf.Repeat(m_flow + dt * flowSpeed, flowSpacing);
 
                 float length = route.Length;
@@ -504,36 +507,41 @@ namespace CityHorizon
                     float s = Mathf.Lerp(s0, s1, j / (float)segs);
                     float t = s - sHead;
                     float longA;
+                    float heat;
                     if (t >= 0f)
                     {
                         // Soft nose ahead of the bright head.
                         longA = 1f - Smooth01(t / CometFrontLen);
+                        heat = 1f;
                     }
                     else
                     {
-                        // Long, airy tail trailing behind the head.
+                        // Long, airy tail trailing behind the head: stays visible along most of
+                        // its length instead of collapsing into a bright dot at the nose.
                         float u = Mathf.Clamp01(-t / tailLen);
                         float fade = 1f - u;
-                        longA = fade * fade * Mathf.Sqrt(fade);
+                        longA = fade * Mathf.Sqrt(fade);
+                        heat = Mathf.Clamp01(1f - u / 0.55f); // white-hot near the head, route-tinted behind
                     }
                     longA = Mathf.Clamp01(longA);
                     float edge = EdgeFade(s, m_curveLen, FadeInLen + 0.8f, FadeOutLen - 1.2f);
 
                     // Taper the shuttle to a slender tip toward the tail end.
-                    float widthK = 0.16f + 0.84f * Mathf.Sqrt(longA);
+                    float widthK = 0.10f + 0.90f * Mathf.Pow(Mathf.Max(0f, longA), 0.62f);
                     float halfW = CometHalfWidth * widthK;
                     Vector3 p, fwd;
                     if (!SampleAt(s, out p, out fwd)) break;
                     Vector3 right = RightOf(fwd);
                     Color baseCol = Color.Lerp(RouteBlue, TurnAmber, TurnFactor(startD + s, m_turn));
-                    Color hotCol = Color.Lerp(baseCol, Color.white, 0.86f);
+                    Color hotCol = Color.Lerp(baseCol, Color.white, 0.84f);
                     Vector3 ctr = p + Vector3.up * (Lift + 0.012f);
                     float a = longA * edge * peakAlpha;
 
                     for (int jj = 0; jj < across; jj++)
                     {
                         float prof = CometAcrossProfile[jj];
-                        Color c = Color.Lerp(baseCol, hotCol, prof);
+                        float glow = prof * Mathf.Lerp(0.32f, 1f, heat);
+                        Color c = Color.Lerp(baseCol, hotCol, glow);
                         c.a = a * prof;
                         m_rv.Add(ctr + right * (CometAcross[jj] * halfW));
                         m_rc.Add(c);

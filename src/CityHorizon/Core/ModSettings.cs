@@ -48,6 +48,9 @@ namespace CityHorizon
         public bool MenuPauseSimulation = false;
         public bool MenuAutoBrake = true;
         public bool MenuBrakeHandbrake = false;
+        // Freeze only your own vehicle while the game window is unfocused; the city keeps running.
+        // On by default.
+        public bool PauseVehicleOnFocusLoss = true;
         // Master switch for the stock vehicle light channels. Off keeps the stock paint
         // material/shader and only zeroes _LightState / emergency blink so every lamp is off.
         public bool VehicleStockLights = true;
@@ -490,6 +493,7 @@ namespace CityHorizon
             MenuPauseSimulation = d.MenuPauseSimulation;
             MenuAutoBrake = d.MenuAutoBrake;
             MenuBrakeHandbrake = d.MenuBrakeHandbrake;
+            PauseVehicleOnFocusLoss = d.PauseVehicleOnFocusLoss;
             VehicleStockLights = d.VehicleStockLights;
             PauseLightsActive = d.PauseLightsActive;
             Keys = GameKeys.Defaults();

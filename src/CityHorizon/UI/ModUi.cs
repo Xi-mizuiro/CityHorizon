@@ -21,6 +21,9 @@ namespace CityHorizon
         public float RedlineRpm;
         public string GearText = "D1";
         public string ViewName = "";
+        public int AssistMode;          // 0 off, 1 cruise, 2 speed limit
+        public float AssistTargetKmh;
+        public float AssistChangedAt = -10f;
 
         // Spawn placement mode
         public bool Placing;
@@ -332,6 +335,11 @@ namespace CityHorizon
         private float m_speedDigitAdv = -1f;
         private float m_gearDigitAdv = -1f;
         private float m_gearPrefixW = -1f;
+        private SmoothVal m_assistFade;
+        private int m_hudAssistModeCache = -1;
+        private int m_hudAssistTargetCache = -1;
+        private string m_hudAssistTextCache = "";
+        private float m_hudAssistPillW = 140f;
         // Per-frame HUD cache: key hints and text measurements only change when bindings,
         // language or the active text change, not on every OnGUI/Layout pass.
         private long m_hudHintsKey = -1;
@@ -360,7 +368,7 @@ namespace CityHorizon
         // Box / panel styles
         private GUIStyle m_boxWindow, m_boxShadow, m_boxHudShadow, m_boxDeep, m_boxHud;
         private GUIStyle m_boxRowHover, m_boxRowSel, m_boxTrack, m_boxChip, m_boxPaintCard;
-        private GUIStyle m_boxToggle, m_boxToggleOn;
+        private GUIStyle m_boxToggle, m_boxToggleOn, m_boxAssistCruise, m_boxAssistLimit;
 
         // Controls
         private GUIStyle m_btn, m_btnSmall, m_btnAccent, m_btnAccentSmall, m_btnClose, m_btnDanger;
@@ -377,7 +385,7 @@ namespace CityHorizon
         private GUIStyle m_lbl, m_lblDim, m_lblSmall, m_lblTiny, m_center, m_centerTiny;
         private GUIStyle m_rowName, m_rowNameSel, m_rowSub, m_valueText, m_valueUnit;
         private GUIStyle m_hint, m_hintWrap, m_noteWrap, m_noteSmall;
-        private GUIStyle m_speed, m_speedDigit, m_unit, m_gearLabel, m_gear, m_gearDigit, m_gearPrefix, m_rpmText, m_statusTxt, m_toastStyle;
+        private GUIStyle m_speed, m_speedDigit, m_unit, m_gearLabel, m_gear, m_gearDigit, m_gearPrefix, m_rpmText, m_statusTxt, m_toastStyle, m_assistText;
         private GUIStyle m_searchPlaceholder, m_placeTitle, m_placeStatus, m_placeYaw, m_stripHint, m_sliderField;
         private float m_contentW = 860f;
 
@@ -728,6 +736,10 @@ namespace CityHorizon
             m_boxRowHover = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.055f), new Color(1f, 1f, 1f, 0.055f), clear, 0, 4), 6);
             m_boxRowSel = BoxStyle(RoundTex(new Color(accent.r, accent.g, accent.b, 0.16f), new Color(accent.r, accent.g, accent.b, 0.16f), clear, 0, 4), 6);
             m_boxChip = BoxStyle(RoundTex(new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.095f), 1, 4), 6);
+            Color pillTop = new Color(30f / 255f, 40f / 255f, 44f / 255f, 0.90f);
+            Color pillBottom = new Color(25f / 255f, 34f / 255f, 38f / 255f, 0.90f);
+            m_boxAssistCruise = BoxStyle(RoundTex(pillTop, pillBottom, new Color(accent.r, accent.g, accent.b, 0.58f), 1, 11), 12);
+            m_boxAssistLimit = BoxStyle(RoundTex(pillTop, pillBottom, new Color(amber.r, amber.g, amber.b, 0.62f), 1, 11), 12);
             // Inset card behind the inline factory-paint swatches: slightly deeper than the row hover fill.
             m_boxPaintCard = BoxStyle(RoundTex(new Color(26f / 255f, 35f / 255f, 39f / 255f, 0.62f),
                 new Color(21f / 255f, 29f / 255f, 33f / 255f, 0.62f), new Color(1f, 1f, 1f, 0.085f), 1, 4), 8);
@@ -892,6 +904,9 @@ namespace CityHorizon
             m_rpmText = NumLabel(10, new Color(0.58f, 0.65f, 0.70f, 1f));
             m_rpmText.alignment = TextAnchor.MiddleRight;
             m_statusTxt = BaseLabel(11, new Color(0.73f, 0.80f, 0.84f, 1f));
+            m_assistText = BaseLabel(12, Color.white);
+            m_assistText.fontStyle = FontStyle.Bold;
+            m_assistText.alignment = TextAnchor.MiddleLeft;
             m_toastStyle = BaseLabel(13, textMain);
 
             m_searchPlaceholder = BaseLabel(12, new Color(0.48f, 0.55f, 0.60f, 1f));
@@ -2269,9 +2284,47 @@ namespace CityHorizon
             GUI.Box(new Rect(px, py, pw, ph), GUIContent.none, m_boxWindow);
             GUI.color = Color.white;
 
+            // Speed assist status pill, tucked above the speed card's right edge.
+            float now = Time.unscaledTime;
+            if (h.AssistMode != 0)
+            {
+                float assistFade = StepSmooth(ref m_assistFade, 1f, AnimHoverTau);
+                int assistTarget = Mathf.RoundToInt(h.AssistTargetKmh);
+                if (h.AssistMode != m_hudAssistModeCache || assistTarget != m_hudAssistTargetCache)
+                {
+                    m_hudAssistModeCache = h.AssistMode;
+                    m_hudAssistTargetCache = assistTarget;
+                    m_hudAssistTextCache = h.AssistMode == 1
+                        ? string.Format(I18n.T("巡航 {0:0} km/h", "CRUISE {0:0} km/h"), h.AssistTargetKmh)
+                        : string.Format(I18n.T("限速 {0:0} km/h", "LIMIT {0:0} km/h"), h.AssistTargetKmh);
+                    m_hudAssistPillW = Mathf.Max(132f,
+                        m_assistText.CalcSize(new GUIContent(m_hudAssistTextCache)).x + 38f);
+                }
+                float pulse = Mathf.Clamp01(1f - (now - h.AssistChangedAt) / 0.26f);
+                pulse *= pulse;
+                float pillW = m_hudAssistPillW, pillH = 24f;
+                float pillX = px + pw - pillW;
+                float pillY = py - 30f - 3.5f * pulse;
+                Color pc = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, assistFade);
+                GUI.Box(new Rect(pillX, pillY, pillW, pillH), GUIContent.none,
+                    h.AssistMode == 1 ? m_boxAssistCruise : m_boxAssistLimit);
+                Color tint = h.AssistMode == 1
+                    ? new Color(0.50f, 0.83f, 0.97f, 1f)
+                    : new Color(0.95f, 0.72f, 0.38f, 1f);
+                GUI.color = new Color(tint.r, tint.g, tint.b, assistFade);
+                GUI.DrawTexture(new Rect(pillX + 12f, pillY + 9f, 6f, 6f), m_texDot, ScaleMode.StretchToFill, true);
+                GUI.Label(new Rect(pillX + 24f, pillY, pillW - 33f, pillH), m_hudAssistTextCache, m_assistText);
+                GUI.color = pc;
+            }
+            else
+            {
+                m_assistFade.V = 0f;
+                m_assistFade.Frame = -1;
+            }
+
             float speedVal = Mathf.Abs(h.SpeedKmh);
             int speedTarget = Mathf.RoundToInt(speedVal);
-            float now = Time.unscaledTime;
             StepHudRoll(ref m_speedVisual, ref m_speedLastTime, now, speedTarget, s.SpeedNumberAnim);
             DrawSpeedNumber(new Rect(px + 18f, py + 6f, 150f, 66f), m_speedVisual);
             GUI.Label(new Rect(px + 136f, py + 43f, 58f, 18f), "km/h", m_unit);
@@ -2384,28 +2437,32 @@ namespace CityHorizon
             h = h * 31L + (int)GameKeys.Get(s, GameAction.CycleCamera);
             h = h * 31L + (int)GameKeys.Get(s, GameAction.ExitVehicle);
             h = h * 31L + (int)GameKeys.Get(s, GameAction.Map);
+            h = h * 31L + (int)GameKeys.Get(s, GameAction.ToggleCruise);
+            h = h * 31L + (int)GameKeys.Get(s, GameAction.ToggleSpeedLimit);
             return h;
         }
 
         private static string BuildHudHints(ModSettings s, bool gamepad)
         {
             if (gamepad)
-                return I18n.T("左摇杆 转向 · RT 油门 · LT 刹车 · A 手刹 · B 视角 · Y 下车",
-                              "LS Steer · RT Throttle · LT Brake · A Handbrake · B View · Y Exit");
+                return I18n.T("左摇杆 转向 · RT 油门 · LT 刹车 · A 手刹 · B 视角 · LB 定速巡航 · RB 速度上限 · Y 下车",
+                              "LS Steer · RT Throttle · LT Brake · A Handbrake · B View · LB Cruise · RB Speed limit · Y Exit");
             string kDrive = string.Format("{0}/{1}/{2}/{3}",
                 GameKeys.Display(GameKeys.Get(s, GameAction.Throttle)),
                 GameKeys.Display(GameKeys.Get(s, GameAction.SteerLeft)),
                 GameKeys.Display(GameKeys.Get(s, GameAction.Brake)),
                 GameKeys.Display(GameKeys.Get(s, GameAction.SteerRight)));
-            return string.Format(I18n.T("{0} 驾驶 · {1} 手刹 · 右键环视 · {2} 视角 · {5} 退出 · {6} 地图",
-                                        "{0} Drive · {1} Handbrake · RMB Look · {2} View · {5} Exit · {6} Map"),
+            return string.Format(I18n.T("{0} 驾驶 · {1} 手刹 · 右键环视 · {2} 视角 · {7} 定速巡航 · {8} 速度上限 · {5} 退出 · {6} 地图",
+                                        "{0} Drive · {1} Handbrake · RMB Look · {2} View · {7} Cruise · {8} Speed limit · {5} Exit · {6} Map"),
                 kDrive,
                 GameKeys.Display(GameKeys.Get(s, GameAction.Handbrake)),
                 GameKeys.Display(GameKeys.Get(s, GameAction.CycleCamera)),
                 GameKeys.Display(GameKeys.Get(s, GameAction.ResetVehicle)),
                 GameKeys.Display(GameKeys.Get(s, GameAction.ToggleCollision)),
                 GameKeys.Display(GameKeys.Get(s, GameAction.ExitVehicle)),
-                GameKeys.Display(GameKeys.Get(s, GameAction.Map)));
+                GameKeys.Display(GameKeys.Get(s, GameAction.Map)),
+                GameKeys.Display(GameKeys.Get(s, GameAction.ToggleCruise)),
+                GameKeys.Display(GameKeys.Get(s, GameAction.ToggleSpeedLimit)));
         }
 
         /// <summary>
@@ -3343,14 +3400,14 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("油门响应时间", "Throttle response"), I18n.T("0 = 零延迟，越大越柔和", "0 = instant, higher = softer"), ref s.ThrottleResponse, 0f, 0.4f, "0.00", "s", ModSettings.Default.ThrottleResponse, s);
                     Slider(rowW, ref y, I18n.T("刹车响应时间", "Brake response"), I18n.T("0 = 零延迟，越大越柔和", "0 = instant, higher = softer"), ref s.BrakeResponse, 0f, 0.4f, "0.00", "s", ModSettings.Default.BrakeResponse, s);
                     y += 10f;
-                    y = Section(y, I18n.T("打开菜单时", "When a panel is open"));
+                    y = Section(y, I18n.T("暂停与后台", "Pause & Background"));
                     y += ToggleRow(rowW, y, I18n.T("打开地图 / 车库 / 设置面板时暂停自己的车辆", "Pause your own vehicle while the map / garage / settings panel is open"),
                         I18n.T("默认开启", "On by default"),
                         ref s.MenuPauseVehicle, ModSettings.Default.MenuPauseVehicle, s);
                     if (s.MenuPauseVehicle)
                     {
-                        y += ToggleRow(rowW, y, I18n.T("同时暂停游戏", "Also pause the game simulation"),
-                            I18n.T("城市模拟 · 默认关闭", "City simulation · off by default"),
+                        y += ToggleRow(rowW, y, I18n.T("打开面板时暂停城市模拟", "Pause the city simulation while a panel is open"),
+                            I18n.T("默认关闭 · 时间、车流与市民全部冻结", "Off by default · freezes time, traffic & citizens"),
                             ref s.MenuPauseSimulation, ModSettings.Default.MenuPauseSimulation, s);
                     }
                     else
@@ -3362,6 +3419,9 @@ namespace CityHorizon
                             I18n.T("默认关闭 · 只用普通刹车更稳、不甩尾", "Off by default · service brake only is stable and won't slide"),
                             ref s.MenuBrakeHandbrake, ModSettings.Default.MenuBrakeHandbrake, s);
                     }
+                    y += ToggleRow(rowW, y, I18n.T("窗口失去焦点时暂停自己的车辆", "Pause your own vehicle while the window is unfocused"),
+                        I18n.T("默认开启 · 城市模拟继续运行 · 切回游戏后恢复", "On by default · city keeps running · resumes when you return"),
+                        ref s.PauseVehicleOnFocusLoss, ModSettings.Default.PauseVehicleOnFocusLoss, s);
                     y += 10f;
                     y = Section(y, I18n.T("车辆灯光", "Vehicle Lights"));
                     y += ToggleRow(rowW, y, I18n.T("启用原版车辆灯光", "Enable stock vehicle lights"), ref s.VehicleStockLights, ModSettings.Default.VehicleStockLights, s);
@@ -3655,8 +3715,8 @@ namespace CityHorizon
                             ref s.GuidelineChevrons, ModSettings.Default.GuidelineChevrons, s, 20f);
                         if (s.GuidelineChevrons)
                         {
-                            y += ToggleRow(rowW, y, I18n.T("流向样式：流光光梭", "Flow style: flowing light shuttles"),
-                                I18n.T("关闭后改用箭头", "Off = classic chevrons"),
+                            y += ToggleRow(rowW, y, I18n.T("使用流光光梭", "Use flowing light shuttles"),
+                                I18n.T("默认开启 · 关闭后改用经典箭头", "On by default · off uses classic chevrons"),
                                 ref s.GuidelineComets, ModSettings.Default.GuidelineComets, s, 40f);
                         }
                         y += ToggleRow(rowW, y, I18n.T("终点脉冲光环", "Pulsing destination halo"),
