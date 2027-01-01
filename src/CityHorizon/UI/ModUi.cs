@@ -3343,10 +3343,20 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("刹车响应时间", "Brake response"), I18n.T("0 = 零延迟，越大越柔和", "0 = instant, higher = softer"), ref s.BrakeResponse, 0f, 0.4f, "0.00", "s", ModSettings.Default.BrakeResponse, s);
                     y += 10f;
                     y = Section(y, I18n.T("打开菜单时", "When a panel is open"));
-                    ToggleRow(rowW, y, I18n.T("打开地图 / 车库 / 设置面板时自动制动（默认开）", "Brake automatically while the map / garage / settings panel is open (on by default)"), ref s.MenuAutoBrake, ModSettings.Default.MenuAutoBrake, s);
+                    ToggleRow(rowW, y, I18n.T("打开地图 / 车库 / 设置面板时暂停自己的车辆（默认开）", "Pause your own vehicle while the map / garage / settings panel is open (on by default)"), ref s.MenuPauseVehicle, ModSettings.Default.MenuPauseVehicle, s);
                     y += 34f;
-                    ToggleRow(rowW, y, I18n.T("面板制动时同时拉手刹（默认关，只用普通刹车更稳、不甩尾）", "Also use the handbrake while panel-braking (off by default; service brake only is stable and won't slide)"), ref s.MenuBrakeHandbrake, ModSettings.Default.MenuBrakeHandbrake, s);
-                    y += 34f;
+                    if (s.MenuPauseVehicle)
+                    {
+                        ToggleRow(rowW, y, I18n.T("同时暂停游戏（城市模拟，默认关）", "Also pause the game simulation (off by default)"), ref s.MenuPauseSimulation, ModSettings.Default.MenuPauseSimulation, s);
+                        y += 34f;
+                    }
+                    else
+                    {
+                        ToggleRow(rowW, y, I18n.T("打开地图 / 车库 / 设置面板时自动制动（默认开）", "Brake automatically while the map / garage / settings panel is open (on by default)"), ref s.MenuAutoBrake, ModSettings.Default.MenuAutoBrake, s);
+                        y += 34f;
+                        ToggleRow(rowW, y, I18n.T("面板制动时同时拉手刹（默认关，只用普通刹车更稳、不甩尾）", "Also use the handbrake while panel-braking (off by default; service brake only is stable and won't slide)"), ref s.MenuBrakeHandbrake, ModSettings.Default.MenuBrakeHandbrake, s);
+                        y += 34f;
+                    }
                     y += 10f;
                     y = Section(y, I18n.T("车辆灯光", "Vehicle Lights"));
                     ToggleRow(rowW, y, I18n.T("启用原版车辆灯光", "Enable stock vehicle lights"), ref s.VehicleStockLights, ModSettings.Default.VehicleStockLights, s);

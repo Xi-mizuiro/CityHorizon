@@ -41,8 +41,11 @@ namespace CityHorizon
         // Brake lamps follow the driver's service brake pedal only by default; this optional
         // switch also lights them while the handbrake / panel auto-hold is applied. Off by default.
         public bool HandbrakeBrakeLight = false;
-        // While driving with the map / garage / settings panel open: whether the vehicle
-        // brakes automatically and whether that hold also pulls the handbrake.
+        // While driving with the map / garage / settings panel open: whether your own vehicle
+        // freezes in place, whether the city simulation also pauses, and (when the vehicle is
+        // not frozen) whether the panel hold brakes automatically / also pulls the handbrake.
+        public bool MenuPauseVehicle = true;
+        public bool MenuPauseSimulation = false;
         public bool MenuAutoBrake = true;
         public bool MenuBrakeHandbrake = false;
         // Master switch for the stock vehicle light channels. Off keeps the stock paint
@@ -482,6 +485,8 @@ namespace CityHorizon
             SpeedScale = d.SpeedScale;
             MatchVanillaTrafficSpeed = d.MatchVanillaTrafficSpeed;
             HandbrakeBrakeLight = d.HandbrakeBrakeLight;
+            MenuPauseVehicle = d.MenuPauseVehicle;
+            MenuPauseSimulation = d.MenuPauseSimulation;
             MenuAutoBrake = d.MenuAutoBrake;
             MenuBrakeHandbrake = d.MenuBrakeHandbrake;
             VehicleStockLights = d.VehicleStockLights;

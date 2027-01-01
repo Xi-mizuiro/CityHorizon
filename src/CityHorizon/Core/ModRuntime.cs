@@ -103,6 +103,9 @@ namespace CityHorizon
         private readonly DriveInput m_holdInput = new DriveInput { PanelHold = true };
         private bool m_uiHooked;
         private bool m_shieldHeld;
+        private bool m_panelPauseHeld;
+        private bool m_panelPausePrevPaused;
+        private int m_panelPausePrevSpeed = 1;
 
         private void Start()
         {
@@ -143,6 +146,37 @@ namespace CityHorizon
             m_holdInput.Handbrake = S.MenuAutoBrake && S.MenuBrakeHandbrake;
             m_holdInput.PanelHold = true;
             return m_holdInput;
+        }
+
+        private void SyncPanelSimulationPause(bool wantPause)
+        {
+            SimulationManager sim = null;
+            try { sim = Singleton<SimulationManager>.instance; } catch { }
+            if (sim == null)
+            {
+                // City is tearing down; never let ownership leak into the next city.
+                if (!wantPause) m_panelPauseHeld = false;
+                return;
+            }
+            if (wantPause)
+            {
+                if (!m_panelPauseHeld)
+                {
+                    m_panelPausePrevPaused = sim.SimulationPaused;
+                    m_panelPausePrevSpeed = sim.SelectedSimulationSpeed;
+                    m_panelPauseHeld = true;
+                }
+                // Keep the city paused even if a vanilla speed control was clicked while the
+                // panel was open; the original pause state and speed are restored on release.
+                if (!sim.SimulationPaused) sim.SimulationPaused = true;
+            }
+            else if (m_panelPauseHeld)
+            {
+                m_panelPauseHeld = false;
+                if (sim.SelectedSimulationSpeed != m_panelPausePrevSpeed)
+                    sim.SelectedSimulationSpeed = m_panelPausePrevSpeed;
+                sim.SimulationPaused = m_panelPausePrevPaused;
+            }
         }
 
         private void TickNav(float dt, bool hasVehicle, Vector3 pos, float yawDeg, float speedKmh, bool mapVisible, bool railVehicle = false)
@@ -219,6 +253,17 @@ namespace CityHorizon
             }
             finally
             {
+                // Panel pause is driven here so every early return in UpdateCore (Esc closing a
+                // panel, placement, not driving, cleanup) still restores the city's pause state.
+                try
+                {
+                    SyncPanelSimulationPause(ready && PanelOpen && S.MenuPauseVehicle && S.MenuPauseSimulation);
+                }
+                catch (Exception e)
+                {
+                    CHLog.ErrorOnce("SyncPanelSimulationPause", e);
+                }
+
                 // Entry button: UUI-registered when Unified UI is enabled, otherwise a native
                 // draggable button that stays visible whenever the player is not driving or
                 // placing a vehicle. Our panels only dim the background, so the button must not
@@ -501,7 +546,8 @@ namespace CityHorizon
                     return;
                 }
 
-                if (simDt > 0.0001f)
+                bool freezeOwnVehicle = panelNow && S.MenuPauseVehicle;
+                if (simDt > 0.0001f && !freezeOwnVehicle)
                 {
                     RailVehicle rail = m_vehicle as RailVehicle;
                     if (rail != null)
@@ -1070,6 +1116,7 @@ namespace CityHorizon
         private void ExitDrive(bool showToast, bool animated = true)
         {
             if (!m_driving) return;
+            try { SyncPanelSimulationPause(false); } catch { }
             m_driving = false;
             m_lastResetTapTime = -100f;
             try
@@ -1123,6 +1170,7 @@ namespace CityHorizon
         {
             try
             {
+                try { SyncPanelSimulationPause(false); } catch { }
                 if (m_placer.Active) m_placer.Dispose();
                 if (m_driving) ExitDrive(false, false);
                 try { m_camera.Exit(); } catch { }
@@ -1143,6 +1191,7 @@ namespace CityHorizon
         {
             try
             {
+                try { SyncPanelSimulationPause(false); } catch { }
                 VanillaKeyGuard.Restore();
                 ThirdPartyKeyGuard.Release();
                 try { m_placer.Dispose(); } catch { }
