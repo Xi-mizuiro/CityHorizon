@@ -15,14 +15,17 @@ namespace CityHorizon
     {
         /// <summary>
         /// Extra forward offset applied to the high-detail cockpit so that the geometry inside the
-        /// default 62 degree view stays clear of the driving camera's 0.5 m near clip plane.
+        /// default 62 degree view stays clear of the camera's near clip plane. Sized against the
+        /// old shared 0.5 m driving near plane; the cockpit now renders on its own overlay camera
+        /// (DriveCamera.CockpitOverlayNearClip = 0.04 m) so the value is kept for the framing.
         /// </summary>
         public const float ModelClearance = 0.14f;
 
         /// <summary>
         /// Smallest allowed distance between the camera eye and any cockpit vertex when the rig
-        /// is scaled down or the seat is slid forward. The driving camera runs with a 0.5 near
-        /// clip plane (see DriveCamera.DriveNearClip).
+        /// is scaled down or the seat is slid forward. Kept at the value sized for the old 0.5 m
+        /// shared near plane; the cockpit overlay camera now clips at 0.04 m
+        /// (DriveCamera.CockpitOverlayNearClip), so this is no longer a clip guard.
         /// </summary>
         public const float EyeClearance = 0.56f;
 

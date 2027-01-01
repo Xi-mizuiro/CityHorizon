@@ -306,7 +306,9 @@ namespace CityHorizon
                 if (s.CameraDefaultsVersion < 5)
                 {
                     // Exit camera stock default switched from "Restore original" (0) to
-                    // "Stay · Map camera" (1). Migrate only the untouched old stock value.
+                    // "Stay · Map camera" (1). A saved 0 is indistinguishable from an untouched
+                    // stock value, so players who deliberately picked "Restore original" before
+                    // 0.17.11 are moved to 1 once as well (called out in the release notes).
                     if (s.ExitViewMode == 0) s.ExitViewMode = 1;
                     s.CameraDefaultsVersion = 5;
                     migrated = true;
