@@ -329,6 +329,73 @@ namespace CityHorizon
             m_bandPool = null;
         }
 
+        /// <summary>
+        /// Releases every Unity object and large CPU buffer owned by the UI. Called when the
+        /// runtime component is destroyed (mod disabled or unloaded): textures, icons and
+        /// dynamic fonts created with HideAndDontSave otherwise survive scene unloads and
+        /// accumulate across disable / re-enable cycles. Safe to call more than once.
+        /// </summary>
+        public void Dispose()
+        {
+            ShutdownMapWorkers();
+
+            for (int i = 0; i < m_ownedTex.Count; i++)
+            {
+                Texture2D t = m_ownedTex[i];
+                if (t != null) UnityEngine.Object.Destroy(t);
+            }
+            m_ownedTex.Clear();
+
+            ReleaseTex(ref m_hoverReticle);
+            ReleaseTex(ref m_miniTex);
+            ReleaseTex(ref m_routeTex);
+            ReleaseTex(ref m_detailTex);
+            ReleaseTex(ref m_bldTex);
+
+            // Dynamic fonts are native objects created at init time as well.
+            if (m_fontNum != null && !ReferenceEquals(m_fontNum, m_font))
+                UnityEngine.Object.Destroy(m_fontNum);
+            if (m_font != null) UnityEngine.Object.Destroy(m_font);
+            m_font = null;
+            m_fontNum = null;
+
+            // Drop the large CPU-side layer buffers along with the textures that used them.
+            m_miniPx = null;
+            m_miniRoutePts = null;
+            m_miniTexRoute = null;
+            m_routeRaw = null;
+            m_routeDist = null;
+            m_routeScreenPts = null;
+            m_routeTouchedCount = 0;
+            m_detailRaw = null;
+            m_detailR = null; m_detailG = null; m_detailB = null; m_detailA = null;
+            m_drStrokes.Clear();
+            m_bFootCount = 0;
+            m_bDrawCount = 0;
+            m_bldRaw = null;
+            m_bldShownRaw = null;
+            m_bldAlignedRaw = null;
+            m_bldBlendRaw = null;
+            m_rsSrc = null; m_rsDst = null;
+
+            // Invalidate every cached view and allow a later Draw to rebuild from scratch if this
+            // instance is ever reused (OnDestroy is terminal today, but the reset costs nothing).
+            m_miniTexMapVer = -1; m_miniTexNavVer = -1; m_miniTexFrame = -1;
+            m_routeValid = false; m_routeW = m_routeH = 0; m_routeRef = null; m_routeMapVer = -1;
+            m_detailValid = false; m_detailW = m_detailH = 0; m_detailMapVer = -1;
+            m_bldValid = false; m_bldW = m_bldH = 0; m_bldSnapVer = -1; m_bldMapVer = -1;
+            m_bldFadeActive = false; m_bldSwapProgress = 1f;
+            m_hoverScale = -1f;
+            m_turnIcon = null; m_turnCalcIcon = null; m_turnCacheValid = false; m_turnCalcFrame = -1;
+            m_init = false;
+        }
+
+        private static void ReleaseTex(ref Texture2D t)
+        {
+            if (t != null) UnityEngine.Object.Destroy(t);
+            t = null;
+        }
+
         // Destination-pick reticle, baked into one texture so every ring is exactly concentric
         private Texture2D m_hoverReticle;
         private float m_hoverScale = -1f;
@@ -350,7 +417,7 @@ namespace CityHorizon
         private GUIStyle m_scaleTxt;
 
         /// <summary>Loads one pre-rasterised white-alpha navigation icon embedded in the assembly.</summary>
-        private static Texture2D LoadNavIcon(string name)
+        private Texture2D LoadNavIcon(string name)
         {
             try
             {
@@ -380,7 +447,7 @@ namespace CityHorizon
                     }
                     tex.wrapMode = TextureWrapMode.Clamp;
                     tex.filterMode = FilterMode.Bilinear;
-                    return tex;
+                    return Own(tex);
                 }
             }
             catch (Exception e)
@@ -425,7 +492,7 @@ namespace CityHorizon
             // Opaque dark-slate mount around the city-map viewport, matching its 4px rounded mask.
             Color mapBezel = new Color(30f / 255f, 39f / 255f, 43f / 255f, 1f); // #1E272B
             m_boxMapFrame = BoxStyle(RoundTex(mapBezel, mapBezel, new Color(1f, 1f, 1f, 0.12f), 1, 6), 8);
-            m_mapCanvasCornerStyle = BoxStyle(MakeCornerMaskTex(4f, mapBezel), 8);
+            m_mapCanvasCornerStyle = BoxStyle(Own(MakeCornerMaskTex(4f, mapBezel)), 8);
             // Floating map control: same HUD plate/border/corner family as the rest of the map UI.
             Color fsBg = new Color(42f / 255f, 52f / 255f, 56f / 255f, 0.83f);          // #2A3438
             // Hover/pressed fills are fully opaque: with the layered transition below the
@@ -436,7 +503,7 @@ namespace CityHorizon
             m_boxMapFs = BoxStyle(RoundTex(fsBg, fsBg, new Color(1f, 1f, 1f, 0.13f), 1, 4), 8);
             m_boxMapFsHover = BoxStyle(RoundTex(fsBgHover, fsBgHover, new Color(1f, 1f, 1f, 0.26f), 1, 4), 8);
             m_boxMapFsPressed = BoxStyle(RoundTex(fsBgPressed, fsBgPressed, new Color(1f, 1f, 1f, 0.22f), 1, 4), 8);
-            m_mapCornerStyle = BoxStyle(MakeCornerMaskTex(4f, new Color(42f / 255f, 52f / 255f, 56f / 255f, 0.83f)), 8);
+            m_mapCornerStyle = BoxStyle(Own(MakeCornerMaskTex(4f, new Color(42f / 255f, 52f / 255f, 56f / 255f, 0.83f))), 8);
             Color amberFill = new Color(0.898f, 0.647f, 0.294f, 0.14f);
             Color amberBorder = new Color(0.898f, 0.647f, 0.294f, 0.28f);
             m_boxTurnBadge = BoxStyle(RoundTex(amberFill, amberFill, amberBorder, 1, 10), 10);

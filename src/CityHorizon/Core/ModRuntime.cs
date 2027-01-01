@@ -1263,7 +1263,7 @@ namespace CityHorizon
                 ClearFade();
                 try { m_launcher.Shutdown(); } catch { }
                 m_ui.CloseAll();
-                m_ui.ShutdownMapWorkers();
+                try { m_ui.Dispose(); } catch { }
                 try { m_guide.Dispose(); } catch { }
                 try { m_tireFx.Dispose(); } catch { }
                 m_nav.ResetCity();

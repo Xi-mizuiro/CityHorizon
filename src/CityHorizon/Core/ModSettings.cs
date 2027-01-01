@@ -12,6 +12,8 @@ namespace CityHorizon
         // XmlSerializer construction walks metadata and is surprisingly costly; reuse one instance
         // for every save (settings sliders and every exit from driving used to allocate a new one).
         private static XmlSerializer s_saveSerializer;
+        private const string SaveTempSuffix = ".tmp";
+        private const string SaveBackupSuffix = ".bak";
         // ---- General / collision ----
         public bool CollisionEnabled = true;      // master switch (X in game)
         public bool CollideBuildings = true;      // default ON
@@ -202,28 +204,37 @@ namespace CityHorizon
             }
         }
 
-        private static ModSettings LoadOrDefault()
+        private static ModSettings TryLoadFile(string path)
         {
-            ModSettings s = null;
-            bool loaded = false;
             try
             {
-                string path = SettingsPath;
-                if (File.Exists(path))
+                if (!File.Exists(path)) return null;
+                using (FileStream fs = File.OpenRead(path))
                 {
-                    using (FileStream fs = File.OpenRead(path))
-                    {
-                        XmlSerializer ser = new XmlSerializer(typeof(ModSettings));
-                        s = (ModSettings)ser.Deserialize(fs);
-                    }
-                    loaded = true;
+                    XmlSerializer ser = new XmlSerializer(typeof(ModSettings));
+                    return (ModSettings)ser.Deserialize(fs);
                 }
             }
             catch (Exception e)
             {
-                CHLog.Warn("Could not load settings, using defaults: " + e.Message);
-                s = null;
-                loaded = false;
+                CHLog.Warn("Could not load settings from " + path + ": " + e.Message);
+                return null;
+            }
+        }
+
+        private static ModSettings LoadOrDefault()
+        {
+            string path = SettingsPath;
+            ModSettings s = TryLoadFile(path);
+            bool loaded = s != null;
+            bool recovered = false;
+            if (!loaded)
+            {
+                // Fall back to the copy kept by the atomic save when the main file is missing
+                // (an interrupted swap) or unreadable (corruption / external edit).
+                s = TryLoadFile(path + SaveBackupSuffix);
+                if (s != null) { loaded = true; recovered = true; }
+                else CHLog.Warn("Could not load settings, using defaults.");
             }
 
             if (s == null)
@@ -293,7 +304,9 @@ namespace CityHorizon
                     migrated = true;
                     CHLog.Info("Migrated heavy-vehicle lateral stability cap stock value (75% -> 80%).");
                 }
-                if (migrated) s.Dirty = true;
+                // A settings file recovered from the backup copy is written back to the main
+                // path on the next save opportunity.
+                if (migrated || recovered) s.Dirty = true;
             }
             s.Sanitize();
             if (!loaded)
@@ -446,23 +459,55 @@ namespace CityHorizon
 
         public void Save()
         {
+            string path = SettingsPath;
+            string tmp = path + SaveTempSuffix;
+            string bak = path + SaveBackupSuffix;
             try
             {
-                string path = SettingsPath;
                 string dir = Path.GetDirectoryName(path);
                 if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                     Directory.CreateDirectory(dir);
 
-                using (FileStream fs = File.Create(path))
+                if (s_saveSerializer == null)
+                    s_saveSerializer = new XmlSerializer(typeof(ModSettings));
+
+                // Write the complete file to a sibling temp file first, then swap it into place,
+                // so a crash or forced exit mid-write can never leave a truncated settings file.
+                using (FileStream fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
                 {
-                    if (s_saveSerializer == null)
-                        s_saveSerializer = new XmlSerializer(typeof(ModSettings));
                     s_saveSerializer.Serialize(fs, this);
+                }
+
+                if (File.Exists(path))
+                {
+                    try
+                    {
+                        File.Replace(tmp, path, bak);
+                    }
+                    catch (Exception)
+                    {
+                        // No atomic replace on this volume: keep the old file as .bak while the
+                        // new one takes its place (LoadOrDefault falls back to .bak if interrupted).
+                        if (File.Exists(bak)) File.Delete(bak);
+                        File.Move(path, bak);
+                        File.Move(tmp, path);
+                    }
+                }
+                else
+                {
+                    File.Move(tmp, path);
                 }
                 Dirty = false;
             }
             catch (Exception e)
             {
+                try
+                {
+                    // Never delete the new copy if the old one already moved out of the way.
+                    if (!File.Exists(path) && File.Exists(tmp)) File.Move(tmp, path);
+                    else if (File.Exists(tmp)) File.Delete(tmp);
+                }
+                catch { }
                 CHLog.Warn("Could not save settings: " + e.Message);
             }
         }

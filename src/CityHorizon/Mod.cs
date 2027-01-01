@@ -7,7 +7,33 @@ namespace CityHorizon
     public class CityHorizonMod : IUserMod
     {
         public const string ModName = "City Horizon";
-        public const string Version = "0.17.6";
+
+        // Single source of truth is <Version> in CityHorizon.csproj: the SDK stamps it into the
+        // assembly version (x.y.z -> x.y.z.0), so the displayed version always matches the build.
+        private static string s_version;
+
+        public static string Version
+        {
+            get
+            {
+                if (s_version == null)
+                {
+                    string v = null;
+                    try
+                    {
+                        System.Version av = typeof(CityHorizonMod).Assembly.GetName().Version;
+                        if (av != null)
+                        {
+                            v = av.Major + "." + av.Minor + "." + av.Build;
+                            if (av.Revision > 0) v += "." + av.Revision;
+                        }
+                    }
+                    catch { }
+                    s_version = string.IsNullOrEmpty(v) ? "0.0.0" : v;
+                }
+                return s_version;
+            }
+        }
 
         public string Name
         {

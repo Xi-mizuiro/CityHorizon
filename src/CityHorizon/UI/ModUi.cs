@@ -358,6 +358,17 @@ namespace CityHorizon
         private float m_scale = 1f;
         private float m_vw, m_vh;
 
+        // Every texture created by the factories below is recorded here so Dispose() can free
+        // them all: they use HideAndDontSave and would otherwise outlive the mod component and
+        // accumulate across disable / re-enable cycles and city unloads.
+        private readonly List<Texture2D> m_ownedTex = new List<Texture2D>();
+
+        private Texture2D Own(Texture2D t)
+        {
+            if (t != null) m_ownedTex.Add(t);
+            return t;
+        }
+
         // Procedural textures -------------------------------------------------------------
         private Texture2D m_texDim, m_texWhite, m_texHairline, m_texSoftHairline, m_texAccent, m_texDot;
         private Texture2D m_texPaintDot, m_texPaintRingBase, m_texPaintRingHover, m_texPaintRingSel, m_iconChevronDown, m_iconChevronUp;
@@ -1023,7 +1034,7 @@ namespace CityHorizon
             EnsureMapInit();
         }
 
-        private static Texture2D LoadUiIcon(string name)
+        private Texture2D LoadUiIcon(string name)
         {
             try
             {
@@ -1053,7 +1064,7 @@ namespace CityHorizon
                     }
                     tex.wrapMode = TextureWrapMode.Clamp;
                     tex.filterMode = FilterMode.Bilinear;
-                    return tex;
+                    return Own(tex);
                 }
             }
             catch (Exception e)
@@ -1123,7 +1134,7 @@ namespace CityHorizon
         }
 
         // ------------------------------------------------------------ procedural textures
-        private static Texture2D Tex(Color c)
+        private Texture2D Tex(Color c)
         {
             // Linear upload: IMGUI writes shader output straight to the backbuffer in linear
             // colour space, so sRGB-decoded UI textures looked near-black in game. Keeping the
@@ -1132,10 +1143,10 @@ namespace CityHorizon
             t.hideFlags = HideFlags.HideAndDontSave;
             t.SetPixel(0, 0, c);
             t.Apply();
-            return t;
+            return Own(t);
         }
 
-        private static Texture2D GradientTex(Color top, Color bottom)
+        private Texture2D GradientTex(Color top, Color bottom)
         {
             Texture2D t = new Texture2D(1, 64, TextureFormat.RGBA32, false, true);
             t.hideFlags = HideFlags.HideAndDontSave;
@@ -1144,7 +1155,7 @@ namespace CityHorizon
             for (int y = 0; y < 64; y++)
                 t.SetPixel(0, y, Color.Lerp(bottom, top, y / 63f));
             t.Apply();
-            return t;
+            return Own(t);
         }
 
         private static float SdCircle(float x, float y, float cx, float cy, float r)
@@ -1174,7 +1185,7 @@ namespace CityHorizon
         }
 
         /// <summary>Anti-aliased rounded 9-slice texture with optional 1px border.</summary>
-        private static Texture2D RoundTex(Color top, Color bottom, Color border, int borderWidth, int radius)
+        private Texture2D RoundTex(Color top, Color bottom, Color border, int borderWidth, int radius)
         {
             const int S = 32;
             Texture2D t = new Texture2D(S, S, TextureFormat.RGBA32, false, true);
@@ -1222,10 +1233,10 @@ namespace CityHorizon
                 }
             }
             t.Apply();
-            return t;
+            return Own(t);
         }
 
-        private static Texture2D ShadowTex(int size)
+        private Texture2D ShadowTex(int size)
         {
             Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false, true);
             t.hideFlags = HideFlags.HideAndDontSave;
@@ -1246,11 +1257,11 @@ namespace CityHorizon
                 }
             }
             t.Apply();
-            return t;
+            return Own(t);
         }
 
         /// <summary>Rasterises a signed-distance glyph into a white alpha texture whose SDF space is x-right / y-down, matching screen-space icon layout.</summary>
-        private static Texture2D MakeIcon(int size, Func<float, float, float> sdf)
+        private Texture2D MakeIcon(int size, Func<float, float, float> sdf)
         {
             Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false);
             t.hideFlags = HideFlags.HideAndDontSave;
@@ -1269,7 +1280,7 @@ namespace CityHorizon
                 }
             }
             t.Apply();
-            return t;
+            return Own(t);
         }
 
         // ------------------------------------------------------------ shared chrome / layout helpers
