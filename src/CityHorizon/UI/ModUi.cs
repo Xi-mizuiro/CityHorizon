@@ -3627,8 +3627,13 @@ namespace CityHorizon
                     y += 34f;
                     if (s.GuidelineEnabled)
                     {
-                        ToggleRow(rowW, y, I18n.T("显示流动箭头（关闭后只保留柔光带）", "Flowing chevrons (off = soft light ribbon only)"), ref s.GuidelineChevrons, ModSettings.Default.GuidelineChevrons, s, 20f);
+                        ToggleRow(rowW, y, I18n.T("显示流向提示（关闭后只保留柔光带）", "Show flow markers (off = soft light ribbon only)"), ref s.GuidelineChevrons, ModSettings.Default.GuidelineChevrons, s, 20f);
                         y += 32f;
+                        if (s.GuidelineChevrons)
+                        {
+                            ToggleRow(rowW, y, I18n.T("流向样式：流光光梭（关闭后改用箭头）", "Flow style: flowing light shuttles (off = classic chevrons)"), ref s.GuidelineComets, ModSettings.Default.GuidelineComets, s, 40f);
+                            y += 32f;
+                        }
                         ToggleRow(rowW, y, I18n.T("终点脉冲光环（接近目的地时出现）", "Pulsing destination halo (appears as you approach)"), ref s.GuidelineDestHalo, ModSettings.Default.GuidelineDestHalo, s, 20f);
                         y += 36f;
                         Slider(rowW, ref y, I18n.T("引导线长度", "Guide length"), I18n.T("45 精简 · 80 标准 · 120 远景", "45 compact · 80 standard · 120 long-range"), ref s.GuidelineRange, 45f, 120f, "0", " m", ModSettings.Default.GuidelineRange, s);
@@ -3646,8 +3651,8 @@ namespace CityHorizon
                         y += 34f;
                     }
                     y += 2f;
-                    string note = I18n.T("快捷操作：按 " + GameKeys.Display(GameKeys.Get(s, GameAction.Map)) + " 打开 / 关闭城市地图（驾驶时打开会自动刹停）；左键点击道路设为目的地；滚轮缩放、中键拖拽平移、右键清除目的地。偏离路线约 30 米会自动重算，接近目的地自动结束导航。",
-                        "Shortcuts: " + GameKeys.Display(GameKeys.Get(s, GameAction.Map)) + " opens / closes the city map (the car brakes automatically while open). Left-click a road to set the destination; scroll to zoom, middle-drag to pan, right-click to clear. Deviating ~30 m reroutes automatically; arriving ends guidance.");
+                    string note = I18n.T("快捷操作：按 " + GameKeys.Display(GameKeys.Get(s, GameAction.Map)) + " 打开 / 关闭城市地图（驾驶时打开会暂停自己的车辆）；左键点击道路设为目的地；滚轮缩放、中键拖拽平移、右键清除目的地。偏离路线约 30 米会自动重算，接近目的地自动结束导航。",
+                        "Shortcuts: " + GameKeys.Display(GameKeys.Get(s, GameAction.Map)) + " opens / closes the city map (pauses your own vehicle while open). Left-click a road to set the destination; scroll to zoom, middle-drag to pan, right-click to clear. Deviating ~30 m reroutes automatically; arriving ends guidance.");
                     float noteH = Mathf.Max(20f, m_noteSmall.CalcHeight(new GUIContent(note), rowW - 26f));
                     GUI.Label(new Rect(14f, y, rowW - 26f, noteH + 4f), note, m_noteSmall);
                     y += noteH + 16f;

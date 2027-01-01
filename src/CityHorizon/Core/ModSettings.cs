@@ -144,7 +144,8 @@ namespace CityHorizon
 
         // ---- 3D route guide ----
         public bool GuidelineEnabled = true;    // master switch for the in-world guide ribbon
-        public bool GuidelineChevrons = true;   // flowing chevrons on the ribbon
+        public bool GuidelineChevrons = true;   // flowing direction markers on the ribbon
+        public bool GuidelineComets = true;     // true = flowing light shuttles, false = classic chevrons
         public bool GuidelineDestHalo = true;   // pulsing halo at the destination
         public float GuidelineRange = 80f;      // visible guide length ahead, metres (45 .. 120)
         public float GuidelineBrightness = 85f; // opacity percent (35 .. 100)
@@ -552,6 +553,7 @@ namespace CityHorizon
             MinimapScale = d.MinimapScale;
             GuidelineEnabled = d.GuidelineEnabled;
             GuidelineChevrons = d.GuidelineChevrons;
+            GuidelineComets = d.GuidelineComets;
             GuidelineDestHalo = d.GuidelineDestHalo;
             GuidelineRange = d.GuidelineRange;
             GuidelineBrightness = d.GuidelineBrightness;

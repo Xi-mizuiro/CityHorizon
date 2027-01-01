@@ -624,8 +624,8 @@ namespace CityHorizon
                     m_camera.Apply(m_vehicle, m_lastInput, S, dt, panel);
                     if (m_vehicleRenderer != null && m_camera.Cam != null && m_camera.ViewMode != DriveCamera.ViewCockpit)
                         m_vehicleRenderer.Draw(m_camera.Cam);
-                    // 3D route guide (ribbon + chevrons + destination halo). Hidden while a panel/map is open.
-                    m_guide.Draw(!panel && m_camera.Cam != null, S, m_nav, m_vehicle.Position, dt);
+                    // 3D route guide (ribbon + flow markers + destination halo). Hidden while a panel/map is open.
+                    m_guide.Draw(!panel && m_camera.Cam != null, S, m_nav, m_vehicle.Position, dt, m_vehicle.SpeedKmh);
                 }
 
                 // Tire skid marks + light tire smoke. They keep fading and drawing after exiting the
