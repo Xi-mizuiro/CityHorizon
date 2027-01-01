@@ -680,7 +680,7 @@ namespace CityHorizon
             float brakeOnThreshold = m_brakeLightPedalOn ? 0.04f : 0.08f;
             m_brakeLightPedalOn = m_lastBrakePedal > brakeOnThreshold;
             bool activeBrake = m_brakeLightPedalOn
-                || (Settings.HandbrakeBrakeLight && (HandbrakeInput || panelHold));
+                || (Settings.HandbrakeBrakeLight && (HandbrakeInput || (panelHold && BrakeInput > 0.01f)));
             BrakeLightOn = activeBrake;
             m_lastForwardSpeed = ForwardSpeed;
             m_lastLateralSpeed = lateral;
@@ -783,15 +783,14 @@ namespace CityHorizon
             float drivePedal, brakePedal;
             if (panelHold)
             {
-                // Modal panel auto-hold: apply the service brake and handbrake without any drive
-                // pedal. Treating the held pedal as "brake" must not trigger the stationary
-                // auto-reverse switch (which would interpret full brake as full reverse throttle
-                // and flare the clutch-slip launch RPM) or fight the handbrake in reverse.
+                // Modal panel hold: never feed a drive pedal (a held service brake must not
+                // trigger the stationary auto-reverse switch or flare launch RPM). Whether
+                // the panel actually brakes and whether it also pulls the handbrake come
+                // from the caller's hold input, so coasting is possible when braking is off.
                 throttle = 0f;
                 brake = 0f;
                 drivePedal = 0f;
-                brakePedal = 1f;
-                handbrake = true;
+                brakePedal = Mathf.Clamp01(BrakeInput);
             }
             else
             {

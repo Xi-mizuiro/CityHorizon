@@ -197,6 +197,7 @@ namespace CityHorizon
             float throttle = input != null ? Mathf.Clamp01(input.Throttle) : 0f;
             float brake = input != null ? Mathf.Clamp01(input.Brake) : 0f;
             bool hand = input != null && input.Handbrake;
+            bool panelBrake = input != null && input.PanelHold && brake > 0.01f;
 
             float maxSpeed = MaxSpeedNow;
             float accel = Spec.BaseAccel * Settings.AccelerationScale;
@@ -219,6 +220,12 @@ namespace CityHorizon
                     // dv is an acceleration (m/s^2); the substep integration below multiplies by h.
                     dv = -Mathf.Sign(v) * brakeDecel * Settings.RailEmergencyBrake;
                     if (Mathf.Abs(v) < 0.05f) { m_speed = 0f; m_reverseHold = 0f; continue; }
+                }
+                else if (panelBrake)
+                {
+                    // Panel service brake: stop and hold in either direction, never reverse.
+                    if (Mathf.Abs(v) < 0.05f) { m_speed = 0f; m_reverseHold = 0f; continue; }
+                    dv = -Mathf.Sign(v) * brakeDecel;
                 }
                 else if (v > 0.12f)
                 {

@@ -3342,6 +3342,12 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("油门响应时间", "Throttle response"), I18n.T("0 = 零延迟，越大越柔和", "0 = instant, higher = softer"), ref s.ThrottleResponse, 0f, 0.4f, "0.00", "s", ModSettings.Default.ThrottleResponse, s);
                     Slider(rowW, ref y, I18n.T("刹车响应时间", "Brake response"), I18n.T("0 = 零延迟，越大越柔和", "0 = instant, higher = softer"), ref s.BrakeResponse, 0f, 0.4f, "0.00", "s", ModSettings.Default.BrakeResponse, s);
                     y += 10f;
+                    y = Section(y, I18n.T("打开菜单时", "When a panel is open"));
+                    ToggleRow(rowW, y, I18n.T("打开地图 / 车库 / 设置面板时自动制动（默认开）", "Brake automatically while the map / garage / settings panel is open (on by default)"), ref s.MenuAutoBrake, ModSettings.Default.MenuAutoBrake, s);
+                    y += 34f;
+                    ToggleRow(rowW, y, I18n.T("面板制动时同时拉手刹（默认关，只用普通刹车更稳、不甩尾）", "Also use the handbrake while panel-braking (off by default; service brake only is stable and won't slide)"), ref s.MenuBrakeHandbrake, ModSettings.Default.MenuBrakeHandbrake, s);
+                    y += 34f;
+                    y += 10f;
                     y = Section(y, I18n.T("车辆灯光", "Vehicle Lights"));
                     ToggleRow(rowW, y, I18n.T("启用原版车辆灯光", "Enable stock vehicle lights"), ref s.VehicleStockLights, ModSettings.Default.VehicleStockLights, s);
                     y += 34f;
@@ -3461,6 +3467,7 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("手柄环视灵敏度", "Gamepad look sensitivity"), I18n.T("右摇杆环视速度", "Right stick look speed"), ref s.GamepadLookSensitivity, 30f, 360f, "0", "°/s", ModSettings.Default.GamepadLookSensitivity, s);
                     Slider(rowW, ref y, I18n.T("方向键环视速度", "Arrow-key look speed"), I18n.T("按住方向键 ←→↑↓ 转视角的速度", "Look speed while holding the arrow keys"), ref s.ArrowLookSensitivity, 30f, 360f, "0", "°/s", ModSettings.Default.ArrowLookSensitivity, s);
                     Slider(rowW, ref y, I18n.T("回正时间", "Look recenter time"), I18n.T("松开环视后视线回正快慢", "Time to return to forward"), ref s.LookRecenterTime, 0.05f, 2f, "0.00", "s", ModSettings.Default.LookRecenterTime, s);
+                    Slider(rowW, ref y, I18n.T("回正延迟时间", "Look recenter delay"), I18n.T("松开环视后等待多久才开始回正", "Wait before returning to forward"), ref s.LookRecenterDelay, 0f, 5f, "0.00", "s", ModSettings.Default.LookRecenterDelay, s);
                     y += 10f;
                     y = Section(y, I18n.T("座舱位置与大小", "Seat & Cockpit"));
                     Slider(rowW, ref y, I18n.T("座椅前后", "Seat fore/aft"), I18n.T("正值向后挪，看清仪表台", "Positive moves camera back"), ref s.SeatOffsetZ, -0.6f, 0.6f, "0.00", "m", ModSettings.Default.SeatOffsetZ, s);

@@ -41,6 +41,10 @@ namespace CityHorizon
         // Brake lamps follow the driver's service brake pedal only by default; this optional
         // switch also lights them while the handbrake / panel auto-hold is applied. Off by default.
         public bool HandbrakeBrakeLight = false;
+        // While driving with the map / garage / settings panel open: whether the vehicle
+        // brakes automatically and whether that hold also pulls the handbrake.
+        public bool MenuAutoBrake = true;
+        public bool MenuBrakeHandbrake = false;
         // Master switch for the stock vehicle light channels. Off keeps the stock paint
         // material/shader and only zeroes _LightState / emergency blink so every lamp is off.
         public bool VehicleStockLights = true;
@@ -104,6 +108,7 @@ namespace CityHorizon
         public float CameraPitchEffect = 1.0f;
         public float CameraRollEffect = 1.0f;
         public float LookRecenterTime = 0.35f;
+        public float LookRecenterDelay = 1f;
         public float SeatOffsetX = 0f;
         public float SeatOffsetY = 0f;
         public float SeatOffsetZ = 0f;
@@ -344,6 +349,7 @@ namespace CityHorizon
             CameraPitchEffect = Clamp(CameraPitchEffect, 0f, 2.5f, 1.0f);
             CameraRollEffect = Clamp(CameraRollEffect, 0f, 2.5f, 1.0f);
             LookRecenterTime = Clamp(LookRecenterTime, 0.05f, 2.0f, 0.35f);
+            LookRecenterDelay = Clamp(LookRecenterDelay, 0f, 5.0f, 1f);
             SeatOffsetX = Clamp(SeatOffsetX, -0.5f, 0.5f, 0f);
             SeatOffsetY = Clamp(SeatOffsetY, -0.35f, 0.35f, 0f);
             SeatOffsetZ = Clamp(SeatOffsetZ, -0.6f, 0.6f, 0f);
@@ -476,6 +482,8 @@ namespace CityHorizon
             SpeedScale = d.SpeedScale;
             MatchVanillaTrafficSpeed = d.MatchVanillaTrafficSpeed;
             HandbrakeBrakeLight = d.HandbrakeBrakeLight;
+            MenuAutoBrake = d.MenuAutoBrake;
+            MenuBrakeHandbrake = d.MenuBrakeHandbrake;
             VehicleStockLights = d.VehicleStockLights;
             PauseLightsActive = d.PauseLightsActive;
             Keys = GameKeys.Defaults();
@@ -516,6 +524,7 @@ namespace CityHorizon
             CameraPitchEffect = d.CameraPitchEffect;
             CameraRollEffect = d.CameraRollEffect;
             LookRecenterTime = d.LookRecenterTime;
+            LookRecenterDelay = d.LookRecenterDelay;
             SeatOffsetX = d.SeatOffsetX;
             SeatOffsetY = d.SeatOffsetY;
             SeatOffsetZ = d.SeatOffsetZ;

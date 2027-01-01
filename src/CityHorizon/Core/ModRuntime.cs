@@ -100,7 +100,7 @@ namespace CityHorizon
         private const float ResetDoubleTapWindow = 0.35f;
         private float m_lastDt;
         private DriveInput m_lastInput = new DriveInput();
-        private readonly DriveInput m_holdInput = new DriveInput { Brake = 1f, Handbrake = true, PanelHold = true };
+        private readonly DriveInput m_holdInput = new DriveInput { PanelHold = true };
         private bool m_uiHooked;
         private bool m_shieldHeld;
 
@@ -134,6 +134,16 @@ namespace CityHorizon
         }
 
         private bool PanelOpen { get { return m_ui.GarageOpen || m_ui.SettingsOpen || m_ui.MapOpen; } }
+
+        private DriveInput BuildPanelHoldInput()
+        {
+            m_holdInput.Throttle = 0f;
+            m_holdInput.Steer = 0f;
+            m_holdInput.Brake = S.MenuAutoBrake ? 1f : 0f;
+            m_holdInput.Handbrake = S.MenuAutoBrake && S.MenuBrakeHandbrake;
+            m_holdInput.PanelHold = true;
+            return m_holdInput;
+        }
 
         private void TickNav(float dt, bool hasVehicle, Vector3 pos, float yawDeg, float speedKmh, bool mapVisible, bool railVehicle = false)
         {
@@ -496,7 +506,7 @@ namespace CityHorizon
                     RailVehicle rail = m_vehicle as RailVehicle;
                     if (rail != null)
                     {
-                        rail.Step(simDt, panelNow ? m_holdInput : inp);
+                        rail.Step(simDt, panelNow ? BuildPanelHoldInput() : inp);
                     }
                     else
                     {
@@ -505,8 +515,8 @@ namespace CityHorizon
                         {
                             if (panelNow)
                             {
-                                // Hold the brake while a panel is open; simulation still runs so the car rolls to a stop.
-                                DriveInput hold = m_holdInput;
+                                // Hold or coast while a panel is open; simulation still runs so the car rolls to a stop.
+                                DriveInput hold = BuildPanelHoldInput();
                                 GameBridge.BuildGroundInfo(road, m_ground);
                                 GameBridge.ScanObstacles(road, S, m_scan, simDt);
                                 road.BeginFrame(m_ground, m_scan, simDt);

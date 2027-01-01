@@ -148,6 +148,7 @@ namespace CityHorizon
         // Look-around
         private float m_lookYaw;
         private float m_lookPitch;
+        private float m_lookIdleTime;
         private float m_fovSmoothed = 60f;
         private Vector3 m_smoothPos;
         private bool m_smoothInit;
@@ -388,6 +389,7 @@ namespace CityHorizon
                 if (m_rail && ViewMode == ViewWheel) ViewMode = ViewChase;
                 m_lookYaw = 0f;
                 m_lookPitch = 0f;
+                m_lookIdleTime = 0f;
                 m_fovSmoothed = s.CockpitFov;
                 m_smoothInit = false;
                 m_hasLastRootPos = false;
@@ -1621,11 +1623,29 @@ namespace CityHorizon
                 m_lookPitch = Mathf.Clamp(m_lookPitch, -35f, 50f);
             }
 
-            if (!input.FreeLook || uiPanelOpen)
+            bool looking = !uiPanelOpen && input.FreeLook;
+            if (looking)
             {
-                float k = 1f - Mathf.Exp(-dt / Mathf.Max(0.03f, s.LookRecenterTime));
-                m_lookYaw = Mathf.Lerp(m_lookYaw, 0f, k);
-                m_lookPitch = Mathf.Lerp(m_lookPitch, 0f, k);
+                m_lookIdleTime = 0f;
+            }
+            else
+            {
+                // Cap the idle timer so it stays accurate and can still react if the delay
+                // slider changes live; 5 s is the setting's maximum.
+                m_lookIdleTime = Mathf.Min(m_lookIdleTime + dt, 6f);
+                float delay = Mathf.Max(0f, s.LookRecenterDelay);
+                if (m_lookIdleTime >= delay)
+                {
+                    // Start recentering only after the full hold delay; use the leftover
+                    // slice of this frame so the transition in is frame-rate independent.
+                    float recenterDt = Mathf.Min(dt, m_lookIdleTime - delay);
+                    if (recenterDt > 0f)
+                    {
+                        float k = 1f - Mathf.Exp(-recenterDt / Mathf.Max(0.03f, s.LookRecenterTime));
+                        m_lookYaw = Mathf.Lerp(m_lookYaw, 0f, k);
+                        m_lookPitch = Mathf.Lerp(m_lookPitch, 0f, k);
+                    }
+                }
             }
         }
 
@@ -1633,6 +1653,7 @@ namespace CityHorizon
         {
             m_lookYaw = 0f;
             m_lookPitch = 0f;
+            m_lookIdleTime = 0f;
             m_turnYaw = 0f;
             m_smoothInit = false;
         }
