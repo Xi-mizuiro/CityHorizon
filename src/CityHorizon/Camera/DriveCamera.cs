@@ -43,16 +43,16 @@ namespace CityHorizon
         /// Near clip plane used while driving. It must stay reasonably large: CS1's deferred
         /// lighting pass (light volumes) breaks down with a tiny near plane, so the old 0.04
         /// value made a large share of frames drop their local lights at night (flickering
-        /// street lamps, dark roads). Measured on the night test scene: near 0.04 -> ~35-42 %
-        /// dark frames, 0.20 -> ~27 %, 0.30 -> ~1-8 %, 0.35-0.45 -> occasional single-frame
-        /// dips, 0.50 -> rare single-frame dips (~0.1-0.2 % of frames; 1.0 shows the same,
-        /// so the residual is not a near-plane effect).
+        /// street lamps, dark roads). The old measurements suggested 0.5 and 1.0 were
+        /// equivalent, but under the current VolumetricClouds light-material replacement
+        /// 0.5 still leaves road-specific single-frame light drops; 1.0 (the same value
+        /// FPS Camera / IOperateIt uses) removes them completely.
         /// </summary>
-        public const float DriveNearClip = 0.5f;
+        public const float DriveNearClip = 1.0f;
 
-        // Camera height above the rendered ground. The near plane is 0.5 m and the view pitches
-        // down toward the car, so the lens needs a little more than the near distance of air
-        // below it: at 0.65 m even the bottom edge of the near plane stays clear of the surface.
+        // Camera height above the rendered ground. Ground-facing rigid views are kept clear of
+        // the near plane by their own anchors (the bumper view derives a minimum height from
+        // its widest FOV below); this minimum keeps the remaining views above the road surface.
         private const float RigidClearance = 0.45f;   // cockpit / hood / bumper / roof / wheel
         private const float BoomClearance = 0.68f;    // camera end of external boom views
         private const float BoomLineClearance = 0.38f; // look-target -> camera line (crest sweep)
@@ -1215,7 +1215,16 @@ namespace CityHorizon
                     case ViewBumper:
                     {
                         Vector3 bumper = spec.BumperLocal;
-                        Vector3 local = new Vector3(bumper.x, bumper.y + v.BodyOffsetY * 0.4f, bumper.z);
+                        // With the 1.0 m near plane the old low bumper anchor puts the near
+                        // plane above the road in front of the lens, clipping the pavement and
+                        // exposing the terrain underneath. Raise the anchor just enough that the
+                        // bottom frustum ray meets the road beyond the near plane at full
+                        // speed-FOV, with a small margin for acceleration pitch and road camber.
+                        float bumperMaxFov = Mathf.Clamp(extFov + 12f + s.SpeedFov, 30f, 120f);
+                        float bumperAngle = Mathf.Clamp(bumperMaxFov * 0.5f + 6f, 0f, 75f) * Mathf.Deg2Rad;
+                        float bumperMinHeight = DriveNearClip * 1.05f * Mathf.Sin(bumperAngle);
+                        float bumperY = Mathf.Max(bumper.y + v.BodyOffsetY * 0.4f, bumperMinHeight);
+                        Vector3 local = new Vector3(bumper.x, bumperY, bumper.z);
                         camPos = rootPos + rot * local;
                         camPos += rot * new Vector3(shakeX, shakeY, 0f);
                         float pitchUp = -m_lookPitch + effectPitchDeg;
