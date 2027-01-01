@@ -56,6 +56,13 @@ namespace CityHorizon
         // Master switch for the stock vehicle light channels. Off keeps the stock paint
         // material/shader and only zeroes _LightState / emergency blink so every lamp is off.
         public bool VehicleStockLights = true;
+        // Master switch for cockpit lighting: exposure follow, sun-shadow dimming and the
+        // night street-lamp lift. Off keeps the lit panels at their fixed calibration
+        // brightness; self-lit displays/gauges are unaffected either way. On by default.
+        public bool CockpitAdaptiveLighting = true;
+        // At night, let nearby road street lamps add a subtle lift and colour cast to the
+        // lit cockpit panels (self-lit displays/gauges stay untouched). On by default.
+        public bool CockpitStreetLampLighting = true;
         // Keep turn signals and emergency/warning flashes running on real time while the city
         // simulation is paused. On by default; off restores vanilla's frozen-in-pause lamps.
         public bool PauseLightsActive = true;
@@ -540,6 +547,8 @@ namespace CityHorizon
             MenuBrakeHandbrake = d.MenuBrakeHandbrake;
             PauseVehicleOnFocusLoss = d.PauseVehicleOnFocusLoss;
             VehicleStockLights = d.VehicleStockLights;
+            CockpitAdaptiveLighting = d.CockpitAdaptiveLighting;
+            CockpitStreetLampLighting = d.CockpitStreetLampLighting;
             PauseLightsActive = d.PauseLightsActive;
             Keys = GameKeys.Defaults();
             Grip = d.Grip;

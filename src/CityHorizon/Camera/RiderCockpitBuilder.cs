@@ -36,14 +36,17 @@ namespace CityHorizon
         }
 
         private static readonly List<AlbedoEntry> s_litAlbedoMaterials = new List<AlbedoEntry>();
+        // Bumped when a new lit cab/rider material is registered; see CockpitBuilder.LightingRevision.
+        internal static int LightingRevision { get; private set; }
 
         /// <summary>
         /// Applies the shared cockpit lighting gain (exposure follow + sun-shadow dimming +
-        /// baseline calibration, see CockpitLighting) to the lit cab/rider albedo only.
-        /// Emission (button backlights, displays, indicator colours) is left untouched so those
-        /// elements keep reading as self-lit at night and in shadow.
+        /// baseline calibration + a subtle night street-lamp lift/tint, see CockpitLighting)
+        /// to the lit cab/rider albedo only. Emission (button backlights, displays, indicator
+        /// colours) is left untouched so those elements keep reading as self-lit at night,
+        /// in shadow and beside street lamps.
         /// </summary>
-        internal static void ApplyCockpitLighting(float scale)
+        internal static void ApplyCockpitLighting(float scale, Color tint)
         {
             float s = Mathf.Clamp(scale, 0.05f, 4f);
             for (int i = 0; i < s_litAlbedoMaterials.Count; i++)
@@ -53,7 +56,11 @@ namespace CityHorizon
                 try
                 {
                     if (entry.Mat.HasProperty("_Color"))
-                        entry.Mat.SetColor("_Color", new Color(entry.Base.r * s, entry.Base.g * s, entry.Base.b * s, entry.Base.a));
+                        entry.Mat.SetColor("_Color", new Color(
+                            entry.Base.r * s * tint.r,
+                            entry.Base.g * s * tint.g,
+                            entry.Base.b * s * tint.b,
+                            entry.Base.a));
                 }
                 catch { }
             }
@@ -605,6 +612,7 @@ namespace CityHorizon
                 entry.Mat = m;
                 entry.Base = col;
                 s_litAlbedoMaterials.Add(entry);
+                LightingRevision++;
             }
             if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", smoothness);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);

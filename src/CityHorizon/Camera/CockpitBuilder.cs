@@ -347,14 +347,19 @@ namespace CityHorizon
         }
 
         private static readonly List<TintEntry> s_tintedMaterials = new List<TintEntry>();
+        // Bumped whenever a new lit cockpit material is registered so CockpitLighting can
+        // apply the current lighting state to it immediately (including while its master
+        // switch is off and the scale/tint values themselves are not changing).
+        internal static int LightingRevision { get; private set; }
 
         /// <summary>
         /// Applies the shared cockpit lighting gain (exposure follow + sun-shadow dimming +
-        /// baseline calibration, see CockpitLighting) to the lit car-cabin materials only.
-        /// Textured displays and flat self-lit gauge/needle ramps are not registered here, so
-        /// they keep their authored brightness at any exposure and in shadow.
+        /// baseline calibration + a subtle night street-lamp lift/tint, see CockpitLighting)
+        /// to the lit car-cabin materials only. Textured displays and flat self-lit
+        /// gauge/needle ramps are not registered here, so they keep their authored brightness
+        /// at any exposure, in shadow and beside street lamps.
         /// </summary>
-        public static void ApplyCockpitLighting(float scale)
+        public static void ApplyCockpitLighting(float scale, Color tint)
         {
             float s = Mathf.Clamp(scale, 0.05f, 4f);
             for (int i = 0; i < s_tintedMaterials.Count; i++)
@@ -363,7 +368,11 @@ namespace CityHorizon
                 if (entry.Mat == null || string.IsNullOrEmpty(entry.Property)) continue;
                 try
                 {
-                    entry.Mat.SetColor(entry.Property, new Color(entry.Base.r * s, entry.Base.g * s, entry.Base.b * s, entry.Base.a));
+                    entry.Mat.SetColor(entry.Property, new Color(
+                        entry.Base.r * s * tint.r,
+                        entry.Base.g * s * tint.g,
+                        entry.Base.b * s * tint.b,
+                        entry.Base.a));
                 }
                 catch { }
             }
@@ -840,6 +849,7 @@ namespace CityHorizon
                 entry.Property = tintProp;
                 entry.Base = Color.white;
                 s_tintedMaterials.Add(entry);
+                LightingRevision++;
             }
             return mat;
         }

@@ -3565,6 +3565,15 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("座椅高度", "Seat height"), I18n.T("调整驾驶员视点高度", "Eye height offset"), ref s.SeatOffsetY, -0.35f, 0.35f, "0.00", "m", ModSettings.Default.SeatOffsetY, s);
                     Slider(rowW, ref y, I18n.T("座椅左右", "Seat lateral"), I18n.T("左右微调视点", "Eye lateral offset"), ref s.SeatOffsetX, -0.5f, 0.5f, "0.00", "m", ModSettings.Default.SeatOffsetX, s);
                     Slider(rowW, ref y, I18n.T("座舱缩放", "Cockpit scale"), I18n.T("整体放大/缩小座舱模型", "Scale the cockpit model"), ref s.CockpitScale, CockpitVisual.MinCockpitScale, 1.4f, "0.00", "x", ModSettings.Default.CockpitScale, s);
+                    y += ToggleRow(rowW, y, I18n.T("驾驶舱随光影变亮变暗", "Cockpit brightens/dims with scene lighting"),
+                        I18n.T("默认开启 · 关闭后保持固定亮度，不再随昼夜、阴影与路灯变化", "On by default · off keeps a fixed brightness regardless of time of day, shadow & street lamps"),
+                        ref s.CockpitAdaptiveLighting, ModSettings.Default.CockpitAdaptiveLighting, s);
+                    if (s.CockpitAdaptiveLighting)
+                    {
+                        y += ToggleRow(rowW, y, I18n.T("夜间路灯照亮座舱", "Night street lamps light the cockpit"),
+                            I18n.T("默认开启 · 关闭后座舱不再受路灯提亮", "On by default · off keeps the cabin unaffected by street lamps"),
+                            ref s.CockpitStreetLampLighting, ModSettings.Default.CockpitStreetLampLighting, s);
+                    }
                     y += ToggleRow(rowW, y, I18n.T("隐藏驾驶 HUD", "Hide driving HUD"),
                         I18n.T("只保留纯视角画面", "Clean view without overlays"),
                         ref s.HideHud, ModSettings.Default.HideHud, s);
