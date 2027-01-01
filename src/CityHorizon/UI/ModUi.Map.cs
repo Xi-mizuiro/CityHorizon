@@ -145,6 +145,12 @@ namespace CityHorizon
         private float m_drPhys, m_drOffX, m_drOffY; // world -> overlay texel transform for stroke collection
         private BandWorkerPool m_bandPool;
         private string m_bandWorkerError;
+        // Retry backoff for the vector layers: a failed parallel raster is never cached and is
+        // retried after a short, growing pause instead of re-running on every Repaint.
+        private float m_detailRetryAt;
+        private int m_detailFailCount;
+        private float m_bldRetryAt;
+        private int m_bldFailCount;
 
         // ---- vector building layer ----
         // Footprints used to sit baked into the 4096 base texture, where they were too faint to read
@@ -250,6 +256,7 @@ namespace CityHorizon
         {
             private readonly ModUi m_Owner;
             private readonly AutoResetEvent[] m_Wake;
+            private readonly Thread[] m_Threads;
             private readonly ManualResetEvent m_Done = new ManualResetEvent(false);
             private Action<int, int> m_Job;
             private int m_Remaining;
@@ -260,6 +267,7 @@ namespace CityHorizon
                 m_Owner = owner;
                 int workers = bands - 1;
                 m_Wake = new AutoResetEvent[workers];
+                m_Threads = new Thread[workers];
                 for (int i = 0; i < workers; i++)
                 {
                     int band = i + 1;
@@ -269,6 +277,7 @@ namespace CityHorizon
                     t.IsBackground = true;
                     t.Priority = System.Threading.ThreadPriority.AboveNormal;
                     t.Name = "CityHorizonMapBand" + band;
+                    m_Threads[i] = t;
                     t.Start();
                 }
             }
@@ -286,11 +295,19 @@ namespace CityHorizon
                         if (job != null) job(band, bands);
                     }
                     catch (Exception ex) { m_Owner.m_bandWorkerError = ex.ToString(); }
-                    if (Interlocked.Decrement(ref m_Remaining) == 0) m_Done.Set();
+                    finally
+                    {
+                        // The count must be released on EVERY exit path: the main thread blocks
+                        // in Run()'s WaitOne until every worker has decremented. A decrement after
+                        // the catch block was not enough, because ThreadAbortException is
+                        // re-raised once the catch completes and would skip it.
+                        if (Interlocked.Decrement(ref m_Remaining) == 0) m_Done.Set();
+                    }
                 }
             }
 
-            public void Run(Action<int, int> job)
+            /// <summary>Runs one band job; returns false when this band or any worker threw.</summary>
+            public bool Run(Action<int, int> job)
             {
                 int bands = m_Wake.Length + 1;
                 m_Job = job;
@@ -302,12 +319,29 @@ namespace CityHorizon
                 try { job(0, bands); }
                 catch (Exception ex) { m_Owner.m_bandWorkerError = ex.ToString(); }
                 m_Done.WaitOne();
+                return m_Owner.m_bandWorkerError == null;
             }
 
             public void Stop()
             {
                 m_Stop = true;
                 for (int i = 0; i < m_Wake.Length; i++) m_Wake[i].Set();
+                bool allExited = true;
+                for (int i = 0; i < m_Threads.Length; i++)
+                {
+                    Thread t = m_Threads[i];
+                    if (t == null) continue;
+                    bool joined;
+                    try { joined = t.Join(250); }
+                    catch { joined = false; }
+                    if (!joined) allExited = false;
+                }
+                // Only release the kernel events once every worker has exited; a worker still
+                // waiting on them would otherwise hit ObjectDisposedException on a background
+                // thread. Leaving them undisposed (one pool per session) is the safer failure.
+                if (!allExited) return;
+                m_Done.Close();
+                for (int i = 0; i < m_Wake.Length; i++) m_Wake[i].Close();
             }
         }
 
@@ -384,6 +418,7 @@ namespace CityHorizon
             m_routeValid = false; m_routeW = m_routeH = 0; m_routeRef = null; m_routeMapVer = -1;
             m_detailValid = false; m_detailW = m_detailH = 0; m_detailMapVer = -1;
             m_bldValid = false; m_bldW = m_bldH = 0; m_bldSnapVer = -1; m_bldMapVer = -1;
+            m_detailRetryAt = 0f; m_detailFailCount = 0; m_bldRetryAt = 0f; m_bldFailCount = 0;
             m_bldFadeActive = false; m_bldSwapProgress = 1f;
             m_hoverScale = -1f;
             m_turnIcon = null; m_turnCalcIcon = null; m_turnCacheValid = false; m_turnCalcFrame = -1;
@@ -2258,7 +2293,13 @@ namespace CityHorizon
                 return;
             }
             float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(m_bldSwapProgress));
-            BlendBuildingRawAt(t);
+            if (!BlendBuildingRawAt(t))
+            {
+                // Skip this frame's upload; the next frame recomputes the blend at its new t.
+                CHLog.WarnOnce("map-building-blend", "Map building fade worker failed: " + m_bandWorkerError);
+                m_bandWorkerError = null;
+                return;
+            }
             if (m_bldTex != null && m_bldBlendRaw != null)
             {
                 m_bldTex.LoadRawTextureData(m_bldBlendRaw);
@@ -2292,7 +2333,7 @@ namespace CityHorizon
         }
 
         /// <summary>Resamples the previously displayed layer straight-alpha bytes onto the new cache grid.</summary>
-        private void ResampleBuildingRaw(byte[] src, int sw, int sh, float srcPhys, Vector2 srcCenter,
+        private bool ResampleBuildingRaw(byte[] src, int sw, int sh, float srcPhys, Vector2 srcCenter,
                                          byte[] dst, int dw, int dh, float dstPhys, Vector2 dstCenter,
                                          bool stretchEdges)
         {
@@ -2307,12 +2348,7 @@ namespace CityHorizon
             m_rsStepX = sx; m_rsBaseX = srcOffX - dstOffX * sx;
             m_rsStepY = sx; m_rsBaseY = srcOffY - dstOffY * sx;
             EnsureBandPool();
-            m_bandPool.Run(ResampleBuildingBand);
-            if (m_bandWorkerError != null)
-            {
-                CHLog.Warn("Map building resample worker failed: " + m_bandWorkerError);
-                m_bandWorkerError = null;
-            }
+            return m_bandPool.Run(ResampleBuildingBand);
         }
 
         private void ResampleBuildingBand(int band, int bands)
@@ -2370,18 +2406,13 @@ namespace CityHorizon
         }
 
         /// <summary>Cross-dissolves old and new building layers in premultiplied space into one raw buffer.</summary>
-        private void BlendBuildingRawAt(float t)
+        private bool BlendBuildingRawAt(float t)
         {
             m_bldFadeT = Mathf.Clamp01(t);
             m_bldFadeW = m_bldW;
             m_bldFadeH = m_bldH;
             EnsureBandPool();
-            m_bandPool.Run(BlendBuildingBand);
-            if (m_bandWorkerError != null)
-            {
-                CHLog.Warn("Map building fade worker failed: " + m_bandWorkerError);
-                m_bandWorkerError = null;
-            }
+            return m_bandPool.Run(BlendBuildingBand);
         }
 
         private void BlendBuildingBand(int band, int bands)
@@ -2541,8 +2572,9 @@ namespace CityHorizon
                     && (!coverageOk || zoomLog >= BuildingLiveZoomLogStep);
                 bool allowFull = viewSettled || paletteChanged || prebuildFull
                     || (panning && !zooming) || (!hasCache && !zooming);
-                if (!m_mapCloseVisual && !covers && (allowFull || needLive))
+                if (!m_mapCloseVisual && !covers && (allowFull || needLive) && Time.unscaledTime >= m_bldRetryAt)
                 {
+                    bool built;
                     if (allowFull)
                     {
                         // Cross-dissolve the rebuilt crisp layer with the currently displayed one
@@ -2551,17 +2583,20 @@ namespace CityHorizon
                         // pan rebuilds swap directly so new areas never lag or ghost.
                         bool legacyTrail = s.MapBuildingTrail;
                         bool crossfade = legacyTrail || viewSettled || paletteChanged;
-                        RebuildBuildingLayer(btw, bth, bPhys, bScale, bCoverW, bCoverH,
+                        built = RebuildBuildingLayer(btw, bth, bPhys, bScale, bCoverW, bCoverH,
                             s.MapColorBuildings, crossfade, legacyTrail);
                     }
                     else
                     {
-                        RebuildBuildingLayer(ltw, lth, m_mapZoom * liveScale, liveScale,
+                        built = RebuildBuildingLayer(ltw, lth, m_mapZoom * liveScale, liveScale,
                             liveCoverW, liveCoverH, s.MapColorBuildings, false, false);
                         m_bldNextLiveRebuild = Time.unscaledTime + BuildingLiveMinInterval;
                     }
-                    rebuiltBuilding = true;
-                    m_mapLayerRebuilt = true;
+                    if (built)
+                    {
+                        rebuiltBuilding = true;
+                        m_mapLayerRebuilt = true;
+                    }
                 }
                 if (m_bldValid && m_bldTex != null)
                 {
@@ -2602,10 +2637,10 @@ namespace CityHorizon
                 // When both layers need a full rebuild, rasterise buildings this frame and let the
                 // road layer catch up on the next frame rather than stalling one frame twice as long.
                 bool prebuildFull = enteringFullscreen && !cacheFresh;
-                if (!m_mapCloseVisual && !covers && (viewSettled || !hasCache || prebuildFull) && !rebuiltBuilding)
+                if (!m_mapCloseVisual && !covers && (viewSettled || !hasCache || prebuildFull) && !rebuiltBuilding
+                    && Time.unscaledTime >= m_detailRetryAt)
                 {
-                    RebuildDetailRoads(tw, th, dPhys, dCoverW, dCoverH);
-                    m_mapLayerRebuilt = true;
+                    if (RebuildDetailRoads(tw, th, dPhys, dCoverW, dCoverH)) m_mapLayerRebuilt = true;
                 }
                 if (m_detailValid && m_detailTex != null)
                 {
@@ -2685,7 +2720,7 @@ namespace CityHorizon
         /// crisp rebuild runs only after the view settles. Geometry, widths, colours and node
         /// stubs mirror <see cref="NavTextureBuilder"/> so this layer sits exactly on the baked one.
         /// </summary>
-        private void RebuildDetailRoads(int tw, int th, float physScale, float coverW, float coverH)
+        private bool RebuildDetailRoads(int tw, int th, float physScale, float coverW, float coverH)
         {
             int n = tw * th;
             if (m_detailR == null || m_detailR.Length != n)
@@ -2706,12 +2741,18 @@ namespace CityHorizon
             // Rasterise in parallel bands straight into the RGBA32 upload buffer. Band 0 runs on
             // the main thread while the persistent workers take the remaining bands.
             EnsureBandPool();
-            m_bandPool.Run(DetailRenderBand);
-            if (m_bandWorkerError != null)
+            if (!m_bandPool.Run(DetailRenderBand))
             {
-                CHLog.Warn("Map detail worker failed: " + m_bandWorkerError);
+                // A band failed: keep the previous layer (if any) on screen, never cache the
+                // partially rasterised buffer and retry after a short, growing pause.
+                CHLog.WarnOnce("map-detail-worker", "Map detail worker failed: " + m_bandWorkerError);
                 m_bandWorkerError = null;
+                m_detailFailCount++;
+                m_detailRetryAt = Time.unscaledTime + Mathf.Min(0.5f * m_detailFailCount, 4f);
+                return false;
             }
+            m_detailFailCount = 0;
+            m_detailRetryAt = 0f;
 
             if (m_detailTex == null || m_detailTex.width != tw || m_detailTex.height != th)
             {
@@ -2736,6 +2777,7 @@ namespace CityHorizon
             m_detailPhys = physScale;
             m_detailCanvasW = coverW;
             m_detailCanvasH = coverH;
+            return true;
         }
 
         /// <summary>Transforms the shared ordered road plan into screen-space capsule strokes (main thread).</summary>
@@ -3198,7 +3240,7 @@ namespace CityHorizon
         /// The cached texture is reused across pans via <see cref="DrawCachedLayer"/> and rebuilt
         /// at full resolution once the view settles.
         /// </summary>
-        private void RebuildBuildingLayer(int tw, int th, float phys, float layerScale,
+        private bool RebuildBuildingLayer(int tw, int th, float phys, float layerScale,
                                           float coverW, float coverH, bool colored, bool crossfade,
                                           bool stretchOldEdges)
         {
@@ -3253,11 +3295,14 @@ namespace CityHorizon
             else
             {
                 EnsureBandPool();
-                m_bandPool.Run(BuildingRenderBand);
-                if (m_bandWorkerError != null)
+                if (!m_bandPool.Run(BuildingRenderBand))
                 {
-                    CHLog.Warn("Map building worker failed: " + m_bandWorkerError);
+                    // Never cache a partially rasterised layer; keep the old one and retry later.
+                    CHLog.WarnOnce("map-building-worker", "Map building worker failed: " + m_bandWorkerError);
                     m_bandWorkerError = null;
+                    m_bldFailCount++;
+                    m_bldRetryAt = Time.unscaledTime + Mathf.Min(0.5f * m_bldFailCount, 4f);
+                    return false;
                 }
             }
 
@@ -3272,8 +3317,14 @@ namespace CityHorizon
             {
                 if (m_bldAlignedRaw == null || m_bldAlignedRaw.Length != rawBytes)
                     m_bldAlignedRaw = new byte[rawBytes];
-                ResampleBuildingRaw(oldDisplay, oldW, oldH, oldPhys, oldCenter,
-                                    m_bldAlignedRaw, tw, th, phys, m_mapCenter, stretchOldEdges);
+                if (!ResampleBuildingRaw(oldDisplay, oldW, oldH, oldPhys, oldCenter,
+                                         m_bldAlignedRaw, tw, th, phys, m_mapCenter, stretchOldEdges))
+                {
+                    // Degrade to a direct swap instead of fading through a partial resample.
+                    CHLog.WarnOnce("map-building-resample", "Map building resample worker failed: " + m_bandWorkerError);
+                    m_bandWorkerError = null;
+                    doFade = false;
+                }
             }
 
             if (m_bldTex != null && (m_bldTex.width != tw || m_bldTex.height != th))
@@ -3295,6 +3346,7 @@ namespace CityHorizon
             m_bldCanvasW = coverW;
             m_bldCanvasH = coverH;
 
+            bool fadeUploaded = false;
             if (doFade)
             {
                 // The just-resampled display buffer is no longer needed as source bytes, so it
@@ -3312,10 +3364,19 @@ namespace CityHorizon
                 }
                 m_bldFadeActive = true;
                 m_bldSwapProgress = 0f;
-                BlendBuildingRawAt(0f);
-                target.LoadRawTextureData(m_bldBlendRaw);
+                if (BlendBuildingRawAt(0f))
+                {
+                    target.LoadRawTextureData(m_bldBlendRaw);
+                    fadeUploaded = true;
+                }
+                else
+                {
+                    // No usable first blended frame: fall through to a direct swap below.
+                    CHLog.WarnOnce("map-building-blend", "Map building fade worker failed: " + m_bandWorkerError);
+                    m_bandWorkerError = null;
+                }
             }
-            else
+            if (!fadeUploaded)
             {
                 target.LoadRawTextureData(m_bldRaw);
                 byte[] scratch = m_bldBlendRaw ?? m_bldShownRaw;
@@ -3328,6 +3389,9 @@ namespace CityHorizon
             target.Apply(false, false);
             m_bldTex = target;
             m_bldValid = true;
+            m_bldFailCount = 0;
+            m_bldRetryAt = 0f;
+            return true;
         }
 
         private static Texture2D CreateBuildingTexture(int tw, int th)
