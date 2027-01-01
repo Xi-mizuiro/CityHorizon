@@ -1246,7 +1246,7 @@ namespace CityHorizon
                 "English"
             };
             int langIndex = Mathf.Clamp(s.Language, 0, 2);
-            basics.AddDropdown(I18n.T("界面语言（重开本页后生效）", "Interface language (reopen to apply)"), langOptions, langIndex, delegate(int v)
+            basics.AddDropdown(I18n.T("界面语言 · 重开本页后生效", "Interface language · reopen to apply"), langOptions, langIndex, delegate(int v)
             {
                 s.Language = Mathf.Clamp(v, 0, 2);
                 s.Dirty = true;
@@ -1263,7 +1263,7 @@ namespace CityHorizon
                 s.Save();
             });
 
-            basics.AddCheckbox(I18n.T("匹配原版车流速度（世界速度 ×2.16）", "Match vanilla traffic speed (world speed x2.16)"),
+            basics.AddCheckbox(I18n.T("匹配原版车流速度 · 世界速度 ×2.16", "Match vanilla traffic speed · world speed x2.16"),
                 s.MatchVanillaTrafficSpeed, delegate(bool v)
             {
                 s.MatchVanillaTrafficSpeed = v; s.Dirty = true; s.Save();
@@ -1277,7 +1277,7 @@ namespace CityHorizon
                 s.MotionBlurEnabled = v; s.Dirty = true; s.Save();
             });
 
-            basics.AddButton(I18n.T("恢复默认设置（重开本页后刷新显示）", "Reset all settings to defaults (reopen to refresh)"), delegate
+            basics.AddButton(I18n.T("恢复默认设置 · 重开本页后刷新显示", "Reset all settings to defaults · reopen to refresh"), delegate
             {
                 s.ResetToDefaults();
                 s.Save();

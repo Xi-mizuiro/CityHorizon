@@ -3337,34 +3337,40 @@ namespace CityHorizon
                     y = Section(y, I18n.T("油门与挡位", "Throttle & Gears"));
                     Slider(rowW, ref y, I18n.T("加速缩放", "Acceleration scale"), I18n.T("功率与推背感倍率", "Engine power multiplier"), ref s.AccelerationScale, 0.3f, 3f, "0.00", "x", ModSettings.Default.AccelerationScale, s);
                     Slider(rowW, ref y, I18n.T("极速缩放", "Top speed scale"), I18n.T("各类车型最高时速倍率", "Top speed multiplier"), ref s.SpeedScale, 0.4f, 4f, "0.00", "x", ModSettings.Default.SpeedScale, s);
-                    ToggleRow(rowW, y, I18n.T("匹配原版车流速度（世界实际速度 ×2.16，仪表盘与驾驶手感不变）", "Match vanilla traffic speed (world motion x2.16; dashboard & handling unchanged)"), ref s.MatchVanillaTrafficSpeed, ModSettings.Default.MatchVanillaTrafficSpeed, s);
-                    y += 34f;
+                    y += ToggleRow(rowW, y, I18n.T("匹配原版车流速度", "Match vanilla traffic speed"),
+                        I18n.T("世界实际速度 ×2.16 · 仪表盘与驾驶手感不变", "World motion ×2.16 · dashboard & handling unchanged"),
+                        ref s.MatchVanillaTrafficSpeed, ModSettings.Default.MatchVanillaTrafficSpeed, s);
                     Slider(rowW, ref y, I18n.T("油门响应时间", "Throttle response"), I18n.T("0 = 零延迟，越大越柔和", "0 = instant, higher = softer"), ref s.ThrottleResponse, 0f, 0.4f, "0.00", "s", ModSettings.Default.ThrottleResponse, s);
                     Slider(rowW, ref y, I18n.T("刹车响应时间", "Brake response"), I18n.T("0 = 零延迟，越大越柔和", "0 = instant, higher = softer"), ref s.BrakeResponse, 0f, 0.4f, "0.00", "s", ModSettings.Default.BrakeResponse, s);
                     y += 10f;
                     y = Section(y, I18n.T("打开菜单时", "When a panel is open"));
-                    ToggleRow(rowW, y, I18n.T("打开地图 / 车库 / 设置面板时暂停自己的车辆（默认开）", "Pause your own vehicle while the map / garage / settings panel is open (on by default)"), ref s.MenuPauseVehicle, ModSettings.Default.MenuPauseVehicle, s);
-                    y += 34f;
+                    y += ToggleRow(rowW, y, I18n.T("打开地图 / 车库 / 设置面板时暂停自己的车辆", "Pause your own vehicle while the map / garage / settings panel is open"),
+                        I18n.T("默认开启", "On by default"),
+                        ref s.MenuPauseVehicle, ModSettings.Default.MenuPauseVehicle, s);
                     if (s.MenuPauseVehicle)
                     {
-                        ToggleRow(rowW, y, I18n.T("同时暂停游戏（城市模拟，默认关）", "Also pause the game simulation (off by default)"), ref s.MenuPauseSimulation, ModSettings.Default.MenuPauseSimulation, s);
-                        y += 34f;
+                        y += ToggleRow(rowW, y, I18n.T("同时暂停游戏", "Also pause the game simulation"),
+                            I18n.T("城市模拟 · 默认关闭", "City simulation · off by default"),
+                            ref s.MenuPauseSimulation, ModSettings.Default.MenuPauseSimulation, s);
                     }
                     else
                     {
-                        ToggleRow(rowW, y, I18n.T("打开地图 / 车库 / 设置面板时自动制动（默认开）", "Brake automatically while the map / garage / settings panel is open (on by default)"), ref s.MenuAutoBrake, ModSettings.Default.MenuAutoBrake, s);
-                        y += 34f;
-                        ToggleRow(rowW, y, I18n.T("面板制动时同时拉手刹（默认关，只用普通刹车更稳、不甩尾）", "Also use the handbrake while panel-braking (off by default; service brake only is stable and won't slide)"), ref s.MenuBrakeHandbrake, ModSettings.Default.MenuBrakeHandbrake, s);
-                        y += 34f;
+                        y += ToggleRow(rowW, y, I18n.T("打开地图 / 车库 / 设置面板时自动制动", "Brake automatically while the map / garage / settings panel is open"),
+                            I18n.T("默认开启", "On by default"),
+                            ref s.MenuAutoBrake, ModSettings.Default.MenuAutoBrake, s);
+                        y += ToggleRow(rowW, y, I18n.T("面板制动时同时拉手刹", "Also use the handbrake while panel-braking"),
+                            I18n.T("默认关闭 · 只用普通刹车更稳、不甩尾", "Off by default · service brake only is stable and won't slide"),
+                            ref s.MenuBrakeHandbrake, ModSettings.Default.MenuBrakeHandbrake, s);
                     }
                     y += 10f;
                     y = Section(y, I18n.T("车辆灯光", "Vehicle Lights"));
-                    ToggleRow(rowW, y, I18n.T("启用原版车辆灯光", "Enable stock vehicle lights"), ref s.VehicleStockLights, ModSettings.Default.VehicleStockLights, s);
-                    y += 34f;
-                    ToggleRow(rowW, y, I18n.T("暂停时灯光仍然有效（默认开，转向灯与警报灯继续闪烁）", "Keep lights flashing while paused (on by default; turn signals & emergency lights)"), ref s.PauseLightsActive, ModSettings.Default.PauseLightsActive, s);
-                    y += 34f;
-                    ToggleRow(rowW, y, I18n.T("拉手刹时点亮刹车灯（默认关，含面板驻车）", "Brake lamps on with handbrake (off by default; applies to panel hold too)"), ref s.HandbrakeBrakeLight, ModSettings.Default.HandbrakeBrakeLight, s);
-                    y += 34f;
+                    y += ToggleRow(rowW, y, I18n.T("启用原版车辆灯光", "Enable stock vehicle lights"), ref s.VehicleStockLights, ModSettings.Default.VehicleStockLights, s);
+                    y += ToggleRow(rowW, y, I18n.T("暂停时灯光仍然有效", "Keep lights flashing while paused"),
+                        I18n.T("默认开启 · 转向灯与警报灯继续闪烁", "On by default · turn signals & emergency lights keep flashing"),
+                        ref s.PauseLightsActive, ModSettings.Default.PauseLightsActive, s);
+                    y += ToggleRow(rowW, y, I18n.T("拉手刹时点亮刹车灯", "Brake lamps on with handbrake"),
+                        I18n.T("默认关闭 · 含面板驻车", "Off by default · also applies to panel hold"),
+                        ref s.HandbrakeBrakeLight, ModSettings.Default.HandbrakeBrakeLight, s);
                     y += 10f;
                     y = Section(y, I18n.T("手柄", "Gamepad"));
                     Slider(rowW, ref y, I18n.T("手柄死区", "Gamepad deadzone"), I18n.T("摇杆与扳机低于该阈值视为回中", "Ignore stick/trigger input below this"), ref s.GamepadDeadzone, 0f, 0.4f, "0.00", "", ModSettings.Default.GamepadDeadzone, s);
@@ -3384,13 +3390,13 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("下压力", "Downforce"), I18n.T("高速时增加贴地力", "Extra grip at speed"), ref s.Downforce, 0f, 2.5f, "0.00", "", ModSettings.Default.Downforce, s);
                     y += 10f;
                     y = Section(y, I18n.T("重型车辆", "Heavy Vehicles"));
-                    Slider(rowW, ref y, I18n.T("重型车重心高度", "Heavy vehicle CG height"), I18n.T("100% 为当前调校（货车 30%、公交 32%、高重心厢式车 32% 车高）；越低越稳", "100% = stock (truck 30%, bus 32%, tall van 32% of height); lower is more stable"), ref s.HeavyCgHeightPercent, 80f, 120f, "0", "%", ModSettings.Default.HeavyCgHeightPercent, s);
+                    Slider(rowW, ref y, I18n.T("重型车重心高度", "Heavy vehicle CG height"), I18n.T("100% = 当前调校 · 货车 30% / 公交 32% / 高重心厢式车 32% 车高 · 越低越稳", "100% = stock · truck 30% / bus 32% / tall van 32% of height · lower is more stable"), ref s.HeavyCgHeightPercent, 80f, 120f, "0", "%", ModSettings.Default.HeavyCgHeightPercent, s);
                     Slider(rowW, ref y, I18n.T("重型车过弯稳定上限", "Heavy lateral stability cap"), I18n.T("货车/高重心厢式车占静态翻车阈值的百分比；越低越稳，越高过弯越快", "Trucks / tall vans: percent of static rollover threshold; lower = safer, higher = faster cornering"), ref s.HeavyLateralCapPercent, 50f, 90f, "0", "%", ModSettings.Default.HeavyLateralCapPercent, s);
                     Slider(rowW, ref y, I18n.T("公交过弯稳定上限", "Bus lateral stability cap"), I18n.T("占公交静态翻车阈值的百分比；默认 85%，比货车更少干预、更自然", "Percent of bus static rollover threshold; stock 85%, intervenes slightly less than trucks"), ref s.BusLateralCapPercent, 50f, 90f, "0", "%", ModSettings.Default.BusLateralCapPercent, s);
                     Slider(rowW, ref y, I18n.T("重型车防倾杆强度", "Heavy anti-roll bar strength"), I18n.T("相对悬架弹簧刚度的倍率；0.45x 等于普通车，越高侧倾越小", "Multiple of spring stiffness; 0.45x = normal car, higher = less roll"), ref s.HeavyAntiRollStiffness, 0.45f, 1.20f, "0.00", "x", ModSettings.Default.HeavyAntiRollStiffness, s);
                     Slider(rowW, ref y, I18n.T("重型车侧倾阻尼", "Heavy roll damping"), I18n.T("1.35 等于普通车，越高侧倾收敛越快", "1.35 = normal car, higher settles roll faster"), ref s.HeavyRollDamping, 1.35f, 3.50f, "0.00", "", ModSettings.Default.HeavyRollDamping, s);
-                    Slider(rowW, ref y, I18n.T("货车动力", "Truck power"), I18n.T("相对当前默认（2.40x）的百分比；全局加速缩放仍会叠加", "Percent of stock tuning (2.40x); global acceleration scale still applies"), ref s.TruckPowerPercent, 60f, 160f, "0", "%", ModSettings.Default.TruckPowerPercent, s);
-                    Slider(rowW, ref y, I18n.T("公交动力", "Bus power"), I18n.T("相对当前默认（1.85x）的百分比；全局加速缩放仍会叠加", "Percent of stock tuning (1.85x); global acceleration scale still applies"), ref s.BusPowerPercent, 70f, 150f, "0", "%", ModSettings.Default.BusPowerPercent, s);
+                    Slider(rowW, ref y, I18n.T("货车动力", "Truck power"), I18n.T("相对当前默认 2.40x 的百分比 · 全局加速缩放仍会叠加", "Percent of stock tuning 2.40x · global acceleration scale still applies"), ref s.TruckPowerPercent, 60f, 160f, "0", "%", ModSettings.Default.TruckPowerPercent, s);
+                    Slider(rowW, ref y, I18n.T("公交动力", "Bus power"), I18n.T("相对当前默认 1.85x 的百分比 · 全局加速缩放仍会叠加", "Percent of stock tuning 1.85x · global acceleration scale still applies"), ref s.BusPowerPercent, 70f, 150f, "0", "%", ModSettings.Default.BusPowerPercent, s);
                     y += 10f;
                     y = Section(y, I18n.T("轨道与特种车辆", "Rail & Emergency Vehicles"));
                     Slider(rowW, ref y, I18n.T("轨道极速倍率", "Rail top speed"), I18n.T("按比例调整地铁/城际/经典/货运极速；全局极速缩放仍会叠加", "Scales metro, intercity, classic and freight tops together; global top speed scale still applies"), ref s.RailSpeedPercent, 50f, 150f, "0", "%", ModSettings.Default.RailSpeedPercent, s);
@@ -3402,8 +3408,9 @@ namespace CityHorizon
                 else if (m_tabIndex == 2)
                 {
                     y = Section(y, I18n.T("视角", "Views"));
-                    GUI.Label(new Rect(12f, y, 296f, 32f),
-                        string.Format(I18n.T("默认视角（{0} 切换，直选见键位页）", "Default view ({0} cycles; direct keys: Keys tab)"),
+                    LabelWithNote(new Rect(12f, y, 296f, 32f),
+                        I18n.T("默认视角", "Default view"),
+                        string.Format(I18n.T("{0} 切换 · 直选见键位页", "{0} cycles · direct keys: Keys tab"),
                             GameKeys.Display(GameKeys.Get(s, GameAction.CycleCamera))),
                         m_lbl);
                     for (int i = 0; i < DriveCamera.ViewCount; i++)
@@ -3460,15 +3467,18 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("外部视角 FOV", "Exterior FOV"), I18n.T("引擎盖/保险杠/追尾/车顶等外部视角的基础纵向视野", "Base vertical FOV for hood, bumper, chase, roof and other exterior views"), ref s.ExternalFov, 45f, 100f, "0", "°", ModSettings.Default.ExternalFov, s);
                     Slider(rowW, ref y, I18n.T("追尾距离", "Chase distance"), I18n.T("追尾、航拍、侧拍、环绕的距离倍率", "Distance multiplier for chase, drone, side and orbit views"), ref s.ChaseDistance, 0.7f, 1.5f, "0.00", "x", ModSettings.Default.ChaseDistance, s);
                     Slider(rowW, ref y, I18n.T("追尾高度", "Chase height"), I18n.T("追尾类视角的机位高度倍率", "Height multiplier for chase-family views"), ref s.ChaseHeight, 0.7f, 1.5f, "0.00", "x", ModSettings.Default.ChaseHeight, s);
-                    ToggleRow(rowW, y, I18n.T("入弯视线：转向时追尾镜头自动看向弯内", "Look into turn: chase cameras lean toward the corner"), ref s.LookIntoTurn, ModSettings.Default.LookIntoTurn, s);
-                    y += 34f;
+                    y += ToggleRow(rowW, y, I18n.T("入弯视线", "Look into turn"),
+                        I18n.T("转向时追尾镜头自动看向弯内", "Chase cameras lean toward the corner in turns"),
+                        ref s.LookIntoTurn, ModSettings.Default.LookIntoTurn, s);
                     Slider(rowW, ref y, I18n.T("速度感 FOV", "Speed FOV boost"), I18n.T("越快视野越广，增加速度感", "Wider FOV at high speed"), ref s.SpeedFov, 0f, 40f, "0.0", "°", ModSettings.Default.SpeedFov, s);
-                    ToggleRow(rowW, y, I18n.T("开启动态模糊（高速时出现）", "Enable motion blur (high speed)"), ref s.MotionBlurEnabled, ModSettings.Default.MotionBlurEnabled, s);
-                    y += 34f;
-                    Slider(rowW, ref y, I18n.T("动态模糊强度", "Motion blur strength"), I18n.T("高速行驶时画面边缘的拖影强度（100% = 默认，0 = 关闭）", "Edge streaking at high speed (100% = default, 0 = off)"), ref s.MotionBlurStrength, 0f, 200f, "0", "%", ModSettings.Default.MotionBlurStrength, s, disabled: !s.MotionBlurEnabled);
-                    ToggleRow(rowW, y, I18n.T("开启镜头微振动（关闭后镜头与座舱保持平稳）", "Enable camera shake (off = steady camera and cabin)"), ref s.CameraShakeEnabled, ModSettings.Default.CameraShakeEnabled, s);
-                    y += 34f;
-                    Slider(rowW, ref y, I18n.T("镜头颠簸", "Camera shake"), I18n.T("路面与高速震动强度（1 = 旧版 0.5 的手感）", "Road/speed vibration (1 = old 0.5 feel)"), ref s.CameraShake, 0f, 4f, "0.0", "", ModSettings.Default.CameraShake, s, disabled: !s.CameraShakeEnabled);
+                    y += ToggleRow(rowW, y, I18n.T("开启动态模糊", "Enable motion blur"),
+                        I18n.T("高速时出现", "At high speed"),
+                        ref s.MotionBlurEnabled, ModSettings.Default.MotionBlurEnabled, s);
+                    Slider(rowW, ref y, I18n.T("动态模糊强度", "Motion blur strength"), I18n.T("高速行驶时画面边缘的拖影强度 · 100% = 默认 · 0 = 关闭", "Edge streaking at high speed · 100% = default · 0 = off"), ref s.MotionBlurStrength, 0f, 200f, "0", "%", ModSettings.Default.MotionBlurStrength, s, disabled: !s.MotionBlurEnabled);
+                    y += ToggleRow(rowW, y, I18n.T("开启镜头微振动", "Enable camera shake"),
+                        I18n.T("关闭后镜头与座舱保持平稳", "Off keeps camera and cabin steady"),
+                        ref s.CameraShakeEnabled, ModSettings.Default.CameraShakeEnabled, s);
+                    Slider(rowW, ref y, I18n.T("镜头颠簸", "Camera shake"), I18n.T("路面与高速震动强度 · 1 = 旧版 0.5 的手感", "Road/speed vibration · 1 = old 0.5 feel"), ref s.CameraShake, 0f, 4f, "0.0", "", ModSettings.Default.CameraShake, s, disabled: !s.CameraShakeEnabled);
                     Slider(rowW, ref y, I18n.T("加减速俯仰", "Accel pitch effect"), I18n.T("加速抬头/刹车点头幅度", "Nose lift/dive feel"), ref s.CameraPitchEffect, 0f, 2.5f, "0.00", "", ModSettings.Default.CameraPitchEffect, s);
                     Slider(rowW, ref y, I18n.T("过弯侧倾", "Cornering roll"), I18n.T("过弯时镜头额外倾斜", "Extra camera lean in turns"), ref s.CameraRollEffect, 0f, 2.5f, "0.00", "", ModSettings.Default.CameraRollEffect, s);
                     y += 10f;
@@ -3484,8 +3494,9 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("座椅高度", "Seat height"), I18n.T("调整驾驶员视点高度", "Eye height offset"), ref s.SeatOffsetY, -0.35f, 0.35f, "0.00", "m", ModSettings.Default.SeatOffsetY, s);
                     Slider(rowW, ref y, I18n.T("座椅左右", "Seat lateral"), I18n.T("左右微调视点", "Eye lateral offset"), ref s.SeatOffsetX, -0.5f, 0.5f, "0.00", "m", ModSettings.Default.SeatOffsetX, s);
                     Slider(rowW, ref y, I18n.T("座舱缩放", "Cockpit scale"), I18n.T("整体放大/缩小座舱模型", "Scale the cockpit model"), ref s.CockpitScale, CockpitVisual.MinCockpitScale, 1.4f, "0.00", "x", ModSettings.Default.CockpitScale, s);
-                    ToggleRow(rowW, y, I18n.T("隐藏驾驶 HUD（只保留纯视角画面）", "Hide driving HUD (clean view)"), ref s.HideHud, ModSettings.Default.HideHud, s);
-                    y += 34f;
+                    y += ToggleRow(rowW, y, I18n.T("隐藏驾驶 HUD", "Hide driving HUD"),
+                        I18n.T("只保留纯视角画面", "Clean view without overlays"),
+                        ref s.HideHud, ModSettings.Default.HideHud, s);
                     y += 10f;
                     y = Section(y, I18n.T("中控屏时钟", "Center Screen Clock"));
                     GUI.Label(new Rect(12f, y, 296f, 32f), I18n.T("时间来源", "Time source"), m_lbl);
@@ -3524,41 +3535,48 @@ namespace CityHorizon
                     GUI.Label(new Rect(14f, y, rowW - 30f, clockNoteH + 2f), clockNote, m_noteWrap);
                     y += clockNoteH + 14f;
                     y = Section(y, I18n.T("HUD 动画", "HUD Motion"));
-                    ToggleRow(rowW, y, I18n.T("速度数字切换动画（增大下滑淡入，减小上滑淡入）", "Speed digits: slide + fade (down when increasing, up when decreasing)"), ref s.SpeedNumberAnim, ModSettings.Default.SpeedNumberAnim, s);
-                    y += 34f;
-                    ToggleRow(rowW, y, I18n.T("档位切换动画（升挡下滑淡入，降挡上滑淡入）", "Gear changes: slide + fade (down on upshift, up on downshift)"), ref s.GearNumberAnim, ModSettings.Default.GearNumberAnim, s);
-                    y += 34f;
+                    y += ToggleRow(rowW, y, I18n.T("速度数字切换动画", "Speed digits: slide + fade"),
+                        I18n.T("增大下滑淡入 · 减小上滑淡入", "Down when increasing · up when decreasing"),
+                        ref s.SpeedNumberAnim, ModSettings.Default.SpeedNumberAnim, s);
+                    y += ToggleRow(rowW, y, I18n.T("档位切换动画", "Gear changes: slide + fade"),
+                        I18n.T("升挡下滑淡入 · 降挡上滑淡入", "Down on upshift · up on downshift"),
+                        ref s.GearNumberAnim, ModSettings.Default.GearNumberAnim, s);
                     y += 10f;
                     y = Section(y, I18n.T("轮胎特效", "Tire Effects"));
-                    ToggleRow(rowW, y, I18n.T("漂移与手刹时在地面留下轮胎刹车印", "Leave tire skid marks when drifting or handbraking"), ref s.SkidMarksEnabled, ModSettings.Default.SkidMarksEnabled, s);
-                    y += 34f;
+                    y += ToggleRow(rowW, y, I18n.T("漂移与手刹时在地面留下轮胎刹车印", "Leave tire skid marks when drifting or handbraking"), ref s.SkidMarksEnabled, ModSettings.Default.SkidMarksEnabled, s);
                     if (s.SkidMarksEnabled)
                     {
                         Slider(rowW, ref y, I18n.T("轮胎印浓度", "Tire mark strength"), I18n.T("20% 清淡 · 70% 标准 · 100% 浓黑", "20% subtle · 70% standard · 100% bold"), ref s.SkidMarkStrength, 20f, 100f, "0", "%", ModSettings.Default.SkidMarkStrength, s);
                     }
-                    ToggleRow(rowW, y, I18n.T("漂移与手刹时冒少量轮胎白烟", "A light puff of white tire smoke while drifting or handbraking"), ref s.TireSmokeEnabled, ModSettings.Default.TireSmokeEnabled, s);
-                    y += 34f;
+                    y += ToggleRow(rowW, y, I18n.T("漂移与手刹时冒少量轮胎白烟", "A light puff of white tire smoke while drifting or handbraking"), ref s.TireSmokeEnabled, ModSettings.Default.TireSmokeEnabled, s);
                 }
                 else if (m_tabIndex == 4)
                 {
                     y = Section(y, I18n.T("入口按钮", "Launcher Button"));
-                    ToggleRow(rowW, y, I18n.T("折叠进 Unified UI 面板（关闭则使用右上角独立按钮）", "Fold launcher button into the Unified UI panel (off: standalone button in the Esc column)"), ref s.LauncherFoldUui, ModSettings.Default.LauncherFoldUui, s);
-                    y += 34f;
+                    y += ToggleRow(rowW, y, I18n.T("折叠进 Unified UI 面板", "Fold launcher button into the Unified UI panel"),
+                        I18n.T("关闭则使用右上角独立按钮", "Off: standalone button in the Esc column"),
+                        ref s.LauncherFoldUui, ModSettings.Default.LauncherFoldUui, s);
                     string launcherNote = I18n.T("开启后：检测到 Unified UI 库时，入口按钮会进入 UUI 面板并随面板收起；未检测到则自动继续使用右上角独立按钮。关闭后始终使用右上角 Esc 列的独立按钮。切换立即生效。",
                             "On: the entry button folds into the Unified UI panel when UnifiedUILib is present; if no library is found it falls back to the standalone Esc-column button. Off: always use the standalone button. Changes apply immediately.");
                     float launcherNoteH = Mathf.Max(20f, m_noteSmall.CalcHeight(new GUIContent(launcherNote), rowW - 26f));
                     GUI.Label(new Rect(14f, y, rowW - 26f, launcherNoteH + 2f), launcherNote, m_noteSmall);
                     y += launcherNoteH + 14f;
 
-                    y = Section(y, I18n.T("碰撞（只挡玩家车，不改变原版模拟）", "Collision (blocks only your car; vanilla sim untouched)"));
-                    ToggleRow(rowW, y + 2f, I18n.T("总开关：开启后按下方分类阻挡座驾（默认开，游戏内 X 切换）", "Master switch: apply the block types below (default ON, press X in game)"), ref s.CollisionEnabled, ModSettings.Default.CollisionEnabled, s);
-                    y += 36f;
-                    ToggleRow(rowW, y + 2f, I18n.T("建筑物阻挡座驾（默认开）", "Buildings block the car (default ON)"), ref s.CollideBuildings, ModSettings.Default.CollideBuildings, s, 20f);
-                    y += 34f;
-                    ToggleRow(rowW, y + 2f, I18n.T("车辆阻挡座驾（默认关）", "Vehicles block the car (default OFF)"), ref s.CollideVehicles, ModSettings.Default.CollideVehicles, s, 20f);
-                    y += 34f;
-                    ToggleRow(rowW, y + 2f, I18n.T("行人阻挡座驾（默认关）", "Pedestrians block the car (default OFF)"), ref s.CollidePedestrians, ModSettings.Default.CollidePedestrians, s, 20f);
-                    y += 34f;
+                    y = Section(y, I18n.T("碰撞", "Collision"),
+                        I18n.T("只挡玩家车，不改变原版模拟", "Blocks only your car; vanilla sim untouched"));
+                    y += 2f;
+                    y += ToggleRow(rowW, y, I18n.T("总开关", "Master switch"),
+                        I18n.T("开启后按下方分类阻挡座驾 · 默认开启 · 游戏内 X 切换", "Applies the block types below · on by default · press X in game"),
+                        ref s.CollisionEnabled, ModSettings.Default.CollisionEnabled, s);
+                    y += ToggleRow(rowW, y, I18n.T("建筑物阻挡座驾", "Buildings block the car"),
+                        I18n.T("默认开启", "On by default"),
+                        ref s.CollideBuildings, ModSettings.Default.CollideBuildings, s, 20f);
+                    y += ToggleRow(rowW, y, I18n.T("车辆阻挡座驾", "Vehicles block the car"),
+                        I18n.T("默认关闭", "Off by default"),
+                        ref s.CollideVehicles, ModSettings.Default.CollideVehicles, s, 20f);
+                    y += ToggleRow(rowW, y, I18n.T("行人阻挡座驾", "Pedestrians block the car"),
+                        I18n.T("默认关闭", "Off by default"),
+                        ref s.CollidePedestrians, ModSettings.Default.CollidePedestrians, s, 20f);
                     string colNote = I18n.T("说明：总开关开启时，上面三类分别生效，默认只挡建筑物。碰撞只是几何阻挡，不会推动/损坏对方，也不会触发投诉、死亡或物流变化。座驾不会注册进原版交通。",
                             "Note: the three types above apply independently while the master switch is on; by default only buildings block the car. Collision is purely geometric and never pushes or damages others or triggers complaints, deaths or logistics changes.");
                     float colNoteH = Mathf.Max(20f, m_noteSmall.CalcHeight(new GUIContent(colNote), rowW - 26f));
@@ -3566,8 +3584,10 @@ namespace CityHorizon
                     y += colNoteH + 14f;
 
                     y = Section(y, I18n.T("界面", "Interface"));
-                    ToggleRow(rowW, y, I18n.T("界面动效（按钮、面板、切页与提示的平滑过渡）", "UI motion (smooth transitions for buttons, panels, tabs and toasts)"), ref s.UiAnimations, ModSettings.Default.UiAnimations, s);
-                    y += 36f;
+                    y += ToggleRow(rowW, y, I18n.T("界面动效", "UI motion"),
+                        I18n.T("按钮、面板、切页与提示的平滑过渡", "Smooth transitions for buttons, panels, tabs and toasts"),
+                        ref s.UiAnimations, ModSettings.Default.UiAnimations, s);
+                    y += 2f;
 
                     y = Section(y, I18n.T("语言", "Language"));
                     GUI.Label(new Rect(12f, y + 2f, 296f, 30f), I18n.T("界面语言", "Interface language"), m_lbl);
@@ -3614,41 +3634,51 @@ namespace CityHorizon
                 else if (m_tabIndex == 5)
                 {
                     y = Section(y, I18n.T("小地图", "Minimap"));
-                    ToggleRow(rowW, y, I18n.T("驾驶时在左下角显示导航小地图", "Show the navigation minimap while driving"), ref s.MinimapEnabled, ModSettings.Default.MinimapEnabled, s);
-                    y += 34f;
-                    ToggleRow(rowW, y, I18n.T("车头朝上（关闭则固定北向朝上）", "Heading up (off = fixed north up)"), ref s.MinimapHeadingUp, ModSettings.Default.MinimapHeadingUp, s);
-                    y += 34f;
-                    ToggleRow(rowW, y, I18n.T("随车速自动缩放视野（越快看得越远）", "Auto zoom with speed (see farther at speed)"), ref s.MinimapAutoZoom, ModSettings.Default.MinimapAutoZoom, s);
-                    y += 36f;
+                    y += ToggleRow(rowW, y, I18n.T("驾驶时在左下角显示导航小地图", "Show the navigation minimap while driving"), ref s.MinimapEnabled, ModSettings.Default.MinimapEnabled, s);
+                    y += ToggleRow(rowW, y, I18n.T("车头朝上", "Heading up"),
+                        I18n.T("关闭则固定北向朝上", "Off = fixed north up"),
+                        ref s.MinimapHeadingUp, ModSettings.Default.MinimapHeadingUp, s);
+                    y += ToggleRow(rowW, y, I18n.T("随车速自动缩放视野", "Auto zoom with speed"),
+                        I18n.T("越快看得越远", "See farther at speed"),
+                        ref s.MinimapAutoZoom, ModSettings.Default.MinimapAutoZoom, s);
+                    y += 2f;
                     Slider(rowW, ref y, I18n.T("小地图大小", "Minimap size"), I18n.T("0.80 小巧 · 1.00 标准 · 1.40 醒目", "0.80 compact · 1.00 standard · 1.40 large"), ref s.MinimapScale, 0.8f, 1.4f, "0.00", "x", ModSettings.Default.MinimapScale, s);
                     y += 10f;
                     y = Section(y, I18n.T("3D 导航引导线", "3D Route Guide"));
-                    ToggleRow(rowW, y, I18n.T("驾驶时在路面显示 3D 导航引导线（光带 + 终点光环）", "Show the 3D navigation guide on the road while driving (ribbon + destination halo)"), ref s.GuidelineEnabled, ModSettings.Default.GuidelineEnabled, s);
-                    y += 34f;
+                    y += ToggleRow(rowW, y, I18n.T("驾驶时在路面显示 3D 导航引导线", "Show the 3D navigation guide on the road while driving"),
+                        I18n.T("光带 + 终点光环", "Ribbon + destination halo"),
+                        ref s.GuidelineEnabled, ModSettings.Default.GuidelineEnabled, s);
                     if (s.GuidelineEnabled)
                     {
-                        ToggleRow(rowW, y, I18n.T("显示流向提示（关闭后只保留柔光带）", "Show flow markers (off = soft light ribbon only)"), ref s.GuidelineChevrons, ModSettings.Default.GuidelineChevrons, s, 20f);
-                        y += 32f;
+                        y += ToggleRow(rowW, y, I18n.T("显示流向提示", "Show flow markers"),
+                            I18n.T("关闭后只保留柔光带", "Off = soft light ribbon only"),
+                            ref s.GuidelineChevrons, ModSettings.Default.GuidelineChevrons, s, 20f);
                         if (s.GuidelineChevrons)
                         {
-                            ToggleRow(rowW, y, I18n.T("流向样式：流光光梭（关闭后改用箭头）", "Flow style: flowing light shuttles (off = classic chevrons)"), ref s.GuidelineComets, ModSettings.Default.GuidelineComets, s, 40f);
-                            y += 32f;
+                            y += ToggleRow(rowW, y, I18n.T("流向样式：流光光梭", "Flow style: flowing light shuttles"),
+                                I18n.T("关闭后改用箭头", "Off = classic chevrons"),
+                                ref s.GuidelineComets, ModSettings.Default.GuidelineComets, s, 40f);
                         }
-                        ToggleRow(rowW, y, I18n.T("终点脉冲光环（接近目的地时出现）", "Pulsing destination halo (appears as you approach)"), ref s.GuidelineDestHalo, ModSettings.Default.GuidelineDestHalo, s, 20f);
-                        y += 36f;
+                        y += ToggleRow(rowW, y, I18n.T("终点脉冲光环", "Pulsing destination halo"),
+                            I18n.T("接近目的地时出现", "Appears as you approach"),
+                            ref s.GuidelineDestHalo, ModSettings.Default.GuidelineDestHalo, s, 20f);
+                        y += 2f;
                         Slider(rowW, ref y, I18n.T("引导线长度", "Guide length"), I18n.T("45 精简 · 80 标准 · 120 远景", "45 compact · 80 standard · 120 long-range"), ref s.GuidelineRange, 45f, 120f, "0", " m", ModSettings.Default.GuidelineRange, s);
                         Slider(rowW, ref y, I18n.T("引导线亮度", "Guide brightness"), I18n.T("35% 低调 · 85% 标准 · 100% 醒目", "35% subtle · 85% standard · 100% bold"), ref s.GuidelineBrightness, 35f, 100f, "0", "%", ModSettings.Default.GuidelineBrightness, s);
                     }
                     y += 10f;
                     y = Section(y, I18n.T("城市地图", "City Map"));
-                    ToggleRow(rowW, y, I18n.T("显示建筑轮廓（关闭后地图更简洁）", "Show building footprints (cleaner map when off)"), ref s.MapShowBuildings, ModSettings.Default.MapShowBuildings, s);
-                    y += 34f;
+                    y += ToggleRow(rowW, y, I18n.T("显示建筑轮廓", "Show building footprints"),
+                        I18n.T("关闭后地图更简洁", "Cleaner map when off"),
+                        ref s.MapShowBuildings, ModSettings.Default.MapShowBuildings, s);
                     if (s.MapShowBuildings)
                     {
-                        ToggleRow(rowW, y, I18n.T("按建筑类型着色（关闭后统一为中性蓝灰）", "Colour buildings by type (off = neutral slate)"), ref s.MapColorBuildings, ModSettings.Default.MapColorBuildings, s, 20f);
-                        y += 34f;
-                        ToggleRow(rowW, y, I18n.T("拖动时保留旧版建筑拖尾残影（趣味效果，默认关闭）", "Keep legacy building drag trails while panning (fun effect, off by default)"), ref s.MapBuildingTrail, ModSettings.Default.MapBuildingTrail, s, 20f);
-                        y += 34f;
+                        y += ToggleRow(rowW, y, I18n.T("按建筑类型着色", "Colour buildings by type"),
+                            I18n.T("关闭后统一为中性蓝灰", "Off = neutral slate"),
+                            ref s.MapColorBuildings, ModSettings.Default.MapColorBuildings, s, 20f);
+                        y += ToggleRow(rowW, y, I18n.T("拖动时保留旧版建筑拖尾残影", "Keep legacy building drag trails while panning"),
+                            I18n.T("趣味效果 · 默认关闭", "Fun effect · off by default"),
+                            ref s.MapBuildingTrail, ModSettings.Default.MapBuildingTrail, s, 20f);
                     }
                     y += 2f;
                     string note = I18n.T("快捷操作：按 " + GameKeys.Display(GameKeys.Get(s, GameAction.Map)) + " 打开 / 关闭城市地图（驾驶时打开会暂停自己的车辆）；左键点击道路设为目的地；滚轮缩放、中键拖拽平移、右键清除目的地。偏离路线约 30 米会自动重算，接近目的地自动结束导航。",
@@ -3802,8 +3832,8 @@ namespace CityHorizon
         {
             float y = startY;
             int[] keyDefaults = GameKeys.Defaults();
-            y = Section(y, I18n.T("键盘键位（点击右侧按键后按下新键；Esc 或点击空白处取消）",
-                                   "Keyboard bindings (click a key, then press the new one; Esc or a click cancels)"));
+            y = Section(y, I18n.T("键盘键位", "Keyboard bindings"),
+                        I18n.T("点击右侧按键后按下新键 · Esc 或点击空白处取消", "Click a key, then press the new one · Esc or click elsewhere cancels"));
 
             if (m_captureAction >= 0)
             {
@@ -3922,7 +3952,7 @@ namespace CityHorizon
             return y + keyNoteH + 14f;
         }
 
-        private float Section(float y, string title)
+        private float Section(float y, string title, string note = null)
         {
             Color old = GUI.color;
             GUI.color = PageColor(Color.white);
@@ -3931,9 +3961,28 @@ namespace CityHorizon
             float tw = m_section.CalcSize(new GUIContent(title)).x;
             GUI.Label(new Rect(12f, y, tw + 10f, 20f), title, m_section);
             float lineX = 12f + tw + 14f;
+            if (!string.IsNullOrEmpty(note))
+            {
+                const float noteGap = 10f;
+                float noteW = m_hint.CalcSize(new GUIContent(note)).x;
+                GUI.Label(new Rect(12f + tw + noteGap, y, Mathf.Max(40f, m_contentW - 12f - tw - noteGap), 20f), note, m_hint);
+                lineX = 12f + tw + noteGap + noteW + 14f;
+            }
             if (lineX < m_contentW)
                 GUI.DrawTexture(new Rect(lineX, y + 9f, m_contentW - lineX, 1f), m_texHairline);
             return y + 30f;
+        }
+
+        private void LabelWithNote(Rect r, string label, string note, GUIStyle style)
+        {
+            float lw = style.CalcSize(new GUIContent(label)).x;
+            GUI.Label(new Rect(r.x, r.y, Mathf.Min(r.width, lw + 2f), r.height), label, style);
+            if (string.IsNullOrEmpty(note)) return;
+            const float gap = 10f;
+            float nx = r.x + lw + gap;
+            float nw = r.xMax - nx;
+            if (nw > 4f)
+                GUI.Label(new Rect(nx, r.y, nw, r.height), note, m_hint);
         }
 
         private static Rect ResetButtonRect(float rowW, float centerY)
@@ -3964,13 +4013,34 @@ namespace CityHorizon
             return clicked;
         }
 
-        private void ToggleRow(float rowW, float y, string label, ref bool value, bool defaultValue, ModSettings s, float indent = 0f)
+        private float ToggleRow(float rowW, float y, string label, ref bool value, bool defaultValue, ModSettings s, float indent = 0f)
+        {
+            return ToggleRow(rowW, y, label, null, ref value, defaultValue, s, indent);
+        }
+
+        private float ToggleRow(float rowW, float y, string label, string note, ref bool value, bool defaultValue, ModSettings s, float indent = 0f)
         {
             float x = 12f + indent;
             Rect r = new Rect(x, y + 2f, Mathf.Max(40f, rowW - ResetSlotW - x), 28f);
+            const float textOffset = 28f;
+            float textX = r.x + textOffset;
+            float avail = Mathf.Max(24f, r.width - textOffset - 6f);
+            bool hasNote = !string.IsNullOrEmpty(note);
+            bool inlineNote = false;
+            float wrapNoteH = 0f;
+            if (hasNote)
+            {
+                float titleW = m_toggleLabel.CalcSize(new GUIContent(label)).x;
+                float noteW = m_hint.CalcSize(new GUIContent(note)).x;
+                inlineNote = titleW + 10f + noteW <= avail;
+                if (!inlineNote)
+                    wrapNoteH = Mathf.Max(16f, m_hintWrap.CalcHeight(new GUIContent(note), avail));
+            }
             bool old = value;
-            bool nv = CheckBox(r, value, label);
+            bool nv = CheckBox(r, value, label, inlineNote ? note : null);
             if (nv != old) { value = nv; s.Dirty = true; }
+            if (hasNote && !inlineNote)
+                GUI.Label(new Rect(textX, y + 27f, avail, wrapNoteH + 2f), note, m_hintWrap);
             Rect rr = ResetButtonRect(rowW, y + 16f);
             if (ResetButton(rr, value != defaultValue, RectKey(rr, label, 0x6F0D5E11)) && value != defaultValue)
             {
@@ -3978,9 +4048,10 @@ namespace CityHorizon
                 s.Dirty = true;
                 ClearSliderEdit();
             }
+            return wrapNoteH > 0f ? 28f + wrapNoteH + 8f : 34f;
         }
 
-        private bool CheckBox(Rect r, bool value, string label)
+        private bool CheckBox(Rect r, bool value, string label, string note = null)
         {
             Event e = Event.current;
             bool hover = !m_pageDrawOnly && e != null && r.Contains(e.mousePosition);
@@ -4013,8 +4084,18 @@ namespace CityHorizon
             }
             Color baseText = m_toggleLabel.normal.textColor;
             if (hv > 0.002f) m_toggleLabel.normal.textColor = Color.Lerp(baseText, m_toggleLabel.hover.textColor, hv);
-            GUI.Label(new Rect(r.x + bs + 12f, r.y, r.width - bs - 12f, r.height), label, m_toggleLabel);
+            float textX = r.x + bs + 12f;
+            float textW = r.width - bs - 12f;
+            GUI.Label(new Rect(textX, r.y, textW, r.height), label, m_toggleLabel);
             m_toggleLabel.normal.textColor = baseText;
+            if (!string.IsNullOrEmpty(note))
+            {
+                float titleW = Mathf.Min(textW, m_toggleLabel.CalcSize(new GUIContent(label)).x);
+                float noteX = textX + titleW + 10f;
+                float noteW = r.xMax - noteX;
+                if (noteW > 4f)
+                    GUI.Label(new Rect(noteX, r.y, noteW, r.height), note, m_hint);
+            }
             return value;
         }
 
