@@ -37,9 +37,11 @@ namespace CityHorizon
         // Match vanilla AI traffic speed scale: City Horizon's dashboard and internal driving physics
         // stay in real km/h, but the world displacement of the driven vehicle is multiplied by 2.16
         // (108 km/h actual per 50 km/h displayed; vanilla road = 8 * speedLimit * 3.75 * 3.6, and rail
-        // uses the same 3.75 Hz / 13.5 km/h-per-unit scale). Off by default.
-        public bool MatchVanillaTrafficSpeed = false;
+        // uses the same 3.75 Hz / 13.5 km/h-per-unit scale). On by default.
+        public bool MatchVanillaTrafficSpeed = true;
         public const float VanillaTrafficSpeedScale = 108f / 50f;
+        // Bumped when driving defaults change so old XML configs migrate once.
+        public int DrivingDefaultsVersion = 0;
         // Brake lamps follow the driver's service brake pedal only by default; this optional
         // switch also lights them while the handbrake / panel auto-hold is applied. Off by default.
         public bool HandbrakeBrakeLight = false;
@@ -135,6 +137,10 @@ namespace CityHorizon
         // Centre screen + digital cluster clock source: false = local PC time, true = city game time.
         public bool ScreenClockGameTime = false;
         public bool HideHud = false;
+        // Bottom full-width key-hint strip shown while driving. On by default.
+        public bool ShowShortcutHints = true;
+        // Driving HUD enters/exits by sliding in from the screen edges (otherwise fades). On by default.
+        public bool HudFlyInAnim = true;
         public bool SpeedNumberAnim = true;
         public bool GearNumberAnim = true;
         // Smooth transition animations for the mod UI (buttons, checkboxes, panels, tabs, toasts, turn card).
@@ -326,6 +332,17 @@ namespace CityHorizon
                     migrated = true;
                     CHLog.Info("Migrated heavy-vehicle lateral stability cap stock value (75% -> 80%).");
                 }
+                if (s.DrivingDefaultsVersion < 1)
+                {
+                    // Vanilla traffic speed matching stock default switched from off to on
+                    // (world motion ×2.16). A saved false is indistinguishable from an
+                    // untouched stock value, so old configs are migrated once; the switch can
+                    // still be turned off again in settings afterwards.
+                    s.MatchVanillaTrafficSpeed = true;
+                    s.DrivingDefaultsVersion = 1;
+                    migrated = true;
+                    CHLog.Info("Migrated match vanilla traffic speed stock default (off -> on, world motion x2.16).");
+                }
                 // A settings file recovered from the backup copy is written back to the main
                 // path on the next save opportunity.
                 if (migrated || recovered) s.Dirty = true;
@@ -336,6 +353,7 @@ namespace CityHorizon
                 s.CollisionDefaultsVersion = 2;
                 s.CameraDefaultsVersion = 5;
                 s.HeavyTuningDefaultsVersion = 1;
+                s.DrivingDefaultsVersion = 1;
             }
             return s;
         }
@@ -556,6 +574,7 @@ namespace CityHorizon
             AccelerationScale = d.AccelerationScale;
             SpeedScale = d.SpeedScale;
             MatchVanillaTrafficSpeed = d.MatchVanillaTrafficSpeed;
+            DrivingDefaultsVersion = 1;
             HandbrakeBrakeLight = d.HandbrakeBrakeLight;
             MenuPauseVehicle = d.MenuPauseVehicle;
             MenuPauseSimulation = d.MenuPauseSimulation;
@@ -612,6 +631,8 @@ namespace CityHorizon
             CockpitScale = d.CockpitScale;
             ScreenClockGameTime = d.ScreenClockGameTime;
             HideHud = d.HideHud;
+            ShowShortcutHints = d.ShowShortcutHints;
+            HudFlyInAnim = d.HudFlyInAnim;
             SpeedNumberAnim = d.SpeedNumberAnim;
             GearNumberAnim = d.GearNumberAnim;
             UiAnimations = d.UiAnimations;

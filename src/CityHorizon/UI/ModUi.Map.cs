@@ -1266,10 +1266,11 @@ namespace CityHorizon
         private void DrawNavigation(ModSettings s, HudData h)
         {
             if (Nav == null) return;
+            if (m_hudAlpha <= 0.002f || m_hudFlyHidden > 0.999f) return;
             const float inset = 6f;
             float inner = Mathf.Round(196f * Mathf.Clamp(s.MinimapScale, 0.8f, 1.4f));
             float outer = inner + inset * 2f;
-            float ox = 16f;
+            float ox = 16f - m_hudFlyHidden * (Mathf.Max(outer, 286f) + 40f);
             float oy = m_vh - 26f - 12f - outer;
             float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0.001f, 0.05f);
 
@@ -1284,7 +1285,7 @@ namespace CityHorizon
 
             // ---------------- minimap panel ----------------
             Color oldCol = GUI.color;
-            GUI.color = Color.white;
+            GUI.color = new Color(1f, 1f, 1f, m_hudAlpha);
             GUI.Box(new Rect(ox - 8f, oy - 5f, outer + 16f, outer + 16f), GUIContent.none, m_boxShadow);
             GUI.Box(new Rect(ox, oy, outer, outer), GUIContent.none, m_boxHud);
             Rect ir = new Rect(ox + inset, oy + inset, inner, inner);
@@ -1292,8 +1293,12 @@ namespace CityHorizon
 
             if (Nav.MinimapReady)
             {
-                Vector2 vpos = Nav.HasVehicle ? Nav.VehiclePos : Vector2.zero;
-                float yaw = Nav.HasVehicle ? Nav.VehicleYaw : 0f;
+                // While exiting after the vehicle is released, keep showing the last minimap
+                // centre/heading/detail instead of jumping to world origin or resampling.
+                bool hasVeh = Nav.HasVehicle;
+                bool freezeMini = m_hudExiting && !hasVeh;
+                Vector2 vpos = hasVeh ? Nav.VehiclePos : (freezeMini ? m_miniTexCenter : Vector2.zero);
+                float yaw = hasVeh ? Nav.VehicleYaw : (freezeMini ? m_miniTexYaw : 0f);
                 if (!m_miniInit)
                 {
                     m_miniInit = true;
@@ -1305,16 +1310,19 @@ namespace CityHorizon
                 if (m_miniFrame != Time.frameCount)
                 {
                     m_miniFrame = Time.frameCount;
-                    float dyaw = Mathf.DeltaAngle(m_miniYaw, yaw);
-                    if (Mathf.Abs(dyaw) > 100f) m_miniYaw = yaw;
-                    else m_miniYaw = Mathf.LerpAngle(m_miniYaw, yaw, 1f - Mathf.Exp(-dt * 7f));
-                    float targetView = 470f;
-                    if (s.MinimapAutoZoom)
+                    if (!freezeMini)
                     {
-                        float sf = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(Mathf.Abs(Nav.VehicleSpeedKmh) / 95f));
-                        targetView = Mathf.Lerp(420f, 660f, sf);
+                        float dyaw = Mathf.DeltaAngle(m_miniYaw, yaw);
+                        if (Mathf.Abs(dyaw) > 100f) m_miniYaw = yaw;
+                        else m_miniYaw = Mathf.LerpAngle(m_miniYaw, yaw, 1f - Mathf.Exp(-dt * 7f));
+                        float targetView = 470f;
+                        if (s.MinimapAutoZoom)
+                        {
+                            float sf = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(Mathf.Abs(Nav.VehicleSpeedKmh) / 95f));
+                            targetView = Mathf.Lerp(420f, 660f, sf);
+                        }
+                        m_miniView = Mathf.Lerp(m_miniView, targetView, 1f - Mathf.Exp(-dt * 2.6f));
                     }
-                    m_miniView = Mathf.Lerp(m_miniView, targetView, 1f - Mathf.Exp(-dt * 2.6f));
                 }
 
                 float ppm = inner / m_miniView;
@@ -1347,7 +1355,10 @@ namespace CityHorizon
                                  || (vpos - m_miniTexCenter).sqrMagnitude > moveEps * moveEps
                                  || Mathf.Abs(Mathf.DeltaAngle(m_miniTexYaw, shownYaw)) > 0.3f
                                  || Mathf.Abs(m_miniTexView - m_miniView) > 1.5f;
-                if (miniDirty && m_miniTexFrame != Time.frameCount)
+                // Do not resample 256x256 minimap pixels while the HUD is sliding/fading out:
+                // the texture is only visible for a quarter second and is already frozen (or can
+                // stay one frame stale for that long) without affecting the exit animation.
+                if (!m_hudExiting && !freezeMini && miniDirty && m_miniTexFrame != Time.frameCount)
                 {
                     m_miniTexFrame = Time.frameCount;
                     if (Nav.SampleMinimap(m_miniPx, MiniTexSize, vpos, m_miniView, shownYaw))
@@ -1371,7 +1382,7 @@ namespace CityHorizon
                 {
                     // ---- map texture (already rotated on the CPU, drawn unrotated) ----
                     Color oc = GUI.color;
-                    GUI.color = Color.white;
+                    GUI.color = new Color(1f, 1f, 1f, m_hudAlpha);
                     GUI.DrawTexture(new Rect(0f, 0f, inner, inner), m_miniTex, ScaleMode.StretchToFill, false);
                     GUI.color = oc;
 
@@ -1473,7 +1484,7 @@ namespace CityHorizon
 
         private void DrawTurnCard(ModSettings s, float x, float bottom, float width, float alpha)
         {
-            if (alpha <= 0.002f) return;
+            if (alpha <= 0.002f || m_hudAlpha <= 0.002f) return;
             const float hcard = 62f;
             float y = bottom - hcard;
             Color oldCol = GUI.color;
@@ -1581,7 +1592,7 @@ namespace CityHorizon
             bool drawIconError = m_turnCalcIconError;
             y += m_turnCalcSlideOff;
 
-            GUI.color = new Color(1f, 1f, 1f, alpha);
+            GUI.color = new Color(1f, 1f, 1f, alpha * m_hudAlpha);
             GUI.Box(new Rect(x - 8f, y - 5f, width + 16f, hcard + 14f), GUIContent.none, m_boxShadow);
             GUI.Box(new Rect(x, y, width, hcard), GUIContent.none, m_boxHud);
             DrawTurnBadge(new Rect(x + 13f, y + 13f, 36f, 36f), drawIcon, drawIconCol, drawIconError, alpha);
@@ -1594,13 +1605,13 @@ namespace CityHorizon
             if (pw > 4f)
             {
                 Color pc = GUI.color;
-                GUI.color = new Color(1f, 1f, 1f, 0.12f * alpha);
+                GUI.color = new Color(1f, 1f, 1f, 0.12f * alpha * m_hudAlpha);
                 GUI.DrawTexture(new Rect(x + 14f, y + hcard - 6f, pw, 2f), m_texWhite);
                 float frac = (Nav.HasGuidance && Nav.Route != null && Nav.Route.Length > 0.1f)
                     ? Mathf.Clamp01(1f - Nav.RemainingDistance / Nav.Route.Length) : 0f;
                 if (frac > 0.003f)
                 {
-                    GUI.color = new Color(m_cAccent.r, m_cAccent.g, m_cAccent.b, alpha);
+                    GUI.color = new Color(m_cAccent.r, m_cAccent.g, m_cAccent.b, alpha * m_hudAlpha);
                     GUI.DrawTexture(new Rect(x + 14f, y + hcard - 6f, Mathf.Max(2f, pw * frac), 2f), m_texWhite);
                 }
                 GUI.color = pc;

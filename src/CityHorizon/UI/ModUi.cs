@@ -350,6 +350,21 @@ namespace CityHorizon
         private float m_hudViewWidth;
         private string m_hudColTextCache;
         private float m_hudColWidth;
+        // Driving HUD enter/exit transition: 0 = fully hidden, 1 = settled. The visual
+        // position/alpha is derived from an ease-out of this linear progress each frame.
+        private readonly HudData m_hudSnapshot = new HudData();
+        private float m_hudAnimP = 1f;
+        private int m_hudAnimDir; // 1 entering, -1 exiting, 0 settled/hidden
+        private bool m_hudWasDriving;
+        private float m_hudAlpha = 1f;
+        private float m_hudFlyHidden;
+        private bool m_hudExiting;
+        // Per-frame visual result cached by UpdateHudLifecycle so the several OnGUI events
+        // in a frame share one easing/branching result instead of recomputing it each pass.
+        private float m_hudFrameAlpha = 1f;
+        private float m_hudFrameFlyHidden;
+        private const float HudEnterDuration = 0.34f;
+        private const float HudExitDuration = 0.24f;
         private static readonly string[] DigitGlyphs = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" };
 
         private Font m_font;
@@ -1287,12 +1302,12 @@ namespace CityHorizon
         // ------------------------------------------------------------ shared chrome / layout helpers
         private Color PageColor(Color c)
         {
-            return new Color(c.r, c.g, c.b, c.a * m_pageAlpha);
+            return new Color(c.r, c.g, c.b, c.a * m_pageAlpha * m_hudAlpha);
         }
 
         private Color PageColor(float r, float g, float b, float a = 1f)
         {
-            return new Color(r, g, b, a * m_pageAlpha);
+            return new Color(r, g, b, a * m_pageAlpha * m_hudAlpha);
         }
 
         private void DrawWindowFrameBox(float px, float py, float pw, float ph)
@@ -1604,6 +1619,7 @@ namespace CityHorizon
                 {
                     m_animFrame = Time.frameCount;
                     m_animDt = Mathf.Clamp(Time.unscaledDeltaTime, 0.001f, 0.05f);
+                    UpdateHudLifecycle(s, hud);
                 }
                 bool anyPanel = MapOpen || GarageOpen || SettingsOpen;
                 Event drawEvent = Event.current;
@@ -1677,7 +1693,9 @@ namespace CityHorizon
                     else
                     {
                         bool placingVisible = hud != null && !hud.Driving && hud.Placing;
-                        if (hud != null && hud.Driving) DrawHud(s, hud);
+                        if (hud != null && hud.Driving) DrawHud(s, hud, false);
+                        else if (m_hudAnimDir < 0 && m_hudAnimP > 0.0001f && m_hudSnapshot.Driving)
+                            DrawHud(s, m_hudSnapshot, true);
                         else if (placingVisible) DrawPlacementHint(s, hud);
                         if (m_placeFadeActive && !placingVisible)
                             DrawPlacementHint(s, m_placeHintSnapshot);
@@ -1706,6 +1724,93 @@ namespace CityHorizon
             dst.PlaceRail = src.PlaceRail;
             dst.PlaceReason = src.PlaceReason;
             dst.PlaceYawOffset = src.PlaceYawOffset;
+        }
+
+        private static void CopyHudData(HudData dst, HudData src)
+        {
+            dst.Driving = src.Driving;
+            dst.CollisionEnabled = src.CollisionEnabled;
+            dst.Handbrake = src.Handbrake;
+            dst.Rail = src.Rail;
+            dst.OnRoad = src.OnRoad;
+            dst.UsingGamepad = src.UsingGamepad;
+            dst.SpeedKmh = src.SpeedKmh;
+            dst.Rpm = src.Rpm;
+            dst.IdleRpm = src.IdleRpm;
+            dst.RedlineRpm = src.RedlineRpm;
+            dst.GearText = src.GearText;
+            dst.ViewName = src.ViewName;
+            dst.AssistMode = src.AssistMode;
+            dst.AssistTargetKmh = src.AssistTargetKmh;
+            dst.AssistChangedAt = src.AssistChangedAt;
+            dst.Placing = src.Placing;
+            dst.PlaceHasSpot = src.PlaceHasSpot;
+            dst.PlaceValid = src.PlaceValid;
+            dst.PlaceOnRoad = src.PlaceOnRoad;
+            dst.PlaceRail = src.PlaceRail;
+            dst.PlaceReason = src.PlaceReason;
+            dst.PlaceYawOffset = src.PlaceYawOffset;
+        }
+
+        /// <summary>
+        /// Tracks driving sessions independently of which UI panel is open so opening or
+        /// closing the map/garage/settings never replays the HUD entrance. The transition
+        /// progress advances once per frame; visual easing is applied when drawing.
+        /// </summary>
+        private void UpdateHudLifecycle(ModSettings s, HudData hud)
+        {
+            bool driving = hud != null && hud.Driving;
+            bool animate = s == null || s.UiAnimations;
+            if (!animate)
+            {
+                if (driving) CopyHudData(m_hudSnapshot, hud);
+                m_hudAnimDir = 0;
+                m_hudAnimP = driving ? 1f : 0f;
+                m_hudWasDriving = driving;
+            }
+            else
+            {
+                bool transitioned = false;
+                if (driving && !m_hudWasDriving)
+                {
+                    // Fresh session starts fully hidden; if we were already leaving, keep the
+                    // current progress so an immediate re-entry reverses smoothly from where it is.
+                    if (m_hudAnimDir >= 0) m_hudAnimP = 0f;
+                    m_hudAnimDir = 1;
+                    transitioned = true;
+                }
+                else if (!driving && m_hudWasDriving)
+                {
+                    if (m_hudAnimDir <= 0) m_hudAnimP = 1f;
+                    m_hudAnimDir = -1;
+                    transitioned = true;
+                }
+                if (driving) CopyHudData(m_hudSnapshot, hud);
+                m_hudWasDriving = driving;
+
+                if (m_hudAnimDir != 0 && !transitioned)
+                {
+                    float dur = m_hudAnimDir > 0 ? HudEnterDuration : HudExitDuration;
+                    m_hudAnimP += (m_hudAnimDir > 0 ? 1f : -1f) * (m_animDt / Mathf.Max(0.01f, dur));
+                    if (m_hudAnimP >= 1f)
+                    {
+                        m_hudAnimP = 1f;
+                        m_hudAnimDir = 0;
+                    }
+                    else if (m_hudAnimP <= 0f)
+                    {
+                        m_hudAnimP = 0f;
+                        m_hudAnimDir = 0;
+                    }
+                }
+            }
+
+            // Cache the eased visual state once for this frame. When the global motion toggle
+            // is off, the progress is snapped to 0/1 so this still yields instant on/off.
+            float vis = TabEaseOut(m_hudAnimP);
+            bool fly = s == null || s.HudFlyInAnim;
+            m_hudFrameAlpha = fly ? 1f : vis;
+            m_hudFrameFlyHidden = fly ? 1f - vis : 0f;
         }
 
         private void UpdatePlacementHintAnim(bool placingNow, HudData hud)
@@ -2279,22 +2384,53 @@ namespace CityHorizon
         }
 
         // ------------------------------------------------------------ HUD
-        private void DrawHud(ModSettings s, HudData h)
+        private void DrawHud(ModSettings s, HudData h, bool exiting)
         {
-            if (s.HideHud) return;
+            if (s.HideHud || m_hudFrameAlpha <= 0.002f) return;
+            float prevHudAlpha = m_hudAlpha;
+            float prevHudFlyHidden = m_hudFlyHidden;
+            bool prevHudExiting = m_hudExiting;
+            Color prevGui = GUI.color;
+            m_hudAlpha = m_hudFrameAlpha;
+            m_hudFlyHidden = m_hudFrameFlyHidden;
+            m_hudExiting = exiting;
+            GUI.color = new Color(1f, 1f, 1f, m_hudAlpha);
+            try
+            {
+                DrawHudCore(s, h);
+            }
+            finally
+            {
+                GUI.color = prevGui;
+                m_hudAlpha = prevHudAlpha;
+                m_hudFlyHidden = prevHudFlyHidden;
+                m_hudExiting = prevHudExiting;
+            }
+        }
+
+        private void DrawHudCore(ModSettings s, HudData h)
+        {
+            Color old = GUI.color;
+            // Fully slid out (first entry frame): the speed/minimap panels are off-screen and
+            // DrawNavigation would early-out anyway, so only the fixed shortcut strip remains.
+            if (m_hudFlyHidden > 0.999f)
+            {
+                DrawHudShortcutStrip(s, h, old);
+                return;
+            }
+
             DrawNavigation(s, h);
 
             float pw = 318f, ph = 124f;
-            float px = m_vw - 16f - pw;
+            float px = m_vw - 16f - pw + m_hudFlyHidden * (pw + 40f);
             float py = m_vh - 26f - 12f - ph;
-            Color old = GUI.color;
-            GUI.color = Color.white;
+            GUI.color = new Color(1f, 1f, 1f, m_hudAlpha);
             GUI.Box(new Rect(px, py, pw, ph), GUIContent.none, m_boxHudShadow);
             // Same glass surface as the settings/garage panels, dialled a bit more see-through
             // so the road stays visible behind the driving readout.
-            GUI.color = new Color(1f, 1f, 1f, 0.72f);
+            GUI.color = new Color(1f, 1f, 1f, 0.72f * m_hudAlpha);
             GUI.Box(new Rect(px, py, pw, ph), GUIContent.none, m_boxWindow);
-            GUI.color = Color.white;
+            GUI.color = new Color(1f, 1f, 1f, m_hudAlpha);
 
             // Speed assist status pill, tucked above the speed card's right edge.
             float now = Time.unscaledTime;
@@ -2318,13 +2454,13 @@ namespace CityHorizon
                 float pillX = px + pw - pillW;
                 float pillY = py - 30f - 3.5f * pulse;
                 Color pc = GUI.color;
-                GUI.color = new Color(1f, 1f, 1f, assistFade);
+                GUI.color = new Color(1f, 1f, 1f, assistFade * m_hudAlpha);
                 GUI.Box(new Rect(pillX, pillY, pillW, pillH), GUIContent.none,
                     h.AssistMode == 1 ? m_boxAssistCruise : m_boxAssistLimit);
                 Color tint = h.AssistMode == 1
                     ? new Color(0.50f, 0.83f, 0.97f, 1f)
                     : new Color(0.95f, 0.72f, 0.38f, 1f);
-                GUI.color = new Color(tint.r, tint.g, tint.b, assistFade);
+                GUI.color = new Color(tint.r, tint.g, tint.b, assistFade * m_hudAlpha);
                 GUI.DrawTexture(new Rect(pillX + 12f, pillY + 9f, 6f, 6f), m_texDot, ScaleMode.StretchToFill, true);
                 GUI.Label(new Rect(pillX + 24f, pillY, pillW - 33f, pillH), m_hudAssistTextCache, m_assistText);
                 GUI.color = pc;
@@ -2366,11 +2502,11 @@ namespace CityHorizon
             float rpmMax = Mathf.Max(1f, h.RedlineRpm);
             float rt = Mathf.Clamp01((h.Rpm - h.IdleRpm * 0.5f) / Mathf.Max(1f, rpmMax - h.IdleRpm * 0.5f));
             Color oc = GUI.color;
-            GUI.color = new Color(1f, 1f, 1f, 0.13f);
+            GUI.color = new Color(1f, 1f, 1f, 0.13f * m_hudAlpha);
             GUI.DrawTexture(new Rect(rx0, ry, rx1 - rx0, 3f), m_texWhite);
             if (rt > 0.004f)
             {
-                GUI.color = new Color(0.286f, 0.776f, 0.933f, 1f);
+                GUI.color = new Color(0.286f, 0.776f, 0.933f, m_hudAlpha);
                 GUI.DrawTexture(new Rect(rx0, ry, Mathf.Max(2f, (rx1 - rx0) * rt), 3f), m_texWhite);
             }
             GUI.color = oc;
@@ -2419,11 +2555,20 @@ namespace CityHorizon
             }
 
             // Bottom full-width hint strip (sits 26px above the bottom edge)
+            DrawHudShortcutStrip(s, h, old);
+            GUI.color = old;
+        }
+
+        private void DrawHudShortcutStrip(ModSettings s, HudData h, Color old)
+        {
+            if (!s.ShowShortcutHints) return;
+            // In fly mode the strip stays fixed on entry and simply disappears on exit.
+            if (m_hudExiting && s.HudFlyInAnim) return;
             float stripH = 26f;
             float sy0 = m_vh - stripH;
-            GUI.color = new Color(36f / 255f, 45f / 255f, 49f / 255f, 0.74f); // #242D31, slightly translucent
+            GUI.color = new Color(36f / 255f, 45f / 255f, 49f / 255f, 0.74f * m_hudAlpha); // #242D31, slightly translucent
             GUI.DrawTexture(new Rect(0f, sy0, m_vw, stripH), m_texWhite);
-            GUI.color = new Color(1f, 1f, 1f, 0.13f);
+            GUI.color = new Color(1f, 1f, 1f, 0.13f * m_hudAlpha);
             GUI.DrawTexture(new Rect(0f, sy0, m_vw, 1f), m_texWhite);
             GUI.color = old;
             SpacedText(16f, sy0, stripH, "CITY HORIZON", m_stripBrand, 1.45f);
@@ -2597,7 +2742,7 @@ namespace CityHorizon
                         if (dist >= 0.999f) continue;
                         float alpha = Mathf.SmoothStep(0f, 1f, 1f - dist);
                         if (alpha <= 0.002f) continue;
-                        GUI.color = new Color(1f, 1f, 1f, alpha);
+                        GUI.color = new Color(1f, 1f, 1f, alpha * m_hudAlpha);
                         GUI.Label(new Rect(x0, y0 + (visual - n) * SpeedSlidePx, baseRect.width, baseRect.height), n.ToString(), m_speed);
                     }
                     return;
@@ -2617,18 +2762,18 @@ namespace CityHorizon
 
                     if (oldD == newD)
                     {
-                        GUI.color = Color.white;
+                        GUI.color = new Color(1f, 1f, 1f, m_hudAlpha);
                         GUI.Label(new Rect(colX, y0, adv, baseRect.height), DigitGlyphs[oldD], m_speedDigit);
                         continue;
                     }
                     if (aOld > 0.002f)
                     {
-                        GUI.color = new Color(1f, 1f, 1f, aOld);
+                        GUI.color = new Color(1f, 1f, 1f, aOld * m_hudAlpha);
                         GUI.Label(new Rect(colX, y0 + f * SpeedSlidePx, adv, baseRect.height), DigitGlyphs[oldD], m_speedDigit);
                     }
                     if (aNew > 0.002f)
                     {
-                        GUI.color = new Color(1f, 1f, 1f, aNew);
+                        GUI.color = new Color(1f, 1f, 1f, aNew * m_hudAlpha);
                         GUI.Label(new Rect(colX, y0 - (1f - f) * SpeedSlidePx, adv, baseRect.height), DigitGlyphs[newD], m_speedDigit);
                     }
                 }
@@ -2669,7 +2814,7 @@ namespace CityHorizon
                         float alpha = Mathf.SmoothStep(0f, 1f, 1f - dist);
                         if (alpha <= 0.002f) continue;
                         float dy = (visual - n) * GearSlidePx;
-                        GUI.color = new Color(1f, 1f, 1f, alpha);
+                        GUI.color = new Color(1f, 1f, 1f, alpha * m_hudAlpha);
                         GUI.Label(new Rect(baseRect.x - clip.x, y0 + dy, baseRect.width, baseRect.height), GearTextAt(n), m_gear);
                     }
                     return;
@@ -2681,7 +2826,7 @@ namespace CityHorizon
                 float totalW = wPrefix + adv * digits;
                 float left = baseRect.x + (baseRect.width - totalW) * 0.5f - clip.x;
 
-                GUI.color = Color.white;
+                GUI.color = new Color(1f, 1f, 1f, m_hudAlpha);
                 GUI.Label(new Rect(left, y0, wPrefix, baseRect.height), "D", m_gearPrefix);
 
                 float aOld = Mathf.SmoothStep(0f, 1f, 1f - f);
@@ -2696,18 +2841,18 @@ namespace CityHorizon
 
                     if (oldD == newD)
                     {
-                        GUI.color = Color.white;
+                        GUI.color = new Color(1f, 1f, 1f, m_hudAlpha);
                         GUI.Label(new Rect(colX, y0, adv, baseRect.height), DigitGlyphs[oldD], m_gearDigit);
                         continue;
                     }
                     if (aOld > 0.002f)
                     {
-                        GUI.color = new Color(1f, 1f, 1f, aOld);
+                        GUI.color = new Color(1f, 1f, 1f, aOld * m_hudAlpha);
                         GUI.Label(new Rect(colX, y0 + f * GearSlidePx, adv, baseRect.height), DigitGlyphs[oldD], m_gearDigit);
                     }
                     if (aNew > 0.002f)
                     {
-                        GUI.color = new Color(1f, 1f, 1f, aNew);
+                        GUI.color = new Color(1f, 1f, 1f, aNew * m_hudAlpha);
                         GUI.Label(new Rect(colX, y0 - (1f - f) * GearSlidePx, adv, baseRect.height), DigitGlyphs[newD], m_gearDigit);
                     }
                 }
@@ -3579,6 +3724,9 @@ namespace CityHorizon
                             ref s.CockpitStreetLampBrightness, 0f, 300f, "0", "%",
                             ModSettings.Default.CockpitStreetLampBrightness, s, disabled: !s.CockpitStreetLampLighting);
                     }
+                    y += ToggleRow(rowW, y, I18n.T("显示快捷键提示栏", "Show shortcut hint bar"),
+                        I18n.T("默认开启 · 关闭后仅隐藏驾驶界面底部的按键提示条", "On by default · hides only the bottom key-hint bar while driving"),
+                        ref s.ShowShortcutHints, ModSettings.Default.ShowShortcutHints, s);
                     y += ToggleRow(rowW, y, I18n.T("隐藏驾驶 HUD", "Hide driving HUD"),
                         I18n.T("只保留纯视角画面", "Clean view without overlays"),
                         ref s.HideHud, ModSettings.Default.HideHud, s);
@@ -3620,6 +3768,9 @@ namespace CityHorizon
                     GUI.Label(new Rect(14f, y, rowW - 30f, clockNoteH + 2f), clockNote, m_noteWrap);
                     y += clockNoteH + 14f;
                     y = Section(y, I18n.T("HUD 动画", "HUD Motion"));
+                    y += ToggleRow(rowW, y, I18n.T("驾驶 HUD 飞入动画", "HUD slide-in animation"),
+                        I18n.T("默认开启 · 关闭后改为淡入淡出", "On by default · off uses fade in/out"),
+                        ref s.HudFlyInAnim, ModSettings.Default.HudFlyInAnim, s);
                     y += ToggleRow(rowW, y, I18n.T("速度数字切换动画", "Speed digits: slide + fade"),
                         I18n.T("增大下滑淡入 · 减小上滑淡入", "Down when increasing · up when decreasing"),
                         ref s.SpeedNumberAnim, ModSettings.Default.SpeedNumberAnim, s);
