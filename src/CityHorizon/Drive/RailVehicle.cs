@@ -37,6 +37,7 @@ namespace CityHorizon
         public float ForwardAccelSmoothed { get; private set; }
         public float LateralAccelSmoothed { get; private set; }
         public bool OnRoad { get { return true; } }
+        public bool IsAirborne { get { return false; } }
         public float BodyOffsetY { get { return 0f; } }
         public float SteerAngle { get { return 0f; } }
         public float Rpm { get; private set; }

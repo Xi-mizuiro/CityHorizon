@@ -1136,7 +1136,8 @@ namespace CityHorizon
                 // internal amplitude is halved so the slider reads 1.0 for the old 0.5 shake.
                 // While the own vehicle is frozen by a panel, keep the camera still too.
                 bool freezeVehicle = uiPanelOpen && s.MenuPauseVehicle;
-                float shakeScale = (s.CameraShakeEnabled && !freezeVehicle) ? s.CameraShake * 0.5f : 0f;
+                bool airborneShakeOff = v.IsAirborne && !s.CameraShakeInAir;
+                float shakeScale = (s.CameraShakeEnabled && !freezeVehicle && !airborneShakeOff) ? s.CameraShake * 0.5f : 0f;
                 float shakeAmp = 0f;
                 if (shakeScale > 0.0005f)
                 {

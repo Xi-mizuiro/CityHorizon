@@ -13,7 +13,7 @@
     <Copyright>MIT License - Xi-mizuiro</Copyright>
     <!-- Single source of truth for the version: AssemblyVersion / FileVersion / AssemblyInformationalVersion
          and CityHorizonMod.Version (read from the assembly at runtime) all derive from this one value. -->
-    <Version>1.0.0</Version>
+    <Version>0.17.17</Version>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <DebugType>portable</DebugType>

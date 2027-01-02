@@ -124,6 +124,9 @@ namespace CityHorizon
         public float CameraShake = 1.0f;
         // Standalone switch for the camera / cabin micro-vibration; keeps existing shake feel when on.
         public bool CameraShakeEnabled = true;
+        // Keep camera / cabin shake running while the vehicle is fully airborne (all wheels off the ground).
+        // On by default (matches the existing behaviour); off keeps the view steady in mid-air.
+        public bool CameraShakeInAir = true;
         // Bumped when camera defaults change so old XML configs migrate once.
         public int CameraDefaultsVersion = 0;
         public float CameraPitchEffect = 1.0f;
@@ -621,6 +624,7 @@ namespace CityHorizon
             ArrowLookSensitivity = d.ArrowLookSensitivity;
             CameraShake = d.CameraShake;
             CameraShakeEnabled = d.CameraShakeEnabled;
+            CameraShakeInAir = d.CameraShakeInAir;
             CameraPitchEffect = d.CameraPitchEffect;
             CameraRollEffect = d.CameraRollEffect;
             LookRecenterTime = d.LookRecenterTime;

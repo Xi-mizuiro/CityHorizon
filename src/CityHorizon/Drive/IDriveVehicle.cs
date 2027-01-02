@@ -20,6 +20,8 @@ namespace CityHorizon
         float WorldSpeedScale { get; }
         float LateralAccelSmoothed { get; }
         bool OnRoad { get; }
+        /// <summary>True while the vehicle is fully airborne (no wheel touching the ground).</summary>
+        bool IsAirborne { get; }
         float BodyOffsetY { get; }
         float SteerAngle { get; }
         float Rpm { get; }

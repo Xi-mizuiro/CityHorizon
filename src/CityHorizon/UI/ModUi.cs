@@ -3695,7 +3695,10 @@ namespace CityHorizon
                     y += ToggleRow(rowW, y, I18n.T("开启镜头微振动", "Enable camera shake"),
                         I18n.T("关闭后镜头与座舱保持平稳", "Off keeps camera and cabin steady"),
                         ref s.CameraShakeEnabled, ModSettings.Default.CameraShakeEnabled, s);
-                    Slider(rowW, ref y, I18n.T("镜头颠簸", "Camera shake"), I18n.T("路面与高速震动强度 · 1 = 旧版 0.5 的手感", "Road/speed vibration · 1 = old 0.5 feel"), ref s.CameraShake, 0f, 4f, "0.0", "", ModSettings.Default.CameraShake, s, disabled: !s.CameraShakeEnabled);
+                    Slider(rowW, ref y, I18n.T("镜头颠簸", "Camera shake"), I18n.T("路面与高速震动强度", "Road/speed vibration"), ref s.CameraShake, 0f, 4f, "0.0", "", ModSettings.Default.CameraShake, s, disabled: !s.CameraShakeEnabled);
+                    y += ToggleRow(rowW, y, I18n.T("车辆滞空时震动", "Shake while airborne"),
+                        I18n.T("默认开启 · 关闭后腾空期间镜头与座舱保持平稳", "On by default · off keeps camera and cabin steady while airborne"),
+                        ref s.CameraShakeInAir, ModSettings.Default.CameraShakeInAir, s);
                     Slider(rowW, ref y, I18n.T("加减速俯仰", "Accel pitch effect"), I18n.T("加速抬头/刹车点头幅度", "Nose lift/dive feel"), ref s.CameraPitchEffect, 0f, 2.5f, "0.00", "", ModSettings.Default.CameraPitchEffect, s);
                     Slider(rowW, ref y, I18n.T("过弯侧倾", "Cornering roll"), I18n.T("过弯时镜头额外倾斜", "Extra camera lean in turns"), ref s.CameraRollEffect, 0f, 2.5f, "0.00", "", ModSettings.Default.CameraRollEffect, s);
                     y += 10f;

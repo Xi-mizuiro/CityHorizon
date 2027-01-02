@@ -127,6 +127,7 @@ namespace CityHorizon
         float IDriveVehicle.ForwardSpeed { get { return ForwardSpeed; } }
         float IDriveVehicle.LateralAccelSmoothed { get { return LateralAccelSmoothed; } }
         bool IDriveVehicle.OnRoad { get { return OnRoad; } }
+        bool IDriveVehicle.IsAirborne { get { return GroundedCount <= 0; } }
         float IDriveVehicle.BodyOffsetY { get { return BodyOffsetY; } }
         float IDriveVehicle.SteerAngle { get { return SteerAngle; } }
         float IDriveVehicle.Rpm { get { return Rpm; } }
