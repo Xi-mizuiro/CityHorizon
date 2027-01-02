@@ -176,9 +176,9 @@ namespace CityHorizon
         public static void OnLevelLoaded()
         {
             s_levelLoaded = true;
-                // The loading extension is discovered by the game independently of ModRuntime.Ensure.
-                // If EnsureHooks ran first, build now; if not, EnsureHooks will build from s_levelLoaded.
-                if (s_hooksRegistered) TryBuild();
+            // The loading extension is discovered by the game independently of ModRuntime.Ensure.
+            // If EnsureHooks ran first, build now; if not, EnsureHooks will build from s_levelLoaded.
+            if (s_hooksRegistered) TryBuild();
         }
 
         public static void OnLevelUnloading()
@@ -224,6 +224,13 @@ namespace CityHorizon
                 if (tm != null) inside = p.y < tm.SampleRawHeightSmooth(p) + Street;
             }
             catch { }
+            if (!inside && s_anyVisible)
+            {
+                // If terrain was terraformed away around an existing tunnel the height test alone
+                // would drop the interior while still driving inside it; fall back to the actual
+                // tunnel prefab cross-section while a tunnel view is already on.
+                try { inside = InsideVolume(p); } catch { }
+            }
             if (inside)
             {
                 s_insideHoldUntil = Time.time + InsideHold;
@@ -341,6 +348,74 @@ namespace CityHorizon
                 if (f.AddedSegs[i] != null) f.AddedSegs[i].m_lodRenderDistance = d;
             for (int i = 0; i < f.AddedNodes.Count; i++)
                 if (f.AddedNodes[i] != null) f.AddedNodes[i].m_lodRenderDistance = d;
+        }
+
+        // Cross-section test used as a fallback for "camera is inside a tunnel" (Tunnel View's In()).
+        private static readonly List<ushort> s_around = new List<ushort>();
+
+        private static void Around(Vector3 p)
+        {
+            s_around.Clear();
+            NetManager nm = Singleton<NetManager>.instance;
+            if (nm == null) return;
+            NetSegment[] S = nm.m_segments.m_buffer;
+            int cx = Mathf.Clamp((int)(p.x / 64f + 135f), 0, 269);
+            int cz = Mathf.Clamp((int)(p.z / 64f + 135f), 0, 269);
+            for (int z = Mathf.Max(0, cz - 2); z <= Mathf.Min(269, cz + 2); z++)
+            {
+                for (int x = Mathf.Max(0, cx - 2); x <= Mathf.Min(269, cx + 2); x++)
+                {
+                    ushort s = nm.m_segmentGrid[z * 270 + x];
+                    int guard = 0;
+                    while (s != 0 && guard++ < 36864)
+                    {
+                        if ((s_byTunnelIndex.ContainsKey(S[s].m_infoIndex) || s_slopeFamilies.ContainsKey(S[s].m_infoIndex))
+                            && Mathf.Abs(S[s].m_middlePosition.y - p.y) < 40f
+                            && (S[s].m_middlePosition - p).sqrMagnitude < 160f * 160f)
+                            s_around.Add(s);
+                        s = S[s].m_nextGridSegment;
+                    }
+                }
+            }
+        }
+
+        private static bool InTunnelVolume(Vector3 p, float gap, bool includeMouth, out Vector3 dir)
+        {
+            dir = Vector3.forward;
+            NetManager nm = Singleton<NetManager>.instance;
+            if (nm == null) return false;
+            NetSegment[] S = nm.m_segments.m_buffer;
+            float best = 1e9f;
+            for (int i = 0; i < s_around.Count; i++)
+            {
+                ushort s = s_around[i];
+                Family f;
+                float half = 3.5f, h = 6f;
+                if (s_byTunnelIndex.TryGetValue(S[s].m_infoIndex, out f))
+                {
+                    half = f.Half;
+                    h = f.Height;
+                }
+                else if (!includeMouth) continue;
+                else half = S[s].Info.m_halfWidth - 2f;
+                Vector3 q, d;
+                S[s].GetClosestPositionAndDirection(p, out q, out d);
+                float up = p.y - q.y;
+                q.y = p.y;
+                float side = (q - p).magnitude;
+                if (up < -1.5f + gap || up > h - gap || side > half - gap || side >= best) continue;
+                best = side;
+                dir = d;
+            }
+            return best < 1e8f;
+        }
+
+        private static bool InsideVolume(Vector3 p)
+        {
+            Around(p);
+            if (s_around.Count == 0) return false;
+            Vector3 dir;
+            return InTunnelVolume(p, 0f, false, out dir);
         }
 
         private static void RefreshMouths()
@@ -499,10 +574,8 @@ namespace CityHorizon
             {
                 Camera main = GameBridge.MainCamera;
                 if (c != main && !c.CompareTag("MainCamera")) return;
+                if (!s_inside) return;
                 Vector3 p = c.transform.position;
-                TerrainManager tm = Singleton<TerrainManager>.instance;
-                if (tm == null) return;
-                if (p.y >= tm.SampleRawHeightSmooth(p) + Street) return;
                 float cover = Cover(p);
                 if (cover <= 0.001f) return;
 
@@ -1290,6 +1363,7 @@ namespace CityHorizon
             }
 
             int made = 0, bad = 0, native = 0;
+            List<string> nativeNames = new List<string>();
             foreach (KeyValuePair<NetInfo, NetInfo> kv in pair)
             {
                 try
@@ -1308,7 +1382,12 @@ namespace CityHorizon
                         }
                     }
                     if (mouth == null) { bad++; continue; }
-                    if (HasOwnInterior(tun)) { native++; continue; }
+                    if (HasOwnInterior(tun))
+                    {
+                        native++;
+                        if (nativeNames.Count < 12) nativeNames.Add(tun.name);
+                        continue;
+                    }
 
                     bool own = FieldName("m_tunnelInfo", tun) == null && !tun.name.Contains("Station");
                     List<Edge> floor = own ? Floor(mouth.m_segmentMesh, w, false) : null;
@@ -1430,7 +1509,9 @@ namespace CityHorizon
             s_nextPortalScan = 0f;
             s_tintK = 1f;
             ApplyTint(PortalTint);
-            return made + " tunnel types, " + native + " already rendered, " + bad + " skipped";
+            return made + " tunnel types, " + native + " already rendered"
+                + (native > 0 ? " [" + string.Join(", ", nativeNames.ToArray()) + "]" : "")
+                + ", " + bad + " skipped";
         }
 
         private static NetInfo SafeNet(string name)
