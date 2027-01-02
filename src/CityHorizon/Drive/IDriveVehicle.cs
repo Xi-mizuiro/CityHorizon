@@ -22,6 +22,8 @@ namespace CityHorizon
         bool OnRoad { get; }
         /// <summary>True while the vehicle is fully airborne (no wheel touching the ground).</summary>
         bool IsAirborne { get; }
+        /// <summary>Water immersion depth below the local water surface in metres (0 when dry).</summary>
+        float WaterImmersion { get; }
         float BodyOffsetY { get; }
         float SteerAngle { get; }
         float Rpm { get; }

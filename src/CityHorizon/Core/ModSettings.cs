@@ -76,6 +76,10 @@ namespace CityHorizon
         public int[] Keys = GameKeys.Defaults();
 
         // ---- Physics ----
+        // Master switch for everything water-related: surface sampling, slow-sink physics,
+        // underwater visuals and water-aware manual reset. Off restores the old behaviour
+        // (driving freely underwater) and skips all water work entirely. On by default.
+        public bool WaterPhysicsEnabled = true;
         public float Grip = 1.0f;
         public float SuspensionStiffness = 1.0f;
         public float SuspensionDamping = 1.0f;
@@ -590,6 +594,7 @@ namespace CityHorizon
             CockpitStreetLampBrightness = d.CockpitStreetLampBrightness;
             PauseLightsActive = d.PauseLightsActive;
             Keys = GameKeys.Defaults();
+            WaterPhysicsEnabled = d.WaterPhysicsEnabled;
             Grip = d.Grip;
             SuspensionStiffness = d.SuspensionStiffness;
             SuspensionDamping = d.SuspensionDamping;

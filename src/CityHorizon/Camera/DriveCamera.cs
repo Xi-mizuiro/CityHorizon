@@ -1137,7 +1137,8 @@ namespace CityHorizon
                 // While the own vehicle is frozen by a panel, keep the camera still too.
                 bool freezeVehicle = uiPanelOpen && s.MenuPauseVehicle;
                 bool airborneShakeOff = v.IsAirborne && !s.CameraShakeInAir;
-                float shakeScale = (s.CameraShakeEnabled && !freezeVehicle && !airborneShakeOff) ? s.CameraShake * 0.5f : 0f;
+                bool waterShakeOff = s.WaterPhysicsEnabled && v.WaterImmersion > 0.05f;
+                float shakeScale = (s.CameraShakeEnabled && !freezeVehicle && !airborneShakeOff && !waterShakeOff) ? s.CameraShake * 0.5f : 0f;
                 float shakeAmp = 0f;
                 if (shakeScale > 0.0005f)
                 {

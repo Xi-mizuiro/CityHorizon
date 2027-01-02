@@ -1263,6 +1263,59 @@ namespace CityHorizon
             return false;
         }
 
+        /// <summary>
+        /// Returns the water surface height at (x,z) when a body of water exists there, without
+        /// comparing against the terrain height (bridges/tunnels over water are handled by the
+        /// caller comparing the vehicle/camera altitude against this surface).
+        /// </summary>
+        public static bool TryGetWaterSurface(float x, float z, out float surfaceY)
+        {
+            surfaceY = 0f;
+            try
+            {
+                TerrainManager tm = Singleton<TerrainManager>.instance;
+                if (tm == null) return false;
+                Vector2 v2 = new Vector2(x, z);
+
+                // Local water surface (works for elevated lakes / rivers and normal sea).
+                try
+                {
+                    if (tm.HasWater(v2))
+                    {
+                        float wl = tm.WaterLevel(v2);
+                        if (wl > 0.01f)
+                        {
+                            surfaceY = wl;
+                            return true;
+                        }
+                    }
+                }
+                catch { }
+
+                // Global sea-level fallback (the caller still compares its altitude with this height).
+                try
+                {
+                    WaterSimulation ws2 = tm.WaterSimulation;
+                    if (ws2 != null)
+                    {
+                        surfaceY = ws2.m_currentSeaLevel;
+                        return true;
+                    }
+                }
+                catch { }
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>True when the point is not below a water surface (used to reject flooded reset roads).</summary>
+        public static bool IsPointDry(float x, float z, float y)
+        {
+            float wy;
+            if (!TryGetWaterSurface(x, z, out wy)) return true;
+            return y > wy + 0.05f;
+        }
+
         /// <summary>Checks the vehicle's placement footprint (center + 8 perimeter samples) for water.</summary>
         private static bool FootprintHasWater(float x, float z, float terrainY, Vector3 forward,
             float halfLength, float halfWidth, float yawOffsetDeg)
@@ -1632,7 +1685,7 @@ namespace CityHorizon
         /// as spawn placement.
         /// </summary>
         public static bool TryFindNearestRoad(Vector3 from, Vector3 preferredForward,
-            out Vector3 pos, out Vector3 dir, out float distance)
+            out Vector3 pos, out Vector3 dir, out float distance, bool requireDry = false)
         {
             pos = from;
             dir = preferredForward;
@@ -1705,6 +1758,7 @@ namespace CityHorizon
                     ushort sid = s_resetRoadSegs[i];
                     Vector3 lp, ld;
                     if (!SnapOnSegment(nm, sid, from, dir, false, out lp, out ld)) continue;
+                    if (requireDry && !IsPointDry(lp.x, lp.z, lp.y)) continue;
                     float dx = lp.x - from.x;
                     float dy = lp.y - from.y;
                     float dz = lp.z - from.z;

@@ -111,6 +111,9 @@ namespace CityHorizon
         public bool BrakeLightOn; // driver's service brake pedal, plus handbrake/panel hold when HandbrakeBrakeLight is enabled
         public int GroundedCount;
         public bool OnRoad = true;
+        public float WaterImmersion { get; private set; }
+        public float WaterSubmergedFraction { get; private set; }
+        public bool EngineStalled { get; private set; }
         public float AvgCompression;
         public float ForwardAccelSmoothed;
         public float LateralAccelSmoothed;
@@ -128,6 +131,7 @@ namespace CityHorizon
         float IDriveVehicle.LateralAccelSmoothed { get { return LateralAccelSmoothed; } }
         bool IDriveVehicle.OnRoad { get { return OnRoad; } }
         bool IDriveVehicle.IsAirborne { get { return GroundedCount <= 0; } }
+        float IDriveVehicle.WaterImmersion { get { return WaterImmersion; } }
         float IDriveVehicle.BodyOffsetY { get { return BodyOffsetY; } }
         float IDriveVehicle.SteerAngle { get { return SteerAngle; } }
         float IDriveVehicle.Rpm { get { return Rpm; } }
@@ -190,6 +194,14 @@ namespace CityHorizon
         private Vector3 m_groundNormal = Vector3.up;
         private float m_centerGroundY;
         private bool m_centerOnRoad = true;
+        private bool m_hasWaterSurface;
+        private float m_waterSurfaceY;
+        // Simplified water: weak buoyancy + exponential drag give a slow sink instead of the
+        // car behaving like a boat or driving freely on the lakebed. Values tuned in-game.
+        private const float WaterBuoyancyFactor = 0.22f;
+        private const float WaterHorizontalDrag = 3.4f;
+        private const float WaterVerticalDrag = 6.0f;
+        private const float WaterAngularDrag = 3.2f;
         private bool m_hasGroundPlane;
         private Vector3 m_planePoint;
         private float m_planeSlopeX;
@@ -316,6 +328,11 @@ namespace CityHorizon
             m_liftBudget = 0f;
             m_bodyOffset = 0f;
             BodyOffsetY = 0f;
+            m_hasWaterSurface = false;
+            m_waterSurfaceY = 0f;
+            WaterImmersion = 0f;
+            WaterSubmergedFraction = 0f;
+            EngineStalled = false;
             for (int i = 0; i < 4; i++)
             {
                 m_wheelComp[i] = 0f; m_visComp[i] = 0f; m_wheelSpin[i] = 0f;
@@ -437,6 +454,11 @@ namespace CityHorizon
             LateralAccelSmoothed = 0f;
             m_hasPrevPlane = false;
             m_liftBudget = 0f;
+            m_hasWaterSurface = false;
+            m_waterSurfaceY = 0f;
+            WaterImmersion = 0f;
+            WaterSubmergedFraction = 0f;
+            EngineStalled = false;
             for (int i = 0; i < 4; i++)
             {
                 m_wheelComp[i] = 0f; m_visComp[i] = 0f; m_wheelSpin[i] = 0f;
@@ -687,7 +709,41 @@ namespace CityHorizon
             m_lastLateralSpeed = lateral;
             m_hasLastSpeeds = true;
 
+            // Water surface cached once per ~0.1 s by RuntimeBehaviour; all forces below only use
+            // the cached height and cheap float math inside each physics sub-step.
+            if (m_hasWaterSurface) RefreshWaterState();
             SyncVisual();
+        }
+
+        public void SetWaterSurface(bool hasWater, float surfaceY)
+        {
+            m_hasWaterSurface = hasWater;
+            m_waterSurfaceY = hasWater ? surfaceY : 0f;
+            RefreshWaterState();
+        }
+
+        private void RefreshWaterState()
+        {
+            if (!m_hasWaterSurface || Spec == null)
+            {
+                WaterImmersion = 0f;
+                WaterSubmergedFraction = 0f;
+                EngineStalled = false;
+                return;
+            }
+            float depth = m_waterSurfaceY - Position.y;
+            if (depth <= 0f)
+            {
+                WaterImmersion = 0f;
+                WaterSubmergedFraction = 0f;
+                EngineStalled = false;
+                return;
+            }
+            WaterImmersion = depth;
+            float refH = Mathf.Clamp(Spec.Height, 0.9f, 1.8f);
+            WaterSubmergedFraction = Mathf.Clamp01(depth / refH);
+            float stallDepth = Mathf.Clamp(Spec.Height * 0.28f, 0.35f, 0.65f);
+            EngineStalled = depth > stallDepth;
         }
 
         private static Quaternion Inv(Quaternion q)
@@ -724,6 +780,20 @@ namespace CityHorizon
 
             Vector3 force = new Vector3(0f, -mass * g, 0f);
             Vector3 torque = Vector3.zero;
+            float waterSub = 0f;
+            bool waterStalled = false;
+            float waterDrag = 0f;
+            if (m_hasWaterSurface)
+            {
+                RefreshWaterState();
+                waterSub = WaterSubmergedFraction;
+                waterStalled = EngineStalled;
+                if (WaterImmersion > 0f)
+                {
+                    float dragRef = Mathf.Clamp(Spec.Height * 0.5f, 0.55f, 0.95f);
+                    waterDrag = Mathf.Clamp01(WaterImmersion / dragRef);
+                }
+            }
 
             Vector3 fwdH = fwd; fwdH.y = 0f;
             if (fwdH.sqrMagnitude < 0.001f) fwdH = Vector3.forward;
@@ -839,6 +909,8 @@ namespace CityHorizon
 
             // Brake overrides throttle while both pressed
             if (brakePedal > 0.15f) drivePedal = 0f;
+            // Deep water drowns the engine: no drive torque until the car is back on dry ground.
+            if (waterStalled) drivePedal = 0f;
             // Panel auto-hold is not a driver pedal press: keep it out of the pedal-based brake
             // lamp signal; it lights the lamps only when the optional handbrake switch is on.
             m_lastBrakePedal = panelHold ? 0f : brakePedal;
@@ -943,6 +1015,18 @@ namespace CityHorizon
                 // goes to zero at rest and can never overshoot or push the car backwards.
                 float rollK = rollF / Mathf.Max(speed, 0.25f);
                 force += -Velocity * (dragF / speed + rollK);
+            }
+
+            // ---------------- Simplified water physics ----------------
+            // Weak buoyancy (0.22 g at full immersion) + exponential drag = a slow sink that
+            // settles on the lakebed without behaving like a boat or driving freely underwater.
+            if (waterSub > 0.001f)
+            {
+                float buoyancy = waterSub * WaterBuoyancyFactor * mass * g;
+                force.y += buoyancy;
+                // Small righting torque so a slowly sinking car does not stay upside down forever.
+                Vector3 upCurWater = Rot(Rotation, Vector3.up);
+                torque += Vector3.Cross(upCurWater, Vector3.up) * (buoyancy * 0.18f);
             }
 
             // ---------------- Suspension geometry (coherent ground plane) ----------------
@@ -1293,6 +1377,14 @@ if (Spec.IsRiderVehicle && (wheelLocked || brakePedal > 0.05f) && grounded >= 1
 
             // ---------------- Integrate ----------------
             Velocity += force * (Spec.InvMass * h);
+            if (waterDrag > 0.001f)
+            {
+                float hDrag = Mathf.Exp(-WaterHorizontalDrag * waterDrag * h);
+                float vDrag = Mathf.Exp(-WaterVerticalDrag * waterDrag * h);
+                Velocity.x *= hDrag;
+                Velocity.z *= hDrag;
+                Velocity.y *= vDrag;
+            }
 
             // Clamp horizontal speed to a sane ceiling
             float hardSpeedCap = maxSpeed * 1.05f + 3f;
@@ -1316,6 +1408,8 @@ if (Spec.IsRiderVehicle && (wheelLocked || brakePedal > 0.05f) && grounded >= 1
             OmegaLocal.x *= Mathf.Clamp01(1f - rpDamp * h);
             OmegaLocal.z *= Mathf.Clamp01(1f - rollDamp * h);
             OmegaLocal.y *= Mathf.Clamp01(1f - 0.35f * h);
+            if (waterDrag > 0.001f)
+                OmegaLocal *= Mathf.Exp(-WaterAngularDrag * waterDrag * h);
             float om = OmegaLocal.magnitude;
             if (om > 12f) OmegaLocal *= 12f / om;
 

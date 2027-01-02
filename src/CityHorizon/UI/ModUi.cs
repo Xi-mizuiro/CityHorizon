@@ -41,6 +41,9 @@ namespace CityHorizon
         public bool GarageOpen;
         public bool SettingsOpen;
         public bool SearchFocused;
+        // Driver underwater overlay state, set by RuntimeBehaviour once per frame before Draw.
+        public float UnderwaterBlend;
+        public float UnderwaterDepth;
 
         public Func<VehicleEntry, bool> OnSpawn;
         public Action OnGarageClosed;
@@ -386,6 +389,7 @@ namespace CityHorizon
 
         // Procedural textures -------------------------------------------------------------
         private Texture2D m_texDim, m_texWhite, m_texHairline, m_texSoftHairline, m_texAccent, m_texDot;
+        private Texture2D m_texUnderwaterBase, m_texUnderwaterCaustics;
         private Texture2D m_texPaintDot, m_texPaintRingBase, m_texPaintRingHover, m_texPaintRingSel, m_iconChevronDown, m_iconChevronUp;
         private Texture2D m_iconAll, m_iconCar, m_iconVan, m_iconBus, m_iconTruck, m_iconTwoWheeler, m_iconTrike, m_iconOther, m_iconRail;
         private Texture2D m_iconSearch, m_iconCheck;
@@ -712,6 +716,8 @@ namespace CityHorizon
             m_texHairline = Tex(new Color(1f, 1f, 1f, 0.11f));
             m_texSoftHairline = Tex(new Color(1f, 1f, 1f, 0.065f));
             m_texAccent = Tex(accent);
+            m_texUnderwaterBase = UnderwaterBaseTex();
+            m_texUnderwaterCaustics = CausticTex();
             // Slightly more translucent than the original slate proposal so gameplay shows through.
             m_texDim = GradientTex(new Color(10f / 255f, 17f / 255f, 21f / 255f, 0.36f),
                 new Color(10f / 255f, 17f / 255f, 21f / 255f, 0.48f));
@@ -1174,6 +1180,100 @@ namespace CityHorizon
             return Own(t);
         }
 
+        /// <summary>Pre-baked underwater tint: blue-green top-to-bottom gradient plus dark vignette.</summary>
+        private Texture2D UnderwaterBaseTex()
+        {
+            const int S = 128;
+            Texture2D t = new Texture2D(S, S, TextureFormat.RGBA32, false, true);
+            t.hideFlags = HideFlags.HideAndDontSave;
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.filterMode = FilterMode.Bilinear;
+            Color top = new Color(0.09f, 0.42f, 0.52f, 0.34f);
+            Color bottom = new Color(0.015f, 0.11f, 0.20f, 0.58f);
+            Color darkEdge = new Color(0.006f, 0.03f, 0.065f, 0.76f);
+            for (int y = 0; y < S; y++)
+            {
+                float v = y / (S - 1f);
+                Color baseC = Color.Lerp(bottom, top, v);
+                for (int x = 0; x < S; x++)
+                {
+                    float u = x / (S - 1f);
+                    float dx = (u - 0.5f) * 2f;
+                    float dy = (v - 0.5f) * 2f;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float vig = Mathf.Clamp01((r - 0.38f) / 0.82f);
+                    vig = vig * vig * (3f - 2f * vig);
+                    Color c = Color.Lerp(baseC, darkEdge, vig * 0.72f);
+                    c.a = Mathf.Lerp(baseC.a, darkEdge.a, vig * 0.72f);
+                    t.SetPixel(x, y, c);
+                }
+            }
+            t.Apply();
+            return Own(t);
+        }
+
+        private static float Hash01(int n)
+        {
+            unchecked
+            {
+                uint x = (uint)(n + 1) * 747796405u + 2891336453u;
+                x ^= x >> 16;
+                x *= 2246822519u;
+                x ^= x >> 13;
+                x *= 3266489917u;
+                x ^= x >> 16;
+                return (x & 0xFFFFFFu) / 16777216f;
+            }
+        }
+
+        /// <summary>Seamless (4x4 wrapped Voronoi) caustic web texture, repeating via UV scroll.</summary>
+        private Texture2D CausticTex()
+        {
+            const int S = 128;
+            const int Cells = 4;
+            Texture2D t = new Texture2D(S, S, TextureFormat.RGBA32, false, true);
+            t.hideFlags = HideFlags.HideAndDontSave;
+            t.wrapMode = TextureWrapMode.Repeat;
+            t.filterMode = FilterMode.Bilinear;
+            float[] fx = new float[Cells * Cells];
+            float[] fy = new float[Cells * Cells];
+            for (int i = 0; i < fx.Length; i++)
+            {
+                fx[i] = Hash01(i * 2 + 1);
+                fy[i] = Hash01(i * 2 + 2 + 97);
+            }
+            for (int y = 0; y < S; y++)
+            {
+                float v = (y + 0.5f) / S;
+                for (int x = 0; x < S; x++)
+                {
+                    float u = (x + 0.5f) / S;
+                    float d1 = 9f, d2 = 9f;
+                    for (int cy = 0; cy < Cells; cy++)
+                    {
+                        for (int cx = 0; cx < Cells; cx++)
+                        {
+                            int i = cy * Cells + cx;
+                            float du = Mathf.Abs(u * Cells - (cx + fx[i]));
+                            du = Mathf.Min(du, Cells - du);
+                            float dv = Mathf.Abs(v * Cells - (cy + fy[i]));
+                            dv = Mathf.Min(dv, Cells - dv);
+                            float d = Mathf.Sqrt(du * du + dv * dv);
+                            if (d < d1) { d2 = d1; d1 = d; }
+                            else if (d < d2) d2 = d;
+                        }
+                    }
+                    float edge = Mathf.Clamp01(1f - (d2 - d1) / 0.32f);
+                    edge = edge * edge;
+                    float glow = Mathf.Clamp01(1f - d1 / 0.62f);
+                    float a = Mathf.Clamp01(edge * 0.68f + glow * glow * 0.12f);
+                    t.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            }
+            t.Apply();
+            return Own(t);
+        }
+
         private static float SdCircle(float x, float y, float cx, float cy, float r)
         {
             float dx = x - cx, dy = y - cy;
@@ -1604,6 +1704,38 @@ namespace CityHorizon
             GUI.color = old;
         }
 
+        private void DrawUnderwaterOverlay()
+        {
+            float a = Mathf.Clamp01(UnderwaterBlend);
+            if (a <= 0.002f || m_texUnderwaterBase == null) return;
+            float w = Screen.width;
+            float h = Screen.height;
+            Color old = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, a);
+            GUI.DrawTexture(new Rect(0f, 0f, w, h), m_texUnderwaterBase, ScaleMode.StretchToFill, true);
+            float deep = Mathf.Clamp01((UnderwaterDepth - 1f) / 7f);
+            if (deep > 0.002f)
+            {
+                GUI.color = new Color(0.01f, 0.035f, 0.07f, a * deep * 0.55f);
+                GUI.DrawTexture(new Rect(0f, 0f, w, h), m_texWhite);
+            }
+            if (m_texUnderwaterCaustics != null)
+            {
+                float tt = Time.unscaledTime;
+                float tilesX = Mathf.Max(1.25f, w / 480f);
+                float tilesY = Mathf.Max(1.25f, h / 480f);
+                float ca = a * Mathf.Lerp(0.075f, 0.12f, Mathf.Clamp01(UnderwaterDepth / 6f));
+                GUI.color = new Color(1f, 1f, 1f, ca);
+                GUI.DrawTextureWithTexCoords(new Rect(0f, 0f, w, h), m_texUnderwaterCaustics,
+                    new Rect(Mathf.Repeat(tt * 0.015f, 1f), Mathf.Repeat(tt * 0.009f, 1f), tilesX, tilesY));
+                GUI.color = new Color(1f, 1f, 1f, ca * 0.65f);
+                GUI.DrawTextureWithTexCoords(new Rect(0f, 0f, w, h), m_texUnderwaterCaustics,
+                    new Rect(Mathf.Repeat(0.31f - tt * 0.011f, 1f), Mathf.Repeat(0.17f - tt * 0.007f, 1f),
+                        tilesX * 1.37f, tilesY * 1.37f));
+            }
+            GUI.color = old;
+        }
+
         // ------------------------------------------------------------ main draw
         public void Draw(ModSettings s, HudData hud)
         {
@@ -1683,6 +1815,10 @@ namespace CityHorizon
                     m_panelAnimNow = StepSmooth(ref m_panelAnim, anyPanel ? 1f : 0f, AnimPanelTau);
                 if (!m_animEnabled || (m_swapActive && !GarageOpen && !SettingsOpen)) CancelPanelSwap();
                 Matrix4x4 old = GUI.matrix;
+                GUI.matrix = Matrix4x4.identity;
+                try { DrawUnderwaterOverlay(); }
+                catch (Exception uwEx) { CHLog.WarnOnce("ModUi.UnderwaterOverlay", "Underwater overlay failed: " + uwEx.Message); }
+                finally { GUI.matrix = old; }
                 GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
                 try
                 {
@@ -3600,6 +3736,12 @@ namespace CityHorizon
                     Slider(rowW, ref y, I18n.T("车轮防抱死 ABS", "ABS strength"), I18n.T("0 关闭，1 完全防抱死", "0 off, 1 full anti-lock"), ref s.AbsStrength, 0f, 1f, "0.00", "", ModSettings.Default.AbsStrength, s);
                     Slider(rowW, ref y, I18n.T("牵引力控制 TC", "Traction control"), I18n.T("抑制起步/出弯打滑", "Prevents wheelspin"), ref s.TcStrength, 0f, 1f, "0.00", "", ModSettings.Default.TcStrength, s);
                     Slider(rowW, ref y, I18n.T("车身稳定 ESC", "Stability control"), I18n.T("修正过度甩尾；0 可自由漂移", "Corrects slides; 0 allows drifting"), ref s.EscStrength, 0f, 1f, "0.00", "", ModSettings.Default.EscStrength, s);
+                    y += 10f;
+                    y = Section(y, I18n.T("落水", "Water"));
+                    y += ToggleRow(rowW, y, I18n.T("启用落水物理与水下效果", "Enable water physics & underwater look"),
+                        I18n.T("默认开启 · 关闭后与旧版一致：可在水下行驶，且跳过全部水面采样、落水物理与水下光影",
+                               "On by default · off restores underwater driving and skips all water sampling, physics & visuals"),
+                        ref s.WaterPhysicsEnabled, ModSettings.Default.WaterPhysicsEnabled, s);
                     y += 10f;
                     y = Section(y, I18n.T("悬挂与空气动力", "Suspension & Aero"));
                     Slider(rowW, ref y, I18n.T("悬挂刚度", "Suspension stiffness"), I18n.T("越高越硬朗、侧倾越小", "Firmer = less body roll"), ref s.SuspensionStiffness, 0.4f, 2.5f, "0.00", "x", ModSettings.Default.SuspensionStiffness, s);

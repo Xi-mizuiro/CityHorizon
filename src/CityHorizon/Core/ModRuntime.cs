@@ -13,6 +13,7 @@ namespace CityHorizon
         {
             try
             {
+                TunnelInterior.EnsureHooks();
                 if (s_root != null) return;
                 s_root = new GameObject("CityHorizon_Runtime");
                 UnityEngine.Object.DontDestroyOnLoad(s_root);
@@ -32,6 +33,7 @@ namespace CityHorizon
         {
             try
             {
+                TunnelInterior.Shutdown();
                 VanillaKeyGuard.Shutdown();
                 ThirdPartyKeyGuard.Shutdown();
                 if (s_root != null)
@@ -99,6 +101,18 @@ namespace CityHorizon
         private Vector3 m_placeRmbPos;
         private float m_placeRmbTime;
         private float m_flipTimer;
+        private bool m_wasEngineStalled;
+        private bool m_hasSafePose;
+        private Vector3 m_safePose;
+        private Quaternion m_safeRot = Quaternion.identity;
+        private float m_safePoseTimer;
+        private float m_nextWaterSample;
+        private float m_underwaterBlend;
+        private float m_underwaterDepth;
+        private float m_nextCameraWaterSample;
+        private bool m_camWaterValid;
+        private float m_camWaterY;
+        private bool m_waterRuntimeActive;
         private float m_lastResetTapTime = -100f;
         private const float ResetDoubleTapWindow = 0.35f;
         private float m_lastDt;
@@ -582,12 +596,39 @@ namespace CityHorizon
                 }
 
                 bool freezeOwnVehicle = (panelNow && S.MenuPauseVehicle) || focusFreeze;
+                bool waterOn = S.WaterPhysicsEnabled;
+                PlayerVehicle waterRoad = m_vehicle as PlayerVehicle;
+                if (waterOn)
+                {
+                    if (waterRoad != null) UpdateVehicleWater(waterRoad);
+                }
+                else if (m_waterRuntimeActive)
+                {
+                    // Turning the switch off mid-drive: drop all cached water state immediately
+                    // so the car behaves exactly like the old version from this frame on.
+                    if (waterRoad != null) waterRoad.SetWaterSurface(false, 0f);
+                    m_wasEngineStalled = false;
+                    m_hasSafePose = false;
+                    m_nextWaterSample = 0f;
+                    m_underwaterBlend = 0f;
+                    m_underwaterDepth = 0f;
+                    m_camWaterValid = false;
+                    m_nextCameraWaterSample = 0f;
+                }
+                m_waterRuntimeActive = waterOn;
                 if (simDt > 0.0001f && !freezeOwnVehicle)
                 {
                     if (!panelNow)
                     {
-                        string assistMsg = m_speedAssist.Apply(m_vehicle, inp, simDt, m_vehicle is RailVehicle);
-                        if (!string.IsNullOrEmpty(assistMsg)) m_ui.SetToast(assistMsg, 1.6f);
+                        if (waterRoad != null && waterRoad.EngineStalled)
+                        {
+                            m_speedAssist.Clear();
+                        }
+                        else
+                        {
+                            string assistMsg = m_speedAssist.Apply(m_vehicle, inp, simDt, m_vehicle is RailVehicle);
+                            if (!string.IsNullOrEmpty(assistMsg)) m_ui.SetToast(assistMsg, 1.6f);
+                        }
                     }
                     RailVehicle rail = m_vehicle as RailVehicle;
                     if (rail != null)
@@ -596,7 +637,7 @@ namespace CityHorizon
                     }
                     else
                     {
-                        PlayerVehicle road = m_vehicle as PlayerVehicle;
+                        PlayerVehicle road = waterRoad;
                         if (road != null)
                         {
                             if (panelNow)
@@ -615,10 +656,40 @@ namespace CityHorizon
                                 GameBridge.ScanObstacles(road, S, m_scan, simDt);
                                 road.BeginFrame(m_ground, m_scan, simDt);
                                 road.Step(simDt, stepIn);
+                                if (road.EngineStalled) m_speedAssist.Clear();
+                            }
 
-                                // Auto-recover from rollover / extreme fall
+                            if (road.EngineStalled && !m_wasEngineStalled && !panelNow)
+                            {
+                                KeyCode rk = GameKeys.Get(S, GameAction.ResetVehicle);
+                                string stallMsg = rk == KeyCode.None
+                                    ? I18n.T("落水：发动机熄火", "In water: engine stalled")
+                                    : string.Format(I18n.T("落水：发动机熄火 · 按 {0} 返回最近安全位置",
+                                                           "In water: engine stalled · press {0} to recover"),
+                                                      GameKeys.Display(rk));
+                                m_ui.SetToast(stallMsg, 2.6f);
+                            }
+                            m_wasEngineStalled = road.EngineStalled;
+
+                            if (waterOn && !panelNow && !road.EngineStalled
+                                && road.WaterImmersion <= 0.05f && road.GroundedCount > 0)
+                            {
+                                Vector3 safeUp = road.Rotation * Vector3.up;
+                                if (safeUp.y > 0.45f)
+                                {
+                                    m_safePoseTimer += rawDt;
+                                    if (!m_hasSafePose || m_safePoseTimer >= 0.2f)
+                                        RecordSafePose(road);
+                                }
+                            }
+
+                            if (!panelNow)
+                            {
+                                // Auto-recover from rollover / extreme fall, but never while water
+                                // physics are enabled and the car is in water (manual reset only).
+                                bool inWater = waterOn && (road.WaterImmersion > 0.05f || road.EngineStalled);
                                 Vector3 up = road.Rotation * Vector3.up;
-                                if (up.y < 0.12f || road.Position.y < -50f)
+                                if (!inWater && (up.y < 0.12f || road.Position.y < -50f))
                                     m_flipTimer += simDt;
                                 else
                                     m_flipTimer = 0f;
@@ -668,6 +739,23 @@ namespace CityHorizon
                     m_guide.Draw(!panel && m_camera.Cam != null, S, m_nav, m_vehicle.Position, dt, m_vehicle.SpeedKmh);
                 }
 
+                // Tunnel interior visibility/traffic state must be decided after this frame's drive camera
+                // has been committed, but before RenderManager.LateUpdate consumes the camera and renders.
+                try { TunnelInterior.Tick(); }
+                catch (Exception te) { CHLog.ErrorOnce("TunnelInterior.Tick", te); }
+
+                if (S.WaterPhysicsEnabled)
+                {
+                    UpdateUnderwaterVisual(dt);
+                }
+                else if (m_underwaterBlend != 0f || m_underwaterDepth != 0f || m_camWaterValid)
+                {
+                    m_underwaterBlend = 0f;
+                    m_underwaterDepth = 0f;
+                    m_camWaterValid = false;
+                    m_nextCameraWaterSample = 0f;
+                }
+
                 // Tire skid marks + light tire smoke. They keep fading and drawing after exiting the
                 // vehicle (emitAllowed is false when not driving or while one of our panels is open).
                 try
@@ -676,7 +764,8 @@ namespace CityHorizon
                     if (fxCam == null) fxCam = GameBridge.MainCamera;
                     PlayerVehicle roadFx = m_vehicle as PlayerVehicle;
                     bool focusFrozen = S.PauseVehicleOnFocusLoss && m_focusLostTime >= FocusPauseDelay;
-                    bool emitFx = m_driving && !PanelOpen && !focusFrozen && roadFx != null;
+                    bool emitFx = m_driving && !PanelOpen && !focusFrozen && roadFx != null
+                                  && roadFx.WaterImmersion < 0.15f;
                     m_tireFx.UpdateAndDraw(S, roadFx, fxCam, dt, emitFx);
                 }
                 catch (Exception fxEx)
@@ -748,12 +837,113 @@ namespace CityHorizon
                     m_hud.AssistChangedAt = m_speedAssist.LastChangeTime;
                 }
                 m_placer.DrawOverlay();
+                m_ui.UnderwaterBlend = m_underwaterBlend;
+                m_ui.UnderwaterDepth = m_underwaterDepth;
                 m_ui.Draw(S, m_hud);
             }
             catch (Exception e)
             {
                 CHLog.ErrorOnce("RuntimeBehaviour.OnGUI", e);
             }
+        }
+
+        /// <summary>Throttled water-surface sampling for the driven road vehicle (10 Hz).</summary>
+        private void UpdateVehicleWater(PlayerVehicle road)
+        {
+            if (road == null) return;
+            float now = Time.unscaledTime;
+            if (now < m_nextWaterSample) return;
+            m_nextWaterSample = now + 0.1f;
+            float wx, wz;
+            road.GetCenterXZ(out wx, out wz);
+            float wy;
+            bool hasWater = GameBridge.TryGetWaterSurface(wx, wz, out wy);
+            if (hasWater)
+            {
+                if (road.Position.y >= wy)
+                {
+                    hasWater = false; // above the surface (bridges, high roads, dry land)
+                }
+                else
+                {
+                    // A road tunnel / underground passage below a lake is not submerged just
+                    // because its altitude is below the surface above: terrain above is a roof.
+                    float terrainY = GameBridge.SampleTerrainY(wx, wz, road.Position.y);
+                    if (terrainY > road.Position.y + 2f) hasWater = false;
+                }
+            }
+            road.SetWaterSurface(hasWater, hasWater ? wy : 0f);
+        }
+
+        private void RecordSafePose(PlayerVehicle road)
+        {
+            if (road == null) return;
+            Vector3 f = road.Rotation * Vector3.forward;
+            f.y = 0f;
+            if (f.sqrMagnitude < 0.0001f) f = Vector3.forward;
+            f.Normalize();
+            m_safePose = road.Position;
+            m_safeRot = Quaternion.LookRotation(f, Vector3.up);
+            m_hasSafePose = true;
+            m_safePoseTimer = 0f;
+        }
+
+        /// <summary>
+        /// Simple underwater screen effect: one smooth blend driven by the actual camera altitude
+        /// vs. the local water surface (10 Hz sample). Fades in/out smoothly; all drawing is one
+        /// pre-baked overlay plus two scrolling caustic quads.
+        /// </summary>
+        private void UpdateUnderwaterVisual(float dt)
+        {
+            bool underwater = false;
+            float depth = 0f;
+            if (m_driving && m_vehicle != null && m_camera.Cam != null)
+            {
+                Vector3 cp = m_camera.Cam.transform.position;
+                float now = Time.unscaledTime;
+                if (now >= m_nextCameraWaterSample)
+                {
+                    m_nextCameraWaterSample = now + 0.1f;
+                    float wy;
+                    bool hasWater = GameBridge.TryGetWaterSurface(cp.x, cp.z, out wy);
+                    if (hasWater)
+                    {
+                        if (cp.y >= wy)
+                        {
+                            hasWater = false; // camera is above the water surface
+                        }
+                        else
+                        {
+                            float terrainY = GameBridge.SampleTerrainY(cp.x, cp.z, cp.y);
+                            if (terrainY > cp.y + 2f) hasWater = false;
+                        }
+                    }
+                    m_camWaterValid = hasWater;
+                    m_camWaterY = hasWater ? wy : 0f;
+                }
+                if (m_camWaterValid)
+                {
+                    float d = m_camWaterY - cp.y;
+                    if (d > 0f) { underwater = true; depth = d; }
+                }
+            }
+            if (!underwater && m_underwaterBlend <= 0.0001f && m_underwaterDepth <= 0.0001f)
+            {
+                m_underwaterBlend = 0f;
+                m_underwaterDepth = 0f;
+                return;
+            }
+            float target = underwater
+                ? Mathf.Clamp01(0.32f + Mathf.Clamp01(depth / 2.2f) * 0.68f)
+                : 0f;
+            float tau = underwater ? 0.10f : 0.20f;
+            m_underwaterBlend = Mathf.Lerp(m_underwaterBlend, target,
+                1f - Mathf.Exp(-Mathf.Max(0f, dt) / tau));
+            if (!underwater && m_underwaterBlend < 0.002f) m_underwaterBlend = 0f;
+            float depthTarget = underwater ? depth : 0f;
+            m_underwaterDepth = Mathf.Lerp(m_underwaterDepth, depthTarget,
+                1f - Mathf.Exp(-Mathf.Max(0f, dt) / 0.12f));
+            if (!underwater && m_underwaterDepth < 0.01f) m_underwaterDepth = 0f;
         }
 
         /// <summary>
@@ -1039,6 +1229,17 @@ namespace CityHorizon
                 m_speedAssist.Clear();
                 m_lastInput = new DriveInput();
                 GameBridge.ResetGroundTracking();
+                m_wasEngineStalled = false;
+                m_nextWaterSample = 0f;
+                m_safePoseTimer = 0f;
+                m_hasSafePose = false;
+                m_underwaterBlend = 0f;
+                m_underwaterDepth = 0f;
+                m_nextCameraWaterSample = 0f;
+                m_camWaterValid = false;
+                m_waterRuntimeActive = S.WaterPhysicsEnabled;
+                PlayerVehicle roadInit = m_vehicle as PlayerVehicle;
+                if (roadInit != null && S.WaterPhysicsEnabled) RecordSafePose(roadInit);
                 S.LastVehicle = entry.Index;
                 S.Dirty = true;
 
@@ -1096,6 +1297,12 @@ namespace CityHorizon
                 }
                 PlayerVehicle road = m_vehicle as PlayerVehicle;
                 if (road == null) return;
+                if (S.WaterPhysicsEnabled && (road.WaterImmersion > 0.05f || road.EngineStalled))
+                {
+                    if (TryResetPlayerVehicleToLastSafe(toastSeconds)) return;
+                    ResetVehicleToNearestRoad();
+                    return;
+                }
                 Vector3 pos = road.Position;
                 Vector3 f = road.Rotation * Vector3.forward;
                 f.y = 0f;
@@ -1106,12 +1313,47 @@ namespace CityHorizon
                 Quaternion rot = Quaternion.LookRotation(f, Vector3.up);
                 road.ResetOnGround(new Vector3(pos.x, gy + 0.12f, pos.z), rot);
                 m_speedAssist.Clear();
+                m_focusLostTime = 0f;
+                m_flipTimer = 0f;
+                m_wasEngineStalled = false;
+                m_nextWaterSample = 0f;
                 m_camera.ResetLook();
+                RecordSafePose(road);
                 if (!string.IsNullOrEmpty(toast)) m_ui.SetToast(toast, toastSeconds);
             }
             catch (Exception e)
             {
                 CHLog.ErrorOnce("ResetVehicle", e);
+            }
+        }
+
+        private bool TryResetPlayerVehicleToLastSafe(float toastSeconds)
+        {
+            PlayerVehicle road = m_vehicle as PlayerVehicle;
+            if (road == null || !m_hasSafePose) return false;
+            try
+            {
+                Vector3 p = m_safePose;
+                bool onRoad;
+                float gy = GameBridge.SampleGroundY(p.x, p.z, p.y, out onRoad);
+                if (!GameBridge.IsPointDry(p.x, p.z, gy)) return false;
+                road.ResetOnGround(new Vector3(p.x, gy + 0.12f, p.z), m_safeRot);
+                GameBridge.ResetGroundTracking();
+                m_speedAssist.Clear();
+                m_focusLostTime = 0f;
+                m_flipTimer = 0f;
+                m_lastResetTapTime = -100f;
+                m_wasEngineStalled = false;
+                m_nextWaterSample = 0f;
+                m_camera.ResetLook();
+                RecordSafePose(road);
+                m_ui.SetToast(I18n.T("落水：已返回最后安全道路", "In water: returned to last safe road"), toastSeconds);
+                return true;
+            }
+            catch (Exception e)
+            {
+                CHLog.ErrorOnce("TryResetPlayerVehicleToLastSafe", e);
+                return false;
             }
         }
 
@@ -1129,7 +1371,7 @@ namespace CityHorizon
 
                 Vector3 pos, dir;
                 float dist;
-                if (!GameBridge.TryFindNearestRoad(from, f, out pos, out dir, out dist))
+                if (!GameBridge.TryFindNearestRoad(from, f, out pos, out dir, out dist, true))
                 {
                     m_ui.SetToast(I18n.T("附近没有可用道路", "No usable road nearby"), 1.8f);
                     return;
@@ -1142,8 +1384,13 @@ namespace CityHorizon
                 road.ResetOnGround(new Vector3(pos.x, pos.y + 0.12f, pos.z), rot);
                 GameBridge.ResetGroundTracking();
                 m_speedAssist.Clear();
+                m_focusLostTime = 0f;
                 m_flipTimer = 0f;
+                m_lastResetTapTime = -100f;
+                m_wasEngineStalled = false;
+                m_nextWaterSample = 0f;
                 m_camera.ResetLook();
+                RecordSafePose(road);
                 m_ui.SetToast(string.Format(I18n.T("已复位到最近道路（{0:0} 米）", "Reset to nearest road ({0:0} m)"), dist), 1.9f);
             }
             catch (Exception e)
@@ -1170,6 +1417,11 @@ namespace CityHorizon
             m_speedAssist.Clear();
             m_focusLostTime = 0f;
             m_lastResetTapTime = -100f;
+            m_wasEngineStalled = false;
+            m_nextWaterSample = 0f;
+            m_camWaterValid = false;
+            m_nextCameraWaterSample = 0f;
+            m_waterRuntimeActive = false;
             try
             {
                 if (animated)
@@ -1224,6 +1476,13 @@ namespace CityHorizon
                 try { SyncPanelSimulationPause(false); } catch { }
                 m_speedAssist.Clear();
                 m_focusLostTime = 0f;
+                m_wasEngineStalled = false;
+                m_hasSafePose = false;
+                m_underwaterBlend = 0f;
+                m_underwaterDepth = 0f;
+                m_camWaterValid = false;
+                m_nextCameraWaterSample = 0f;
+                m_waterRuntimeActive = false;
                 if (m_placer.Active) m_placer.Dispose();
                 if (m_driving) ExitDrive(false, false);
                 try { m_camera.Exit(); } catch { }

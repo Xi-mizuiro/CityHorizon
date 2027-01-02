@@ -278,6 +278,7 @@ namespace CityHorizon
                     if (!entry.CheckFlags(seg.m_flags, seg.m_flags2, out turnAround)) continue;
                     flagPass++;
                     Mesh template = entry.m_segmentMesh != null ? entry.m_segmentMesh : entry.m_mesh;
+                    if (TunnelInterior.IsGeneratedMesh(template)) continue; // runtime tunnel shell, not road deck
                     if (template == null) continue;
                     bool readable;
                     try { readable = template.isReadable; } catch { readable = false; }

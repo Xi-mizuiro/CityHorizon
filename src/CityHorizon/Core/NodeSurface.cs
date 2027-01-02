@@ -613,6 +613,7 @@ namespace CityHorizon
                     continue;
                 if (!variant.CheckFlags(variantFlags)) continue;
                 if (!variant.CheckTags(nodeId, ref node, info2)) continue;
+                if (TunnelInterior.IsGeneratedMesh(variant.m_nodeMesh)) continue;
                 if (AppendWarpedTemplate(vertices, triangles, variant.m_nodeMesh, patch, false)) appended = true;
             }
             return appended;
@@ -773,6 +774,7 @@ namespace CityHorizon
                 if (!RoadSurface.ValidLayer(variant.m_layer)) continue;
                 if (!variant.CheckFlags(flags2)) continue;
                 if (!variant.CheckTags(nodeId, ref node)) continue;
+                if (TunnelInterior.IsGeneratedMesh(variant.m_nodeMesh)) continue;
                 if (AppendWarpedFullTemplate(vertices, triangles, variant.m_nodeMesh, patch)) appended = true;
             }
             return appended;
@@ -848,6 +850,7 @@ namespace CityHorizon
                     if (entry.m_disableBendNodes) continue;
                     if (!RoadSurface.ValidLayer(entry.m_layer)) continue;
                     Mesh template = entry.m_segmentMesh != null ? entry.m_segmentMesh : entry.m_mesh;
+                    if (TunnelInterior.IsGeneratedMesh(template)) continue;
                     if (AppendWarpedTemplate(vertices, triangles, template, patch, turnAround)) appended = true;
                 }
             }
@@ -874,6 +877,7 @@ namespace CityHorizon
                         && (variant.m_connectGroup & info.m_connectGroup & NetInfo.ConnectGroup.AllGroups) == NetInfo.ConnectGroup.None)
                         continue;
                     if (!variant.CheckFlags(variantFlags)) continue;
+                    if (TunnelInterior.IsGeneratedMesh(variant.m_nodeMesh)) continue;
                     if (AppendWarpedTemplate(vertices, triangles, variant.m_nodeMesh, patch, false)) appended = true;
                 }
             }
@@ -927,6 +931,7 @@ namespace CityHorizon
                     if (variant == null || variant.m_directConnect) continue;
                     if (!RoadSurface.ValidLayer(variant.m_layer)) continue;
                     if (!variant.CheckFlags(nodeFlags)) continue;
+                    if (TunnelInterior.IsGeneratedMesh(variant.m_nodeMesh)) continue;
                     if (AppendWarpedFullTemplate(vertices, triangles, variant.m_nodeMesh, patch)) appended = true;
                 }
                 return appended;
@@ -944,6 +949,7 @@ namespace CityHorizon
                 NetInfo.Node variant = variants[i];
                 if (variant == null || variant.m_directConnect) continue;
                 if (!variant.CheckFlags(nodeFlags)) continue;
+                if (TunnelInterior.IsGeneratedMesh(variant.m_nodeMesh)) continue;
                 if (AppendWarpedTemplate(vertices, triangles, variant.m_nodeMesh, basic, false)) appendedBasic = true;
             }
             return appendedBasic;
